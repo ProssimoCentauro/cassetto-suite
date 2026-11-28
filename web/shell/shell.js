@@ -25,6 +25,7 @@
   const ICONS = {
     plastico: 'M2 5.5 8 2.5l6 3v5l-6 3-6-3z M2 5.5l6 3 6-3M8 8.5v5',
     puzzles: 'M2.5 3h4v3h-4z M9.5 3h4v3h-4z M6 11h4v3H6z M4.5 6v2.5h7V6 M8 8.5V11',
+    characters: 'M6 7a2.3 2.3 0 1 0 0-4.6A2.3 2.3 0 0 0 6 7zM1.8 13.5c.4-2.7 2-4.1 4.2-4.1s3.8 1.4 4.2 4.1 M10.6 6.8a2 2 0 1 0-.4-3.9 M11.6 9.6c1.4.4 2.3 1.6 2.6 3.6',
   };
   function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`; return s; }
   const K = window.CassettoKeys;
@@ -40,6 +41,9 @@
     pendingNav: new Map(),    // module id -> target waiting for the page to register
     down: false, godot: null, refsTimer: 0,
     tree: null, treeSel: null, treeTimer: 0, collapsed: new Set(), treeOn: lsGet('cassetto:tree') !== 'off',
+    q: '',                    // what the tree's Find field holds: only the rows matching it (and the way down to them) show
+    area: '',                 // the area picked out in Plastico from the tree ('' none)
+    castBy: lsGet('cassetto:castby') || 'none',   // how the tree groups the characters
     act: 'all',               // the act on screen in every module (see setAct)
     states: {},               // the state on screen of each group of states, {group id: state id}, in every module (see setState)
   };
@@ -164,6 +168,7 @@
     'suite.settings': () => { if (S.settings) closeModal(); else openSettings(); },
     'suite.shortcuts': () => openSettings('keys'),
     'suite.tree': () => toggleTree(),
+    'suite.find': () => (project() ? focusFind() : false),
     'suite.theme': () => { const t = window.CassettoTheme.themes; setTheme(t[(t.indexOf(window.CassettoTheme.get()) + 1) % t.length]); toast(`Theme: ${THEMES[window.CassettoTheme.get()][0]}.`); },
     'suite.next': () => cycleModule(1),
     'suite.prev': () => cycleModule(-1),
@@ -234,7 +239,7 @@
     const missing = p && puz && puz.summary ? puz.summary.missing || 0 : 0;
     const lb = $('#btn-links'); lb.hidden = !missing; lb.className = 'chip warn';
     lb.textContent = ''; lb.append(el('span', 'd'), document.createTextNode(`${missing} broken link${missing === 1 ? '' : 's'}`));
-    lb.title = 'Puzzle steps placed in scenes or with people the world doesn’t have';
+    lb.title = 'Puzzle steps placed in scenes or with characters the world doesn’t have';
     const g = $('#btn-godot'), gs = S.godot;
     g.hidden = !p || !gs || !gs.linked;
     if (gs && gs.linked) {
@@ -284,7 +289,7 @@
         show(modules().some((m) => m.id === first) ? first : modules()[0].id, target);
         loadGodot();
         try { S.collapsed = new Set(JSON.parse(lsGet(`cassetto:tree:${project().id}`) || '[]')); } catch (e) { S.collapsed = new Set(); }
-        S.treeSel = null; loadTree(true);
+        S.treeSel = null; S.area = ''; loadTree(true);
       } else { S.tree = null; renderTree(); }
     }
     renderHead(); renderWelcome();
@@ -360,18 +365,32 @@
     states: 'M8 2v2M8 12v2M2 8h2M12 8h2M3.8 3.8l1.4 1.4M10.8 10.8l1.4 1.4M3.8 12.2l1.4-1.4M10.8 5.2l1.4-1.4 M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
     state: 'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
     group: 'M2 4.5h12M2 8h12M2 11.5h8',
+    cast: ICONS.characters,
+    person: 'M8 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 14c.5-3 2.5-4.5 5-4.5s4.5 1.5 5 4.5',
+    world: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z M1.8 8h12.4 M8 1.8c1.7 1.8 2.5 3.8 2.5 6.2S9.7 12.4 8 14.2C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 1.8z',
+    areas: 'M2 3.5h5v4H2z M9 3.5h5v4H9z M2 9.5h5v3H2z M9 9.5h5v3H9z',
+    area: 'M3 3h10v10H3z',
+    plus: 'M8 3.5v9M3.5 8h9',
+    sort: 'M3 4.5h10M3 8h7M3 11.5h4',
   };
+  // the words Characters' sheets use, to group the cast by them
+  const IMPORTANCE = [['main', 'Main'], ['supporting', 'Supporting'], ['minor', 'Minor'], ['background', 'Background']];
+  const STATUSES = [['idea', 'Idea'], ['written', 'Written'], ['built', 'In game']];
+  const ROLES = ['Protagonist', 'Ally', 'Mentor', 'Antagonist', 'Rival', 'Love interest', 'Comic relief', 'Gatekeeper', 'Informant', 'Neutral', 'Background'];
+  const CAST_BY = [['none', 'Nothing', 'One list, the player first'], ['role', 'Role', ''], ['importance', 'Importance', ''], ['act', 'Act', 'Where the world or a puzzle step puts them'],
+    ['chart', 'Puzzle chart', 'The charts with a step of theirs'], ['tag', 'Tag', ''], ['status', 'Sheet status', 'Idea, written, in the game']];
   // While the project is being closed, opened or replaced, the server may already have no project while
   // this page still shows the old one: a tree load then would only get 409s. readState loads it after.
   async function loadTree(force = false) {
     if (S.switching && !force) return;
     if (!project()) { S.tree = null; renderTree(); return; }
     try {
-      const [cat, ch] = await Promise.all([
+      const [cat, ch, cast] = await Promise.all([
         api('POST', '/api/core/call/world.catalog', { args: [], caller: 'shell' }).then((r) => r.result),
         api('POST', '/api/core/call/puzzles.charts', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => ({ charts: [] })),
+        api('POST', '/api/core/call/characters.cast', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => ({ characters: [] })),
       ]);
-      S.tree = { cat, charts: new Map((ch.charts || []).map((c) => [c.id, c])) };
+      S.tree = { cat, charts: new Map((ch.charts || []).map((c) => [c.id, c])), cast: (cast.characters || []) };
     } catch (e) { S.tree = { error: e.message }; }
     renderTree();
   }
@@ -386,10 +405,12 @@
       for (const g of S.tree.cat.groups || []) S.collapsed.add(`stategroup:${a[0]}:${g.id}`);
     }
     for (const sc of S.tree.cat.hierarchy || []) S.collapsed.add(`scene:${sc.id}`);
-    S.collapsed.add('group:loose'); saveCollapsed(); renderTree();
+    S.collapsed.add('group:loose'); S.collapsed.add('group:cast'); S.collapsed.add('group:areas');
+    for (const k of document.querySelectorAll('#tree-body .tn[data-key^="castgroup:"]')) S.collapsed.add(k.dataset.key);
+    saveCollapsed(); renderTree();
   });
   function treeSelect(t, fromModule) {
-    S.treeSel = t && (t.scene || t.chart) ? { scene: t.scene || null, chart: t.chart || null } : null;
+    S.treeSel = t && (t.scene || t.chart || t.character) ? { scene: t.scene || null, chart: t.chart || null, character: t.character || null } : null;
     if (fromModule && S.treeSel && S.treeSel.scene && S.tree && S.tree.cat) {   // open the way down to it
       const all = new Map((S.tree.cat.hierarchy || []).map((q) => [q.id, q]));
       let cur = all.get(S.treeSel.scene), guard = 0, opened = false;
@@ -404,7 +425,8 @@
   // open under a drag without the tree being drawn again (which would end the drag).
   //   drag: what the row is when it is dragged ({kind: 'scene', id, parent, act} or {kind: 'chart', id, act, from, pinned})
   //   drop: what it takes when something is dropped on it ({type: 'act'|'actcharts', act} or {type: 'scene', scene})
-  function treeNode(key, cls, icon, name, count, depth, kids, open, onPick, title, drag, drop) {
+  //   more: {add: [[label, sub, run]...], addTitle, mark: {cls, title}, tools: [button...], find: the words Find matches}
+  function treeNode(key, cls, icon, name, count, depth, kids, open, onPick, title, drag, drop, more) {
     const li = el('li'); li.setAttribute('role', 'none');
     const row = el('div', 'tn ' + cls); row.setAttribute('role', 'treeitem'); row.tabIndex = 0; row.dataset.key = key;
     row.style.paddingLeft = `${4 + depth * 14}px`;
@@ -418,12 +440,27 @@
     const toggle = (e) => { e.stopPropagation(); setOpen(ul.hidden); };
     if (kids) tw.addEventListener('click', toggle);
     row.append(tw, icon ? iconEl(icon) : el('span', 'ic'), el('span', 'nm', name));
+    more = more || {};
+    if (more.mark) { const m = el('span', 'mk ' + (more.mark.cls || '')); m.title = more.mark.title || ''; row.append(m); }
     if (count != null) row.append(el('span', 'ct', String(count)));
+    const tools = [...(more.tools || [])];
+    if (more.add && more.add.length) {
+      const b = el('button', 'tn-tool'); b.type = 'button'; b.append(iconEl(IC.plus));
+      b.title = more.addTitle || (more.add.length === 1 ? more.add[0][0] : 'Add…'); b.setAttribute('aria-label', b.title);
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (more.add.length === 1) { closeMenus(); more.add[0][2](); } else treePop(b, more.add); });
+      tools.push(b);
+    }
+    if (tools.length) {
+      const t = el('span', 'tn-tools'); for (const b of tools) { b.tabIndex = -1; b.addEventListener('keydown', (e) => e.stopPropagation()); t.append(b); }
+      row.append(t);
+    }
+    row.dataset.find = (more.find || name || '').toLowerCase();
     if (title) row.title = title;
     row.addEventListener('click', () => onPick && onPick());
     row.addEventListener('dblclick', (e) => { if (kids) toggle(e); });
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (onPick) onPick(); }
+      else if (e.key === '+' && more.add && more.add.length) { e.preventDefault(); const b = row.querySelector('.tn-tool:last-child'); if (b) b.click(); }
       else if (e.key === 'ArrowRight' && kids && ul.hidden) toggle(e);
       else if (e.key === 'ArrowLeft' && kids && !ul.hidden) toggle(e);
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -541,6 +578,78 @@
     });
   }
   function iconEl(d) { const s = icon(d); s.setAttribute('class', 'ic'); return s; }
+  // the little menu of a row's "+" (or its grouping button), under the button
+  function treePop(anchor, items) {
+    const was = !$('#tree-pop').hidden && S.popFor === anchor;
+    closeMenus(); if (was) return;
+    const box = $('#tree-pop'); box.textContent = ''; S.popFor = anchor;
+    box.classList.toggle('checks', items.some((x) => x.length > 3));
+    for (const [label, sub, run, on] of items) { const b = mi(label, sub, run); if (on) b.classList.add('on'); box.append(b); }
+    box.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    box.style.left = `${Math.max(6, Math.min(r.left, innerWidth - box.offsetWidth - 6))}px`;
+    box.style.top = `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(6, r.top - box.offsetHeight - 4) : r.bottom + 4}px`;
+    anchor.setAttribute('aria-expanded', 'true');
+    const f = box.querySelector('.mi'); if (f) f.focus();
+  }
+  $('#tree-pop').addEventListener('click', (e) => e.stopPropagation());
+  $('#tree-pop').addEventListener('keydown', (e) => {
+    const items = [...$('#tree-pop').querySelectorAll('.mi')]; const i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]; if (n) n.focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeMenus(); if (S.popFor) S.popFor.closest('.tn').focus(); }
+  });
+  // Find: only the rows whose name matches, with the rows above them, every branch on the way open
+  function focusFind() {
+    if (!S.treeOn) toggleTree();
+    const q = $('#tree-q'); q.focus(); q.select(); return true;
+  }
+  function applyFind() {
+    const body = $('#tree-body'); const q = S.q.trim().toLowerCase();
+    body.classList.toggle('finding', !!q);
+    const none = body.querySelector('.tree-none'); if (none) none.remove();
+    if (!q) return;
+    let hits = 0;
+    const walk = (li) => {
+      const row = li.firstChild; const own = row.dataset.find.includes(q);
+      let kid = false; const ul = li.querySelector(':scope > ul');
+      if (ul) { for (const k of ul.children) if (walk(k)) kid = true; if (kid) { ul.hidden = false; row.setAttribute('aria-expanded', 'true'); } }
+      li.hidden = !(own || kid); row.classList.toggle('hit', own); if (own) hits++;
+      return own || kid;
+    };
+    for (const ul of body.querySelectorAll(':scope > ul')) for (const li of ul.children) walk(li);
+    if (!hits) body.append(el('div', 'tree-empty tree-none', `Nothing called “${S.q.trim()}” in this project.`));
+  }
+  {
+    const q = $('#tree-q');
+    q.addEventListener('input', () => { const was = !!S.q.trim(); S.q = q.value; if (was && !S.q.trim()) renderTree(); else applyFind(); });
+    q.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (q.value) { q.value = ''; S.q = ''; renderTree(); } else q.blur(); }
+      else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        const first = document.querySelector('#tree-body .tn.hit') || [...document.querySelectorAll('#tree-body .tn')].find((r) => r.offsetParent !== null);
+        if (!first) return;
+        e.preventDefault(); if (e.key === 'Enter' && S.q.trim()) first.click(); else first.focus();
+      }
+    });
+  }
+  // how the tree groups the characters, as the Characters page's list used to
+  function castGroups(p, charts, acts) {
+    switch (S.castBy) {
+      case 'role': return [p.role || (p.id === 'player' ? 'Protagonist' : 'No role yet')];
+      case 'importance': return [(IMPORTANCE.find((x) => x[0] === p.importance) || [, 'Importance not set'])[1]];
+      case 'act': return (p.acts || []).length ? p.acts.map((a) => { const x = acts.find((q) => q[0] === String(a)); return `Act ${a}${x && x[1] ? ' · ' + x[1] : ''}`; }) : ['In no act yet'];
+      case 'chart': return (p.charts || []).length ? p.charts.map((c) => (charts.get(c) || { name: 'Missing chart' }).name) : ['In no puzzle chart'];
+      case 'tag': return (p.tags || []).length ? p.tags : ['No tag'];
+      case 'status': return [(STATUSES.find((x) => x[0] === p.status) || STATUSES[0])[1]];
+      default: return [''];
+    }
+  }
+  function castOrderOf(names, acts) {
+    const fixed = S.castBy === 'role' ? ROLES : S.castBy === 'importance' ? IMPORTANCE.map((x) => x[1]) : S.castBy === 'status' ? STATUSES.map((x) => x[1]) : [];
+    const empty = (g) => /^(No |In no |Importance not set)/.test(g);
+    const actN = (g) => { const m = /^Act (\S+)/.exec(g); const i = m ? acts.findIndex((a) => a[0] === m[1]) : -1; return i < 0 ? 999 : i; };
+    return names.sort((a, b) => (empty(a) - empty(b)) || (S.castBy === 'act' ? actN(a) - actN(b) : 0)
+      || ((fixed.indexOf(a) + 1 || 99) - (fixed.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+  }
   function renderTree() {
     const box = $('#tree'), body = $('#tree-body');
     $('#btn-tree').setAttribute('aria-pressed', String(S.treeOn));
@@ -574,14 +683,16 @@
     };
     const onNames = (act) => groups.filter((g) => g.acts.includes(act) && g.states.length).map((g) => stName.get(stateOn(g.id))).join(' + ');
     const offNote = (c) => (offNow(c) ? ` · not active in ${onNames(String(c.act))}` : '');
+    const stuck = (c) => (c && c.deadlocks ? { cls: 'bad', title: `${plural(c.deadlocks, 'deadlock')}: steps that need each other, so none of them can be done first` } : null);
+    const stuckNote = (c) => (c && c.deadlocks ? ` · ${plural(c.deadlocks, 'deadlock')}` : '');
     const chartLeaf = (q, cid, depth) => {
       const c = charts.get(cid);
       const here = (q.charts_from_steps || {})[cid] || 0;
       const n = treeNode(`chart:${q.id}:${cid}`, 'chart' + (c ? '' : ' missing') + (c && offNow(c) ? ' off' : '') + (sel.chart === cid ? ' sel' : ''), IC.chart,
         c ? c.name : 'Missing chart', c ? (here || null) : null, depth, null, false,
         () => { if (!c) { toast('That chart isn’t in the project any more: take it off the scene in Plastico.', 'bad'); return; } treeSelect({ chart: cid }); show('puzzles', { chart: cid }); },
-        c ? `${c.name} · act ${c.act} · ${here ? `${plural(here, 'step')} in ${q.name}, of ${stepsOf(c)}` : `pinned to ${q.name}, no steps there yet`}${offNote(c)}` : `Chart ${cid} was deleted`,
-        c ? { kind: 'chart', id: cid, name: c.name, act: c.act, from: q.id, fromName: q.name || q.id, pinned: (q.charts_pinned || []).includes(cid) } : null);
+        c ? `${c.name} · act ${c.act} · ${here ? `${plural(here, 'step')} in ${q.name}, of ${stepsOf(c)}` : `pinned to ${q.name}, no steps there yet`}${stuckNote(c)}${offNote(c)}` : `Chart ${cid} was deleted`,
+        c ? { kind: 'chart', id: cid, name: c.name, act: c.act, from: q.id, fromName: q.name || q.id, pinned: (q.charts_pinned || []).includes(cid) } : null, null, { mark: stuck(c) });
       return n;
     };
     const sceneNode = (q, depth) => {
@@ -592,17 +703,26 @@
         null, depth, kids.length ? kids : null, !S.collapsed.has(key),
         () => { treeSelect({ scene: q.id }); show('plastico', { scene: q.id }); },
         `${q.name} (${q.id})${q.delete ? ' · marked to delete' : ''}`,
-        { kind: 'scene', id: q.id, parent: ids.has(q.parent) ? q.parent : '', act: q.act }, { type: 'scene', scene: q.id, charts: q.charts });
+        { kind: 'scene', id: q.id, parent: ids.has(q.parent) ? q.parent : '', act: q.act }, { type: 'scene', scene: q.id, charts: q.charts }, { find: `${q.name} ${q.id}` });
     };
     // a chart under its act: every chart once, in the act it is for, with all its steps
     const inScenes = new Map();
     for (const q of scenes) for (const cid of Object.keys(q.charts_from_steps || {})) inScenes.set(cid, (inScenes.get(cid) || 0) + 1);
     const actChart = (c, depth, keyAt) => treeNode(`chart:${keyAt}:${c.id}`, 'chart' + (offNow(c) ? ' off' : '') + (sel.chart === c.id ? ' sel' : ''), IC.chart, c.name, stepsOf(c), depth, null, false,
       () => { treeSelect({ chart: c.id }); show('puzzles', { chart: c.id }); },
-      `${c.name} · act ${c.act} · ${plural(stepsOf(c), 'step')}${inScenes.get(c.id) ? `, in ${plural(inScenes.get(c.id), 'scene')}` : ', none placed in a scene yet'}${offNote(c)}`,
-      { kind: 'chart', id: c.id, name: c.name, act: c.act, from: '' });
+      `${c.name} · act ${c.act} · ${plural(stepsOf(c), 'step')}${inScenes.get(c.id) ? `, in ${plural(inScenes.get(c.id), 'scene')}` : ', none placed in a scene yet'}${stuckNote(c)}${offNote(c)}`,
+      { kind: 'chart', id: c.id, name: c.name, act: c.act, from: '' }, null, { mark: stuck(c) });
     const byName = (a, b) => a.name.localeCompare(b.name);
     const root = el('ul'); root.setAttribute('role', 'group');
+    const hasPz = modules().some((m) => m.id === 'puzzles');
+    const settings = ['Edit the acts and their states…', 'Plastico’s World settings', () => show('plastico', { settings: true })];
+    if (cat.acts.length > 1) {
+      const live = scenes.filter((q) => !q.delete).length;
+      root.append(treeNode('all', 'act every' + (S.act === 'all' ? ' cur' : ''), IC.world, 'Every act', live, 0, null, false,
+        () => { treeSelect(null); show('plastico', { act: 'all' }); },
+        `The whole world at once in Plastico: ${plural(live, 'scene')} in ${plural(cat.acts.length, 'act')}${S.act === 'all' ? ' (on screen now)' : ''}`,
+        null, null, { add: [settings], addTitle: 'Edit the acts' }));
+    }
     for (const [aid, aname] of cat.acts) {
       const key = `act:${aid}`;
       const top = (byParent.get('') || []).filter((q) => q.act === aid);
@@ -620,13 +740,18 @@
           () => { setAct(aid, 'shell'); setState(g.id, sid, 'shell'); },
           `${g.name}: ${snm}${others.length ? ` · in acts ${g.acts.join(', ')} at once` : ''}${stateOn(g.id) === sid ? ' (on screen now)' : ''}`));
         return treeNode(gk, 'group states' + (others.length ? ' shared' : ''), IC.states, g.name, others.length ? `also ${others.length > 1 ? 'acts' : 'act'} ${others.join(', ')}` : null, 1, rows, !S.collapsed.has(gk), null,
-          `${g.name}: one of its states is on at a time${others.length ? `, the same in acts ${g.acts.join(', ')}` : ''}. People, ways and puzzle charts can differ from one to the next. Edit the groups in Plastico’s World settings.`);
+          `${g.name}: one of its states is on at a time${others.length ? `, the same in acts ${g.acts.join(', ')}` : ''}. Characters, ways and puzzle charts can differ from one to the next. Edit the groups in Plastico’s World settings.`);
       });
       const kids = [...statesGroups, ...group, ...top.map((q) => sceneNode(q, 1))];
       root.append(treeNode(key, 'act' + (S.act === aid ? ' cur' : ''), IC.act, `Act ${aid}${aname ? ' · ' + aname : ''}`, count, 0, kids.length ? kids : null,
         !S.collapsed.has(key), () => { treeSelect(null); show('plastico', { act: aid }); },
         `${plural(count, 'scene')} and ${plural(own.length, 'puzzle chart')} · show this act in Plastico${S.act === aid ? ' (it is on screen now)' : ''}`,
-        null, { type: 'act', act: aid }));
+        null, { type: 'act', act: aid }, {
+          addTitle: `Add to act ${aid}`,
+          add: [[`New scene in act ${aid}`, 'In Plastico: straight in the act, or inside one of its scenes', () => { treeSelect(null); show('plastico', { add: { act: aid } }); }],
+            ...(hasPz ? [[`New puzzle chart for act ${aid}`, 'In Puzzle Charts, with its end goal', () => { treeSelect(null); show('puzzles', { newChart: aid }); }]] : []),
+            settings],
+        }));
     }
     // charts for an act the world doesn't have (deleted, or never made in Plastico)
     const actIds = new Set(cat.acts.map((a) => a[0]));
@@ -635,13 +760,62 @@
       root.append(treeNode('group:loose', 'group', IC.group, 'Charts in an act the world doesn’t have', loose.length, 0,
         loose.map((c) => actChart(c, 1, '')), !S.collapsed.has('group:loose'), null));
     }
+    // the areas (a district, a building): picking one picks out its scenes in Plastico, picking it again lets go
+    const areas = cat.areas || [];
+    if (cat.acts.length && modules().some((m) => m.id === 'plastico')) {
+      if (S.area && !areas.some((a) => a.id === S.area)) S.area = '';
+      const editAreas = ['Edit the areas…', 'Plastico’s World settings: names and colours', () => show('plastico', { settings: true })];
+      const rows = areas.map((a) => {
+        const n = treeNode(`area:${a.id}`, 'area' + (S.area === a.id ? ' cur' : ''), IC.area, a.name || 'Unnamed area', a.scenes, 1, null, false,
+          () => { S.area = S.area === a.id ? '' : a.id; treeSelect(null); show('plastico', { area: S.area }); renderTree(); },
+          `${a.name || 'Unnamed area'} · ${plural(a.scenes, 'scene')} · ${S.area === a.id ? 'picked out in Plastico: pick it again to let go' : 'pick out its scenes in Plastico'}`);
+        n.firstChild.querySelector('.ic').style.color = `var(--a${(a.color ?? 0) % 8})`;
+        return n;
+      });
+      root.append(treeNode('group:areas', 'group areas', IC.areas, 'Areas', areas.length || null, 0, rows.length ? rows : null, !S.collapsed.has('group:areas'), null,
+        areas.length ? 'The areas that colour the scenes. Pick one to pick out its scenes in Plastico.' : 'No areas yet: group scenes into areas (a district, a building) to colour them, in Plastico’s World settings.',
+        null, null, { add: [editAreas], addTitle: 'Edit the areas' }));
+    }
+    // the cast: every character (the player first), each opening their sheet in Characters, grouped as asked
+    const cast = S.tree.cast || [];
+    if (modules().some((m) => m.id === 'characters')) {
+      const first = (n) => String(n || '').split(',')[0].trim();
+      const person = (p, depth, gk) => treeNode(`person:${gk}${p.id}`, 'person' + (p.in_world ? '' : ' outside') + (sel.character === p.id ? ' sel' : ''), IC.person, first(p.name),
+        p.steps || null, depth, null, false, () => { treeSelect({ character: p.id }); show('characters', { character: p.id }); },
+        `${p.name}${p.role ? ` · ${p.role}` : ''}${p.logline ? `\n${p.logline}` : ''}\n${p.steps ? `${plural(p.steps, 'puzzle step')} · ` : ''}${p.in_world ? '' : 'not in the world yet · '}open their sheet in Characters`,
+        null, null, { find: [p.name, p.id, p.role, ...(p.tags || [])].join(' ') });
+      let rows;
+      if (S.castBy === 'none') rows = cast.map((p) => person(p, 1, ''));
+      else {
+        const by = new Map();
+        for (const p of cast) for (const g of castGroups(p, charts, cat.acts)) { if (!by.has(g)) by.set(g, []); by.get(g).push(p); }
+        rows = castOrderOf([...by.keys()], cat.acts).map((g) => {
+          const gk = `castgroup:${S.castBy}:${g}`;
+          return treeNode(gk, 'group castgroup', null, g, by.get(g).length, 1, by.get(g).map((p) => person(p, 2, `${g}:`)), !S.collapsed.has(gk), null);
+        });
+      }
+      const sortBtn = el('button', 'tn-tool' + (S.castBy !== 'none' ? ' on' : '')); sortBtn.type = 'button'; sortBtn.append(iconEl(IC.sort));
+      const byName = (CAST_BY.find((x) => x[0] === S.castBy) || CAST_BY[0])[1];
+      sortBtn.title = S.castBy === 'none' ? 'Group the characters…' : `Grouped by ${byName.toLowerCase()}: group them another way…`; sortBtn.setAttribute('aria-label', sortBtn.title);
+      sortBtn.setAttribute('aria-haspopup', 'true');
+      sortBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        treePop(sortBtn, CAST_BY.map(([id, label, sub]) => [id === 'none' ? 'Don’t group them' : `By ${label.toLowerCase()}`, sub, () => {
+          S.castBy = id; lsSet('cassetto:castby', id); S.collapsed.delete('group:cast'); saveCollapsed(); renderTree();
+        }, id === S.castBy]));
+      });
+      root.append(treeNode('group:cast', 'group cast', IC.cast, 'Characters', cast.length, 0, rows.length ? rows : null, !S.collapsed.has('group:cast'),
+        () => { treeSelect(null); show('characters'); }, `The cast${S.castBy !== 'none' ? `, by ${byName.toLowerCase()}` : ''}: open it in Characters`,
+        null, null, { tools: [sortBtn], add: [['New character…', 'In Characters, with a sheet of their own', () => { treeSelect(null); show('characters', { new: true }); }]], addTitle: 'New character' }));
+    }
     if (!scenes.length && !charts.size) body.append(el('div', 'tree-empty', 'Nothing here yet: add a scene in Plastico, or a chart in Puzzle Charts.'));
     body.append(root);
+    applyFind();
     if (keep) { const f = body.querySelector(`.tn[data-key="${CSS.escape(keep)}"]`); if (f) f.focus(); }
   }
 
   /* ---------------------------------------------------------------- menus */
-  function closeMenus() { document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; }); document.querySelectorAll('[aria-haspopup]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
+  function closeMenus() { document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; }); document.querySelectorAll('[aria-haspopup], .tn-tool').forEach((b) => b.setAttribute('aria-expanded', 'false')); S.popFor = null; }
   function menu(button, box, fill) {
     button.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -654,7 +828,7 @@
   document.addEventListener('click', closeMenus);
   const mi = (label, sub, run) => { const b = el('button', 'mi'); b.type = 'button'; b.append(document.createTextNode(label)); if (sub) b.append(el('small', '', sub)); b.addEventListener('click', () => { closeMenus(); run(); }); return b; };
   menu($('#btn-project'), $('#menu-project'), async (box) => {
-    box.append(mi('New project…', 'A world and its puzzles, in a folder of their own', openNew));
+    box.append(mi('New project…', 'A world, its puzzles and its characters, in a folder of their own', openNew));
     box.append(mi('Open a project…', 'A folder with a cassetto.json in it', openPicker));
     box.append(mi('Import a project…', 'From a .cassetto file exported by Cassetto', openImportProject));
     let rec = [];
@@ -681,11 +855,11 @@
     for (const g of groups.values()) {
       const row = el('div', 'link-fix');
       const head = el('div', 'link-fix-head');
-      head.append(el('b', '', g.kind === 'person' ? `Nobody called “${g.value}”` : `No scene “${g.value}”`),
+      head.append(el('b', '', g.kind === 'person' ? `No character “${g.value}”` : `No scene “${g.value}”`),
         el('small', '', `${g.steps.length} step${g.steps.length === 1 ? '' : 's'} ${g.kind === 'person' ? 'with them' : 'there'}`));
-      const add = el('button', 'btn small primary', g.kind === 'person' ? 'Add to the world’s people' : 'Add the scene to the world');
+      const add = el('button', 'btn small primary', g.kind === 'person' ? 'Add to the characters' : 'Add the scene to the world');
       add.type = 'button';
-      add.title = g.kind === 'person' ? 'Adds this person in Plastico and points these steps at them' : 'Adds this scene (an idea) in Plastico and points these steps at it';
+      add.title = g.kind === 'person' ? 'Adds this character to the cast (and the world) and points these steps at them' : 'Adds this scene (an idea) in Plastico and points these steps at it';
       add.addEventListener('click', async () => {
         add.disabled = true;
         try {
@@ -818,7 +992,7 @@
     try { games = (await api('GET', '/api/core/godot-games')).games; } catch (e) { /* none */ }
     const base = (S.state && S.state.app.projects_dir) || '~/Cassetto';
     openModal((box) => {
-      head(box, 'New project', 'A folder for one game: its world (Plastico) and its puzzles (Puzzle Charts).');
+      head(box, 'New project', 'A folder for one game: its world (Plastico), its puzzles (Puzzle Charts) and its characters.');
       const body = el('div', 'modal-body'); box.append(body);
       const name = el('input'); name.placeholder = 'My game';
       body.append(field('Name', name));
@@ -842,8 +1016,8 @@
       const godot = pathInput('', 'folder'); godot.hidden = !!games.length;
       const gbox = el('div'); gbox.append(gs, godot);
       const godotRadio = radio('godot', 'A Godot game', games.length
-        ? 'Read its scenes, exits and people (it isn’t changed until you build). These are the games in ~/Desktop/Projects.'
-        : 'Read its scenes, exits and people (it isn’t changed until you build).', gbox);
+        ? 'Read its scenes, exits and characters (it isn’t changed until you build). These are the games in ~/Desktop/Projects.'
+        : 'Read its scenes, exits and characters (it isn’t changed until you build).', gbox);
       const gameName = () => { const g = games.find((x) => x.path === gs.value); return g ? g.name : ''; };
       const nameFromGame = () => {   // a project named after the game, unless a name was typed
         if (name.value.trim() && !name.dataset.fromGame) return;

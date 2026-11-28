@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def _base() -> Path:
-    """The folder that holds web/, plastico/ and puzzle-charts/: the checkout, or the unpacked bundle."""
+    """The folder that holds web/, plastico/, puzzle-charts/ and characters/: the checkout, or the unpacked bundle."""
     frozen = getattr(sys, "_MEIPASS", None)
     if frozen:
         return Path(frozen)
@@ -19,6 +19,7 @@ BASE = _base()
 SHELL_WEB = BASE / "web"                       # the suite's own pages and shared assets
 PLASTICO_WEB = BASE / "plastico" / "web"       # module pages, served as they are in their repos
 PUZZLES_WEB = BASE / "puzzle-charts"
+CHARACTERS_WEB = BASE / "characters"
 
 
 def config_dir() -> Path:

@@ -6,7 +6,10 @@ live from the Puzzle Charts module instead of a copy synced by Claude.
 
 Data:   <project>/plastico/world.json (the plan), world.files/ (sketches), .history/world/ (last 60 saves)
         <project>/backups/world/<time>/ (what each Godot build replaced)
-Offers: world.catalog   the scenes, people, times of day and acts, for the other modules
+Offers: world.catalog   the scenes, the characters (`people`: the world keeps their ids and names), the groups of
+                        states and the acts, for the other modules
+        world.add_person, world.rename_person, world.change_person_id, world.remove_person, world.place_person,
+        world.add_scene   what the other modules may change in the world (Characters edits the cast through these)
 Uses:   puzzles.charts  the charts, to list the steps in each scene and find where locks get their keys
 """
 from __future__ import annotations
@@ -196,12 +199,17 @@ class PlasticoModule(Module):
             hierarchy.append({"id": s["id"], "name": s["name"], "act": s["act"], "parent": s.get("parent", ""),
                               "in_game": s["id"] in game, "status": s.get("status", ""),
                               "charts": allc, "charts_pinned": pinned, "charts_from_steps": derived,
-                              "steps": sum(derived.values()), "kind": s["kind"], "delete": bool(s.get("delete"))})
+                              "steps": sum(derived.values()), "kind": s["kind"], "delete": bool(s.get("delete")),
+                              "area": s.get("area", "")})
         return {
             "world": w["name"], "updated": w.get("updated", 0),
             "scenes": [[s["id"], s["name"]] for s in w["scenes"] if not s.get("delete")],
             "people": [[p["id"], p["name"] or p["id"]] for p in w["people"]],
             "acts": [[a["id"], a.get("name", "")] for a in w["acts"]],
+            # the areas (a district, a building) that colour scenes, with how many scenes each has
+            "areas": [{"id": a["id"], "name": a.get("name", ""), "color": a.get("color", 0),
+                       "scenes": sum(1 for s in w["scenes"] if s.get("area") == a["id"] and not s.get("delete"))}
+                      for a in w.get("areas") or []],
             # the groups of states (one state of each on at a time) and the acts each holds for; state ids
             # are the world's, and are what people, ways, steps and charts refer to
             "groups": [{"id": g["id"], "name": g["name"], "acts": g["acts"], "states": [[s["id"], s["name"]] for s in g["states"]],
@@ -230,23 +238,28 @@ class PlasticoModule(Module):
         self.ctx.core.settle(self.id, added=out, by="suite")
         return out
 
-    def add_person(self, name: str) -> str:
-        """A new person in the world (or the one already called that). Returns their id."""
+    def add_person(self, name: str, pid: str = "") -> str:
+        """A new character in the world (or the one already called that). `pid`: the id to give them when it is
+        free (a game's characters/<id>/ folder, a sheet made before the world had them). Returns their id."""
         name = " ".join(str(name or "").split())[:120]
         if not name:
             raise ValueError("A person needs a name.")
 
         def change(w):
             for p in w["people"]:
-                if p["id"] == name or (p.get("name") or "").lower() == name.lower():
+                if p["id"] == name or (pid and p["id"] == pid) or (p.get("name") or "").lower() == name.lower():
                     return p["id"]
+            want = str(pid or "").strip().lower()
+            if want and want != "player" and all(c.isalnum() or c == "_" for c in want):
+                w["people"].append({"id": want, "name": name})
+                return want
             base = store.scene_id(name) or "person"
-            pid, k = base, 2
+            nid, k = base, 2
             ids = {p["id"] for p in w["people"]}
-            while pid in ids or pid == "player":
-                pid, k = f"{base}_{k}", k + 1
-            w["people"].append({"id": pid, "name": name})
-            return pid
+            while nid in ids or nid == "player":
+                nid, k = f"{base}_{k}", k + 1
+            w["people"].append({"id": nid, "name": name})
+            return nid
         return self._edit_world(change)
 
     def place_person(self, pid: str, scene: str, phases=None) -> list[str]:
@@ -272,6 +285,53 @@ class PlasticoModule(Module):
                     lst.append(pid)
                     added.append(ph)
             return added
+        return self._edit_world(change)
+
+    def rename_person(self, pid: str, name: str) -> str:
+        """A character's name (the Characters module edits it; the id stays). Returns the name."""
+        name = " ".join(str(name or "").split())[:120]
+        if not name:
+            raise ValueError("A character needs a name.")
+
+        def change(w):
+            p = next((x for x in w["people"] if x["id"] == pid), None)
+            if p is None:
+                raise ValueError(f"Nobody called {pid} in the world.")
+            p["name"] = name
+            return name
+        return self._edit_world(change)
+
+    def change_person_id(self, old: str, new: str) -> str:
+        """A character gets a new id in the world: the list and who is where (and who the plan takes away).
+        The puzzle steps and the sheets follow through their own modules. Returns the new id."""
+        new = str(new or "").strip().lower()
+        if not new or not all(c.isalnum() or c == "_" for c in new) or new == "player":
+            raise ValueError(f"{new!r} can't be a character's id: use small letters, digits and _.")
+
+        def change(w):
+            p = next((x for x in w["people"] if x["id"] == old), None)
+            if p is None:
+                raise ValueError(f"Nobody called {old} in the world.")
+            if any(x["id"] == new for x in w["people"]):
+                raise ValueError(f"There is a character called {new} in the world already.")
+            p["id"] = new
+            for s in w["scenes"]:
+                for g in (s.get("people"), s.get("away")):
+                    for k in list((g or {}).keys()):
+                        g[k] = [new if q == old else q for q in g[k]]
+            return new
+        return self._edit_world(change)
+
+    def remove_person(self, pid: str) -> bool:
+        """Takes a character out of the world: off the list, and out of every scene they were put in."""
+        def change(w):
+            before = len(w["people"])
+            w["people"] = [x for x in w["people"] if x["id"] != pid]
+            for s in w["scenes"]:
+                for g in (s.get("people"), s.get("away")):
+                    for k in list((g or {}).keys()):
+                        g[k] = [q for q in g[k] if q != pid]
+            return len(w["people"]) < before
         return self._edit_world(change)
 
     def add_scene(self, name: str, act: str = "") -> str:
@@ -307,7 +367,11 @@ class PlasticoModule(Module):
                           "locks: [{from, to, needs, type, where}]}. `scenes` leaves out scenes marked to delete; `hierarchy` "
                           "has them all, each with the scene it is in and its charts: the ones with steps placed in it "
                           "(charts_from_steps: chart id -> steps) and the ones pinned to it by hand."),
-                Interface("world.add_person", self.add_person, "(name) -> id: a new person in the world, or the one already called that."),
+                Interface("world.add_person", self.add_person, "(name, id='') -> id: a new character in the world (with that id when it is free), or the one already called that."),
+                Interface("world.rename_person", self.rename_person, "(id, name) -> name: a character's new name (the id stays)."),
+                Interface("world.change_person_id", self.change_person_id,
+                          "(old id, new id) -> new id: a character's new id in the world's list and in every scene they are in."),
+                Interface("world.remove_person", self.remove_person, "(id) -> removed: takes a character off the world's list and out of every scene."),
                 Interface("world.add_scene", self.add_scene, "(name, act) -> id: a new scene idea in that act, or the one already called that."),
                 Interface("world.place_person", self.place_person,
                           "(person id, scene id, states=None) -> [states added]: puts the person in the scene in those states of its act (none: always).")]

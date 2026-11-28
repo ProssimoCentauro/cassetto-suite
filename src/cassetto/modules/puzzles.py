@@ -10,6 +10,7 @@ Data:   <project>/puzzles/charts/<id>.json   one chart: its steps (nodes) and li
         <project>/puzzles/.trash/<time>/      deleted charts (nothing is deleted for good)
 Offers: puzzles.charts        the charts, in the shape Plastico reads (steps per scene, keys for locks)
         puzzles.rename_scene  a scene got a new id in the world: move the steps that were there
+        puzzles.rename_person a character got a new id: the steps with them follow
         puzzles.references    steps that point at scenes or people the world doesn't have
 Uses:   world.catalog         the scene and people lists for the page's pickers (its meta/world document)
 """
@@ -97,6 +98,52 @@ def step_count(nodes) -> int:
     """The steps of a chart as every view counts them: its nodes but the end goals and the scene setups
     (the same rule as analyze() on the Puzzle Charts page)."""
     return sum(1 for n in nodes or [] if isinstance(n, dict) and n.get("kind") not in ("goal", "setup"))
+
+
+def deadlocks(nodes, edges) -> int:
+    """How many groups of steps need each other so none can be done first: the loops of two steps or more,
+    as analyze() on the Puzzle Charts page counts them (its "Deadlock" errors)."""
+    ids = [n.get("id") for n in nodes or [] if isinstance(n, dict) and n.get("id")]
+    known = set(ids)
+    nxt: dict = {i: [] for i in ids}
+    prv: dict = {i: [] for i in ids}
+    for e in edges or []:
+        a, b = (e or {}).get("from"), (e or {}).get("to")
+        if a in known and b in known:
+            nxt[a].append(b)
+            prv[b].append(a)
+    # Kosaraju, without recursion: the finishing order on the graph, then the components on the reversed one
+    seen, order = set(), []
+    for root in ids:
+        if root in seen:
+            continue
+        seen.add(root)
+        stack = [(root, iter(nxt[root]))]
+        while stack:
+            v, it = stack[-1]
+            for w in it:
+                if w not in seen:
+                    seen.add(w)
+                    stack.append((w, iter(nxt[w])))
+                    break
+            else:
+                stack.pop()
+                order.append(v)
+    comp, n = set(), 0
+    for root in reversed(order):
+        if root in comp:
+            continue
+        size, todo = 0, [root]
+        comp.add(root)
+        while todo:
+            v = todo.pop()
+            size += 1
+            for w in prv[v]:
+                if w not in comp:
+                    comp.add(w)
+                    todo.append(w)
+        n += size > 1
+    return n
 
 
 def charts_in(data) -> list[dict]:
@@ -209,7 +256,8 @@ class PuzzlesModule(Module):
             nodes = [{k: (n.get(k) or "") for k in NODE_KEYS} for n in d.get("nodes", []) if isinstance(n, dict)]
             edges = [{"from": e.get("from"), "to": e.get("to")} for e in d.get("edges", []) if isinstance(e, dict)]
             out.append({"id": cid, "name": d.get("name") or "Untitled chart", "act": d.get("act", 1), "states": chart_states(d),
-                        "nodes": nodes, "edges": edges, "updated": d.get("updatedAt", 0), "steps": step_count(nodes)})
+                        "nodes": nodes, "edges": edges, "updated": d.get("updatedAt", 0), "steps": step_count(nodes),
+                        "deadlocks": deadlocks(nodes, edges)})
         out.sort(key=lambda c: (c["act"] if isinstance(c["act"], int) else 99, c["name"].lower()))
         return {"synced": int(time.time() * 1000), "source": "cassetto", "live": True, "charts": out}
 
@@ -270,6 +318,9 @@ class PuzzlesModule(Module):
 
     def rename_scene(self, old: str, new: str) -> dict:
         return self._relink("scene", old, new, "rename_scene")
+
+    def rename_person(self, old: str, new: str) -> dict:
+        return self._relink("who", old, new, "rename_person")
 
     def _relink(self, field: str, old: str, new: str, reason: str) -> dict:
         """Every step whose `field` (scene or who) is `old` gets `new`."""
@@ -366,6 +417,8 @@ class PuzzlesModule(Module):
                       "(chart id, [state ids]) -> {changed}: the states of its act the chart is active in ([]: every state)."),
             Interface("puzzles.rename_scene", self.rename_scene,
                       "(old, new) -> {steps, charts}: the steps placed in scene `old` move to `new`."),
+            Interface("puzzles.rename_person", self.rename_person,
+                      "(old, new) -> {steps, charts}: the steps with character `old` (their Who) get `new`."),
             Interface("puzzles.add_to_world", self.add_to_world,
                       "(kind, value, name='', act='') -> {id, name, steps, charts}: adds the person or scene that steps name "
                       "but the world lacks (through Plastico), and points those steps at it."),

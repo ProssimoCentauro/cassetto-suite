@@ -12,6 +12,7 @@ datas = [
     (str(ROOT / "puzzle-charts" / "index.html"), "puzzle-charts"),
     (str(ROOT / "puzzle-charts" / "cassetto-db.js"), "puzzle-charts"),
     (str(ROOT / "puzzle-charts" / "vendor"), "puzzle-charts/vendor"),
+    (str(ROOT / "characters"), "characters"),
     (str(ROOT / "LICENSE"), "."),
 ]
 
@@ -19,7 +20,7 @@ a = Analysis(
     [str(ROOT / "packaging" / "cassetto_main.py")],
     pathex=[str(ROOT / "src"), str(ROOT / "plastico" / "src")],
     datas=datas,
-    hiddenimports=["cassetto.modules.plastico", "cassetto.modules.puzzles", "webview.platforms.qt", "qtpy"],
+    hiddenimports=["cassetto.modules.plastico", "cassetto.modules.puzzles", "cassetto.modules.characters", "webview.platforms.qt", "qtpy"],
     excludes=["tkinter", "matplotlib", "numpy", "PyQt5", "PySide2", "PySide6", "gi"],
     noarchive=False,
 )

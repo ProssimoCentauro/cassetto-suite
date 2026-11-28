@@ -16,12 +16,14 @@ def test_new_project_has_manifest_and_module_folders(core, home):
     p = core.create_project(home / "projects" / "Tiny", "Tiny")
     m = json.loads((p.path / "cassetto.json").read_text())
     assert m["format"] == "cassetto.project" and m["version"] == 1 and m["name"] == "Tiny"
-    assert m["modules"] == {"plastico": {"version": 3}, "puzzles": {"version": 2}}
+    assert m["modules"] == {"plastico": {"version": 3}, "puzzles": {"version": 2}, "characters": {"version": 1}}
     assert (p.path / "plastico" / "world.json").is_file()
     assert (p.path / "puzzles" / "charts").is_dir()
     assert {i["name"] for i in core.interfaces()} == {"world.catalog", "world.add_person", "world.add_scene", "world.place_person",
+                                                     "world.rename_person", "world.change_person_id", "world.remove_person",
                                                      "puzzles.charts", "puzzles.create_chart", "puzzles.set_act", "puzzles.set_states", "puzzles.rename_scene",
-                                                     "puzzles.references", "puzzles.add_to_world"}
+                                                     "puzzles.rename_person", "puzzles.references", "puzzles.add_to_world",
+                                                     "characters.cast", "characters.rename_person"}
 
 
 def test_refuses_newer_formats_and_damaged_files(core, home):

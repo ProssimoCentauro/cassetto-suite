@@ -373,7 +373,8 @@ def test_add_scene_inside_lists_only_the_act_on_screen(server, browser, home):
 
     page, errors = open_shell(browser, srv.url)
     pl = frame(page, "plastico")
-    pl.wait_for_selector("#acts .filter >> text=Act 2")
+    page.wait_for_selector("#tree-body .tn.act >> text=Act 2")
+    pl.wait_for_function("window.plastico && window.plastico.S.world && window.plastico.S.world.acts.length === 2")
 
     def parents(act=""):
         pl.click("#btn-add")
@@ -384,12 +385,12 @@ def test_add_scene_inside_lists_only_the_act_on_screen(server, browser, home):
         pl.click(".modal-foot >> text=Cancel")
         return ids
 
-    pl.click("#acts .filter >> text=Act 2")
+    page.click("#tree-body .tn.act >> text=Act 2")
     assert parents() == ["lamp_room", "lighthouse"]
-    pl.click("#acts .filter >> text=Act 1")
+    page.click("#tree-body .tn.act >> text=Act 1")
     assert parents() == ["harbour"]
     # every act on screen: still one act's scenes, the act chosen in the dialog
-    pl.click("#acts .filter >> text=Every act")
+    page.click("#tree-body .tn.every")
     assert parents() == ["harbour"]
     assert parents(act="2") == ["lamp_room", "lighthouse"]
     assert not errors, errors
@@ -446,7 +447,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.press("body", "Control+,")
     page.wait_for_selector(".modal-box.settings .kb-row")
     assert page.text_content(".set-tab[aria-current=true]").startswith("Keyboard shortcuts")
-    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts"]
+    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters"]
     shot(page, "20-settings-keys")
 
     # search by name, then by pressing the keys
@@ -494,7 +495,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.wait_for_selector("#f-new-name")
     pl.press("#f-new-name", "Escape")
     assert pl.get_attribute("#btn-add", "title").endswith("(G)")
-    assert page.eval_on_selector_all("#tabs kbd", "ks => ks.map(k => k.textContent)") == ["Ctrl+1", "Ctrl+2"]
+    assert page.eval_on_selector_all("#tabs kbd", "ks => ks.map(k => k.textContent)") == ["Ctrl+1", "Ctrl+2", "Ctrl+3"]
     before = page.evaluate("CassettoTheme.get()")
     pl.press("body", "Control+b")                      # now the theme's, not the tree's
     page.wait_for_function(f"CassettoTheme.get() !== {json.dumps(before)}")
@@ -600,7 +601,7 @@ def test_plastico_and_puzzle_charts_as_one(server, browser, home):
     page.wait_for_selector("#btn-links:not([hidden])")
     assert page.text_content("#btn-links").startswith("3 broken links")
     page.click("#btn-links")
-    page.click("#menu-links .link-fix:has-text('stationmaster') >> text=Add to the world’s people")
+    page.click("#menu-links .link-fix:has-text('stationmaster') >> text=Add to the characters")
     page.wait_for_function("document.querySelector('#btn-links').textContent.startsWith('1 broken link')")
     assert {"id": "stationmaster", "name": "Stationmaster"} in world_on_disk(core.project.path)["people"]
     # ... and goes where the steps have them, so Plastico shows them there
@@ -664,20 +665,21 @@ def test_the_act_on_screen_is_the_same_in_every_module(server, browser, home):
     on_disk = lambda: sorted((c["name"], c["act"]) for c in charts_on_disk(core.project.path))  # noqa: E731
     page, errors = open_shell(browser, srv.url)
     pl = frame(page, "plastico")
-    pl.wait_for_selector("#acts .filter >> text=Act 2")
-    # the tree: the chart under its act's "Act charts", before the act's scenes
+    page.wait_for_selector("#tree-body .tn.act >> text=Act 2")
+    # no column of acts in Plastico, nor of charts in Puzzle Charts: the tree is the way around
+    assert pl.is_hidden("#side")
+    # the tree: every act first, then each act with its charts under "Act charts", before its scenes
     page.wait_for_selector("#tree:not([hidden]) .tn.chart")
     names = [r[2] for r in tree_rows(page)]
-    assert names[:4] == ["Act 1 · Arrival", "Act charts", "The key", "Pub"], names
+    assert names[:5] == ["Every act", "Act 1 · Arrival", "Act charts", "The key", "Pub"], names
 
-    pl.click("#acts .filter >> text=Act 2")
+    page.click("#tree-body .tn.act >> text=Act 2")
     page.wait_for_selector("#tree-body .tn.act.cur >> text=Act 2")
     page.click("#tabs >> text=Puzzle Charts")
     pz = frame(page, "puzzles")
     pz.wait_for_function("document.querySelector('#f-chart-name') && document.querySelector('#f-chart-name').value === 'Act 2'")
     assert pz.eval_on_selector("#f-chart-act", "s => s.value") == "2"
-    assert pz.eval_on_selector_all("#chart-list .act-num", "hs => hs.map(h => h.textContent)") == ["Act 1", "Act 2"]
-    assert "saved with your first change" in pz.text_content("#chart-list .chart-item.on")
+    assert pz.is_hidden("#side") and pz.is_visible("#btn-new")     # New chart is in the header here
     assert on_disk() == [("The key", 1)]           # only looked at: nothing saved
     pz.fill("#f-chart-name", "The bank job")
     for _ in range(60):
@@ -690,16 +692,15 @@ def test_the_act_on_screen_is_the_same_in_every_module(server, browser, home):
     assert names[names.index("Act 2 · Keep the change") + 1:][:2] == ["Act charts", "The bank job"], names
 
     # a chart of act 1 opened here: Plastico shows act 1 too
-    pz.click("#chart-list .chart-item >> text=The key")
+    page.click("#tree-body .tn.chart >> text=The key")
     page.wait_for_selector("#tree-body .tn.act.cur >> text=Act 1")
-    assert "Act 1" in pl.text_content("#acts .filter.on")
+    assert pl.evaluate("window.plastico.S.ui.act") == "1"
     # every act in Plastico stays every act when a chart opens
-    page.click("#tabs >> text=Plastico")
-    pl.click("#acts .filter >> text=Every act")
-    page.click("#tabs >> text=Puzzle Charts")
-    pz.click("#chart-list .chart-item >> text=The bank job")
+    page.click("#tree-body .tn.every")
+    page.wait_for_selector("#tree-body .tn.every.cur")
+    page.click("#tree-body .tn.chart >> text=The bank job")
     pz.wait_for_function("document.querySelector('#f-chart-name').value === 'The bank job'")
-    assert "Every act" in pl.text_content("#acts .filter.on") and not page.query_selector("#tree-body .tn.act.cur")
+    assert pl.evaluate("window.plastico.S.ui.act") == "all" and not page.query_selector("#tree-body .tn.act.cur:not(.every)")
     assert not errors, errors
 
 
@@ -786,7 +787,7 @@ def test_states_change_who_is_there_and_which_charts_are_active(server, browser,
     page.wait_for_selector("#tree:not([hidden]) .tn.state")
     # the tree: each act's groups with their states, the first of each on screen
     names = [r[2] for r in tree_rows(page)]
-    assert names[:7] == ["Act 1", "Weather", "Sun", "Rain", "Story", "Before the fallout", "After the fallout"], names
+    assert names[:8] == ["Every act", "Act 1", "Weather", "Sun", "Rain", "Story", "Before the fallout", "After the fallout"], names
     assert names[names.index("Act 2"):][:4] == ["Act 2", "Weather", "Sun", "Rain"], names
     assert "cur" in page.get_attribute("#tree-body .tn[data-key='state:1:before']", "class")
     # rain picked under act 1: it rains on act 2 too, and Plastico shows it
@@ -882,4 +883,150 @@ def test_seen_from_above_every_picture_lies_on_its_block(server, browser, home):
     pl.evaluate(f"({turn})(0.8)")
     pl.wait_for_function(f"({how})('pub') === 'card'")
     assert pl.evaluate(f"({how})('square')") == "flat"
+    assert not errors, errors
+
+
+def test_the_tree_is_the_way_around_the_modules(server, browser, home):
+    """No column of acts in Plastico, of charts in Puzzle Charts or of characters in Characters: the tree finds,
+    adds (a scene or a chart in an act, a character), picks out an area and groups the cast; the keys that were
+    in the columns open from the stage's corner. Characters shows a sheet or the relations, nothing else."""
+    from plastico import store
+    core, srv = server()
+    core.create_project(home / "tree", "Tree")
+    root = core.project.path / "plastico"
+    w = store.load("world", root)
+    w["acts"] = [{"id": "1", "name": "Arrival", "start": ""}, {"id": "2", "name": "", "start": ""}]
+    w["areas"] = [{"id": "docks", "name": "The docks", "color": 2}]
+    w["scenes"] = [{"id": "pub", "name": "Pub", "kind": "inside", "act": "1", "x": 3, "z": 2, "area": "docks"},
+                   {"id": "bank", "name": "Bank", "kind": "inside", "act": "1", "x": 12, "z": 2}]
+    w["people"] = [{"id": "elda", "name": "Elda, the vendor"}]
+    store.save(w, root=root)
+    core.modules["characters"].write("elda", {"role": "Informant", "tags": ["market"]})
+    core.modules["puzzles"].write("loop", {"name": "Loop", "act": 1, "nodes": [{"id": "a", "kind": "action", "title": "A"}, {"id": "b", "kind": "action", "title": "B"}],
+                                           "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "a"}]})
+    page, errors = open_shell(browser, srv.url)
+    pl = frame(page, "plastico")
+    page.wait_for_selector("#tree-body .tn.area")
+    pl.wait_for_function("window.plastico && window.plastico.S.world")
+    assert pl.is_hidden("#side")
+
+    # a chart with steps that need each other is marked
+    assert page.is_visible("#tree-body .tn.chart:has(.mk.bad) >> text=Loop")
+    # the area picks out its scenes in Plastico; picked again, lets go
+    page.click("#tree-body .tn.area >> text=The docks")
+    pl.wait_for_function("window.plastico.S.ui.area === 'docks'")
+    page.click("#tree-body .tn.area >> text=The docks")
+    pl.wait_for_function("window.plastico.S.ui.area === ''")
+    # Plastico's key, from the corner of the stage
+    pl.click("#z-key")
+    assert pl.is_visible("#keycard #key-pop li")
+    pl.click("#z-key")
+    assert pl.is_hidden("#keycard")
+
+    # Find: the rows that match, and the way down to them
+    page.keyboard.press("Control+k")
+    page.keyboard.type("pub")
+    hits = page.eval_on_selector_all("#tree-body .tn.hit", "rs => rs.map(r => r.querySelector('.nm').textContent)")
+    assert hits == ["Pub"], hits
+    assert page.is_hidden("#tree-body .tn.scene >> text=Bank")
+    page.keyboard.press("Escape")
+    assert page.is_visible("#tree-body .tn.scene >> text=Bank")
+
+    # an act's "+": a new chart for act 2 opens in Puzzle Charts
+    act2 = page.locator("#tree-body .tn.act:not(.every) >> text=Act 2")
+    act2.hover()
+    page.locator("#tree-body .tn.act:not(.every)", has_text="Act 2").locator(".tn-tool").click()
+    page.click("#tree-pop .mi >> text=New puzzle chart for act 2")
+    pz = frame(page, "puzzles")
+    pz.wait_for_function("document.querySelector('#cur-name') && document.querySelector('#cur-name').textContent === 'Act 2'")   # a new chart, its end goal picked
+    assert pz.is_hidden("#side") and pz.is_visible("#btn-new")
+    pz.click("#z-key")
+    assert pz.is_visible("#keycard #legend-pop li")
+    page.keyboard.press("Escape")
+
+    # the cast: grouped by role in the tree, a new character from its "+"
+    page.locator("#tree-body .tn.group.cast").hover()
+    page.locator("#tree-body .tn.group.cast .tn-tool").first.click()
+    page.click("#tree-pop .mi >> text=By role")
+    page.wait_for_selector("#tree-body .tn.castgroup >> text=Informant")
+    groups = page.eval_on_selector_all("#tree-body .tn.castgroup .nm", "rs => rs.map(r => r.textContent)")
+    assert groups == ["Protagonist", "Informant"], groups
+    page.locator("#tree-body .tn.group.cast").hover()
+    page.locator("#tree-body .tn.group.cast .tn-tool").last.click()
+    ch = frame(page, "characters")
+    ch.wait_for_selector("#modal:not([hidden]) input")
+    ch.fill("#modal input", "Max, the night porter")
+    ch.click("#modal .btn.primary")
+    ch.wait_for_function("document.querySelector('.name-in') && document.querySelector('.name-in').value === 'Max, the night porter'")
+    page.wait_for_selector("#tree-body .tn.person.sel >> text=Max")
+    assert ch.eval_on_selector_all("#views-seg button", "bs => bs.map(b => b.dataset.view)") == ["sheet", "relations"]
+    assert not ch.query_selector("#cast-list") and not ch.query_selector("#v-board") and not ch.query_selector("#v-schedule")
+    # a character picked in the tree opens their sheet
+    page.click("#tree-body .tn.person >> text=Elda")
+    ch.wait_for_function("document.querySelector('.name-in').value === 'Elda, the vendor'")
+    assert not errors, errors
+
+
+def test_the_relations_are_a_map_and_a_grid_beside_a_panel(server, browser, home):
+    """Relations: the map draws who is what to whom; a relation whose other side is known but not written is
+    listed, and one click writes it on the other sheet (the two then draw as one line). A relation can hold in some
+    acts only; the act on screen hides the others. The grid's empty square starts a new relation, the panel adds
+    it, and Remove takes it off the sheet."""
+    import time
+    from plastico import store
+    core, srv = server()
+    core.create_project(home / "rel", "Rel")
+    root = core.project.path / "plastico"
+    w = store.load("world", root)
+    w["acts"] = [{"id": "1", "name": "", "start": ""}, {"id": "2", "name": "", "start": ""}]
+    w["people"] = [{"id": "elda", "name": "Elda"}, {"id": "grondo", "name": "Grondo"}, {"id": "max", "name": "Max"}]
+    store.save(w, root=root)
+    chm = core.modules["characters"]
+    chm.write("elda", {"relations": [{"to": "grondo", "kind": "parent of", "note": "", "acts": ["2"]}]})
+
+    def until(check, what):
+        for _ in range(60):
+            if check():
+                return
+            time.sleep(0.1)
+        raise AssertionError(what)
+
+    page, errors = open_shell(browser, srv.url + "#module=characters")
+    ch = frame(page, "characters")
+    ch.wait_for_selector(".hero")
+    ch.click("#views-seg button[data-view='relations']")
+    ch.wait_for_selector(".rel-map .lab")
+    assert ch.eval_on_selector_all(".rel-map .lab text", "ts => ts.map(t => t.textContent)") == ["parent of"]
+    assert ch.eval_on_selector_all(".rel-map .n", "ns => ns.map(n => n.dataset.id)") == ["elda", "grondo"]   # only the linked, at first
+
+    # the other side, written with one click: the same acts, one line for the two
+    ch.click(".rel-panel .fix .btn >> text=Add “child of”")
+    until(lambda: (chm.sheet("grondo") or {}).get("relations") == [{"to": "elda", "kind": "child of", "note": "", "acts": ["2"]}], "child of on Grondo's sheet")
+    ch.wait_for_function("[...document.querySelectorAll('.rel-map .lab text')].map(t => t.textContent).join() === 'parent of · child of'")
+    assert not ch.query_selector(".rel-panel .fix")
+
+    # the act on screen: in act 1 they are nothing to each other yet
+    ch.select_option(".act-pick select", "1")
+    ch.wait_for_selector(".rel-stage .blank")
+    ch.select_option(".act-pick select", "all")
+    ch.wait_for_selector(".rel-map .lab")
+
+    # the grid: Max's row, Elda's column, a new relation
+    ch.click(".rel-bar .seg button >> text=Grid")
+    ch.click(".rel-bar .btn >> text=Whole cast")
+    ch.click(".rel-grid .cell[aria-label='Say what Max is to Elda']")
+    ch.wait_for_selector(".rp-relhead >> text=New relation")
+    ch.fill("#rp-kind", "works for")
+    assert "Max works for Elda" in ch.text_content(".rp-sentence")
+    assert ch.is_visible(".kinds")                    # the usual kinds are open for a new relation
+    ch.click(".acts-pick button >> text=Act 1")
+    ch.click(".rp-foot .btn.primary")
+    until(lambda: (chm.sheet("max") or {}).get("relations") == [{"to": "elda", "kind": "works for", "note": "", "acts": ["1"]}], "works for on Max's sheet")
+    ch.wait_for_selector(".rel-grid .cell.has.on >> text=works for")
+
+    # removed, then put back
+    ch.click(".rp-foot .btn.danger")
+    until(lambda: (chm.sheet("max") or {}).get("relations") == [], "removed from Max's sheet")
+    ch.click("#toast button >> text=Undo")
+    until(lambda: len((chm.sheet("max") or {}).get("relations") or []) == 1, "put back on Max's sheet")
     assert not errors, errors

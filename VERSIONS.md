@@ -13,9 +13,14 @@ name in the top bar and "(test)" in the window title.
 | **0.2 test, third try** (`0.2.0.dev3`) | not committed, backed up | "Not there then" says where the world has the person at that time instead, and fixes it either way in one click: move the step there, or put the person in the step's scene. Plastico's check opens the step in Puzzle Charts. A step with no time whose person is in its scene only at some times says so. |
 | **0.2 test, fourth try** (`0.2.0.dev4`) | not committed, backed up | One act on screen for the whole suite. An act picked in Plastico opens that act's chart in Puzzle Charts, or a fresh one (saved with its first change) when it has none; New chart makes it in that act; opening a chart moves Plastico to its act (unless it shows every act). Puzzle Charts lists every act of the world, each with its charts or a "New chart for act N"; the project tree puts every chart under its act. |
 | **0.2 test, fifth try** (`0.2.0.dev5`) | not committed, backed up | Plastico's Pictures mode seen from above (Map view, or the camera turned to look down): the indoor rooms' pictures lie flat on their blocks like the outdoor ones; tilted again, they stand back up. |
-| **0.2 test** (`0.2.0.dev6`) | not committed, being tried | New project › A Godot game lists the games found in `~/Desktop/Projects` (and one folder down) to pick from, and names the project after the game; "Another folder…" still takes any path. |
+| **0.2 test** (`0.2.0.dev6`) | committed (`502b299`, on `main` through PRs #1–#3) | New project › A Godot game lists the games found in `~/Desktop/Projects` (and one folder down) to pick from, and names the project after the game; "Another folder…" still takes any path. Then: drag and drop in the tree, groups of states shared by acts. |
+| **0.3 test, Characters** (`0.3.0.dev1`) | not committed on its own (part of 0.3.0.dev3's commit), backed up | A third module, Characters: the cast with a sheet each (summary, drive, voice, look with pictures and palette, function, arc per act, relations, talk, notes), and beside it where the world puts them, their puzzle steps and the game's figures and conversation; Board, Schedule and Relations views. Links both ways with Plastico and Puzzle Charts; the tree lists the cast; "people" is now "characters" in every module. An id changed in Plastico's World settings now reaches the puzzle steps too. |
+| **0.3 test, the tree only** (`0.3.0.dev2`) | not committed on its own (part of 0.3.0.dev3's commit), backed up | No side columns inside Cassetto: the project tree is the way around. It gained Every act, Areas (picks out their scenes in Plastico), a + on rows (new scene or chart in an act, new character, edit acts and areas), Find (Ctrl+K), grouping of the cast, and a red dot on charts with a deadlock. The keys open from the stage's corner; Puzzle Charts' New chart is in its header. Characters keeps only Sheet and Relations (no Board, no Schedule). |
+| **0.3 test, new Relations** (`0.3.0.dev3`) | committed on branch `characters-module` (with dev1 and dev2), pull request to `main` on GitHub, not merged yet | Characters' Relations redrawn: a map (the cast laid out by who is linked, moved by dragging, a new relation by dragging from a character's +) or a grid, beside a panel that edits what is picked. Relations can hold in some acts only; relations whose other side is known but unwritten are listed with a button that writes it. |
 
 Nothing in 0.2 test changes the project files' format: a project used with it still opens in 0.1.
+0.3 test adds a `characters/` folder to a project (and `characters` to its manifest). An older Cassetto
+opening that project ignores both; the world and the charts keep their format.
 
 ## Safe copies
 
@@ -38,6 +43,15 @@ In `~/Desktop/Projects/archive/cassetto-backups/` (listed in `../archive/README.
   - `projects/the-going-boat/`: the project as it was then (one chart left: Act 1 (reworked)).
 - `2026-11-27_v0.2-test-dev5_before-dev6/`
   - `app/`: 0.2 test as it was before dev6 (0.2.0.dev5, uncommitted).
+  - `projects/the-going-boat/`: the project as it was then.
+- `2026-11-28_v0.2_before-characters/`
+  - `app/`: 0.2 as committed (`94e5ec6`), with the uncommitted work of that moment, before Characters.
+  - `projects/the-going-boat/`: the project as it was then (before any character sheet).
+- `2026-11-28_v0.3-dev1_before-dev2/`
+  - `app/`: 0.3 test as it was before dev2 (0.3.0.dev1, Characters with its cast column, Board and Schedule; uncommitted).
+  - `projects/the-going-boat/`: the project as it was then.
+- `2026-11-28_v0.3-dev2_before-dev3/`
+  - `app/`: 0.3 test as it was before dev3 (0.3.0.dev2, the tree only, the old circle of relations; uncommitted).
   - `projects/the-going-boat/`: the project as it was then.
 
 **To go back:** quit Cassetto, then either run the old copy in place

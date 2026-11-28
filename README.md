@@ -1,14 +1,30 @@
 # Cassetto
 
 A desktop suite for designing the structure of narrative and point-and-click games. One project holds
-a game's **world** and its **puzzles**. Each is a module of the suite:
+a game's **world**, its **puzzles** and its **characters**. Each is a module of the suite:
 
 - **Plastico** (`plastico/`): the world as a 3D model. Scenes are blocks, ways between them are paths,
   and the floors stack. It reads a Godot game and can build the plan into it.
 - **Puzzle Charts** (`puzzle-charts/`): puzzle dependency charts. Steps need other steps, through
   sub goals, down to the end goal.
+- **Characters** (`characters/`): the cast, one sheet each (who they are, what drives them, how they talk
+  and look, what they are for, their arc act by act, their relations), beside what the rest of the project
+  says about them: where the world puts them in each state, the puzzle steps they are in and what those
+  lead to, and the game's figures and conversation. Views: Sheet and Relations.
+  - **Relations** shows who is what to whom as a **map** (drag a character to move them; drag from their + onto
+    someone to add a relation) or a **grid** (each row says what that character is to each column; an empty
+    square adds one), beside a panel. With nothing picked, the panel shows how the cast leans (family, friendly,
+    hostile, work, other) and lists the relations whose other side is known but unwritten ("parent of" with no
+    "child of"), each with a button that writes it, and the characters with no relation. A character shows what
+    they are to the others and what the others are to them. A relation is edited in place: who, what (the usual
+    kinds by tone, or your own words), the acts it holds in (a rival in act 1 can be an ally by act 3), a note,
+    and its other side. The act on screen and the tone chips filter both views. Esc lets go; Delete removes the
+    relation picked (with Undo). Each relation is still written on one character's sheet.
 
-The two share one project and work on each other's data. Cassetto works without Godot. A Godot game
+Inside Cassetto none of them has a column of its own: the **project tree** on the left is the way around
+(acts, areas, scenes, charts, characters), and each row's + adds what goes there.
+
+The three share one project and work on each other's data. Cassetto works without Godot. A Godot game
 can be linked when you want one.
 
 ## Start it
@@ -61,12 +77,14 @@ of Qt the window never loads (`packaging/trim_qt.py`). The result is about 450 M
 
 ```
 My game/
-  cassetto.json        manifest: {"format": "cassetto.project", "version": 1, name, id, modules: {plastico: {version}, puzzles: {version}}}
+  cassetto.json        manifest: {"format": "cassetto.project", "version": 1, name, id, modules: {plastico: {version}, puzzles: {version}, characters: {version}}}
   plastico/world.json  the world plan (Plastico's own format, "v": 3: block sizes in grid cells, parent scene, charts per scene,
                        groups of states: groups [{id, name, acts, states [{id, name}]}]), world.files/ sketches,
                        .history/ the last 60 saves
   puzzles/charts/      one <id>.json per chart (the Puzzle Charts page's own document, "v": 2: `states`, the states of
                        its act it is active in, none = every state); .trash/ deleted charts
+  characters/sheets/   one <id>.json per character sheet ("v": 1; the id is the world's person id, "player" for
+                       the player); characters/files/ their pictures; .trash/ removed sheets
   backups/             what each Godot build replaced
 ```
 
@@ -124,7 +142,7 @@ src/cassetto/
   core/events.py     what happened in the project, for the pages (long polling)
   core/settings.py   the user's own settings kept in the config folder (the keyboard shortcuts)
   core/server.py     local HTTP server: the shell, the module pages, /api/core/*, each module's API
-  modules/plastico.py, modules/puzzles.py   the two modules: their data, their interfaces, their API
+  modules/plastico.py, modules/puzzles.py, modules/characters.py   the modules: their data, interfaces, API
   integrations/godot.py                     the single place the suite asks about Godot
   app.py, cli.py     the window and the command
 web/shell/           the suite's page: project menu, module tabs, save status, dialogs
@@ -132,6 +150,7 @@ web/shared/          what every page gets: the bridge (cassetto-bridge.js), the 
 plastico/            Plastico, still runnable on its own (`uv run plastico app` in plastico/)
 puzzle-charts/       Puzzle Charts: index.html is still the claude.ai artifact page; in Cassetto,
                      cassetto-db.js stands in for the artifact's database and saves into the project
+characters/          Characters' page (index.html, app.css, app.js): plain JS, no build step
 ```
 
 - **Modules.** A module owns one folder of the project. It answers its own API, serves its own page,
@@ -181,6 +200,9 @@ puzzle-charts/       Puzzle Charts: index.html is still the claude.ai artifact p
 | The act on screen | the shell (one for the whole suite, remembered per project) | `cassetto.act()`, `cassetto.setAct()` and the `act` event in the page bridge | Plastico shows that act; Puzzle Charts opens that act's chart (the one last opened in it, or a fresh one, saved with its first change, when the act has none) and makes new charts in it; opening a chart moves Plastico to the chart's act unless Plastico shows every act; the tree marks the act | at once |
 | Steps pointing at scenes or people the world lacks | Puzzle Charts | `puzzles.references` | the shell's "broken links" counter and list | on every change of either side |
 | The state on screen of each group of states | the shell (see States) | `cassetto.state()`, `cassetto.setState()` and the `state` event | Plastico (people, ways, charts then), the tree | at once |
+| Who the characters are (ids and names) | Plastico's world (`people`): Characters edits them through it | `world.add_person`, `world.rename_person`, `world.change_person_id`, `world.remove_person` | Characters (new, rename, change id, remove), Plastico's World settings | on every change |
+| A character's id changing | Characters or Plastico's World settings | `world.change_person_id`, then `puzzles.rename_person` and `characters.rename_person` | the world and who is where, the puzzle steps' Who, the sheets and their relations | at once |
+| The character sheets | Characters | `characters.cast` (the cast with their step counts) | the project tree's Characters branch | on every `characters.changed` |
 | A step's person not in its scene in its state | worked out by Plastico (the people plan and the game) | Plastico's checks ("Not there then": where the world has them then, a button that puts them there and one that opens the step) | Plastico | on every change of either side |
 
 The two modules link both ways. From a scene in Plastico, you can open any of its steps in Puzzle
@@ -189,6 +211,15 @@ its scene in Plastico. A chart's panel lists its scenes and people with their st
 highlights those steps) and the scenes of its act it doesn't use yet. With an act on screen, Plastico
 lists the act's charts and its scenes with no puzzle step.
 
+Characters links to both, and both link back. A sheet's rail shows where the world puts the character in each
+state (a scene opens in Plastico, in that state; *Put* places them in a scene) and their puzzle steps by chart
+(a step opens in Puzzle Charts; *Highlight* opens the chart with all their steps lit). Its checks gather what
+the other modules would flag: not in the world, a step where the world doesn't put them then, in an act's
+puzzles but in none of its scenes. In Plastico a name under *Characters here* opens the sheet; in Puzzle Charts
+a step's Who has a sheet button, and so has the focus bar of a character's steps. The tree lists the cast,
+grouped as you choose.
+The modules used to say "people": they now say "characters" everywhere (the files keep `people` and `who`).
+
 - **The project tree** (left, Ctrl+B) shows acts › their groups of states (each with its states, the one on
   screen marked: click one to put the group in it; a group shared with other acts says so), *Act charts* (the
   act's charts), then its scenes › scenes inside them › the charts with steps in each scene (with how many) or
@@ -196,7 +227,23 @@ lists the act's charts and its scenes with no puzzle step.
   inside what. A chart for an act the world doesn't have goes in a group of its own. The act on screen has a
   mark. Steps are counted the same everywhere: every node but the end goals and the scene setups. A scene opens
   in Plastico, a chart in Puzzle Charts, an act filters Plastico to it. It reloads on every `world.changed` /
-  `puzzles.changed`, and follows what the modules select.
+  `puzzles.changed` / `characters.changed`, and follows what the modules select.
+  - It replaces the modules' own side columns (Plastico's acts and areas, Puzzle Charts' list of charts,
+    Characters' cast list), which are hidden inside Cassetto. Plastico and Puzzle Charts opened on their own
+    keep theirs.
+  - *Every act* (first, when the world has more than one) shows the whole world in Plastico.
+  - *Areas* lists the areas with their colours and scene counts: picking one picks out its scenes in Plastico,
+    picking it again lets go.
+  - *Characters* lists the cast (the player first); its grouping button groups it by role, importance, act,
+    puzzle chart, tag or sheet status. A character opens their sheet; the branch itself opens Characters.
+  - A chart with steps that need each other (a deadlock) has a red dot.
+  - **+** on a row (shown when you point at it, or press + on it): an act's makes a new scene in it (Plastico),
+    a new puzzle chart for it (Puzzle Charts) or edits the acts (World settings); *Areas*' edits the areas;
+    *Characters*' makes a new character.
+  - **Find** (Ctrl+K) keeps the rows whose name matches, with the rows above them; Enter opens the first,
+    Esc clears it. Characters match on their full name, id, role and tags.
+- **The keys** that were in the side columns open from the corner of the stage (*Key*): Plastico's outlines and
+  lines, Puzzle Charts' kinds of step.
 - **Dragging in the tree** (as in Godot's scene tree) moves things. The row that would take the drop lights
   up. A row that can't take it hands it to the nearest row above that can. Resting on a closed branch opens it.
   - A scene dropped on a scene goes inside it, with the scenes inside it. Plastico places it next to its new

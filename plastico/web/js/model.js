@@ -411,7 +411,7 @@ export function checks(M) {
         // the scenes where the plan puts them come first: clicking the check opens the first one
         const planned = (S) => peopleAt(M, S, c).some((w) => w.id === id && w.from === 'plan');
         const ordered = [...list.filter(planned), ...list.filter((S) => !planned(S))];
-        add('warn', 'In two places', `${firstName((M.people.get(id) || {}).name) || id} is in ${listNames(ordered.map((s) => s.name))} at once${Object.keys(c).length ? ` (in ${comboName(c)})` : ''}. Take them out of one: the × on their name under People here.`, ordered.map((s) => s.id));
+        add('warn', 'In two places', `${firstName((M.people.get(id) || {}).name) || id} is in ${listNames(ordered.map((s) => s.name))} at once${Object.keys(c).length ? ` (in ${comboName(c)})` : ''}. Take them out of one: the × on their name under Characters here.`, ordered.map((s) => s.id));
       }
     }
   }
@@ -462,7 +462,7 @@ export function checks(M) {
   if (oneWay.length) add('info', 'One-way', `${oneWay.length === 1 ? 'One way only goes' : `${oneWay.length} ways only go`} one direction: ${listNames(oneWay.map((P) => { const l = P.links[0]; return `${nm(M, l.from)} → ${nm(M, l.to)}`; }))}.`, [], oneWay.map((P) => P.links[0].id));
   for (const S of live) {
     const n = [...M.pairs.values()].filter((P) => (P.a === S.id || P.b === S.id) && P.state !== 'delete').length;
-    if (n >= 6) add('info', 'Hub', `${S.name} joins ${n} places: the player will pass through it a lot. Worth making it rewarding to cross (changes over time, people to meet).`, [S.id]);
+    if (n >= 6) add('info', 'Hub', `${S.name} joins ${n} places: the player will pass through it a lot. Worth making it rewarding to cross (changes over time, characters to meet).`, [S.id]);
   }
   for (const e of M.openEnds) {
     if (!M.scenes.has(e.from)) continue;

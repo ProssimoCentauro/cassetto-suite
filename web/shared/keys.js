@@ -36,6 +36,7 @@
     { id: 'suite', title: 'Everywhere', sub: 'Work in every module, and win over a module’s own keys' },
     { id: 'plastico', title: 'Plastico', sub: 'The world in 3D' },
     { id: 'puzzles', title: 'Puzzle Charts', sub: 'Puzzle dependency charts' },
+    { id: 'characters', title: 'Characters', sub: 'The cast and their sheets' },
   ];
   const A = [];
   const add = (scope, group, list) => { for (const [id, label, keys, sub] of list) A.push({ id, scope, group, label, sub: sub || '', defaults: keys }); };
@@ -43,11 +44,13 @@
     ['suite.settings', 'Open settings', ['Ctrl+,']],
     ['suite.shortcuts', 'Show the keyboard shortcuts', ['Ctrl+/']],
     ['suite.tree', 'Show or hide the project tree', ['Ctrl+B']],
+    ['suite.find', 'Find in the project tree', ['Ctrl+K'], 'Scenes, puzzle charts, characters, areas'],
     ['suite.theme', 'Switch to the next theme', [], 'System, light, dark, black'],
   ]);
   add('suite', 'Modules', [
     ['suite.go.plastico', 'Go to Plastico', ['Ctrl+1']],
     ['suite.go.puzzles', 'Go to Puzzle Charts', ['Ctrl+2']],
+    ['suite.go.characters', 'Go to Characters', ['Ctrl+3']],
     ['suite.next', 'Go to the next module', []],
     ['suite.prev', 'Go to the previous module', []],
   ]);
@@ -75,7 +78,7 @@
     ['plastico.zoomIn', 'Zoom in', ['=']],
     ['plastico.zoomOut', 'Zoom out', ['-']],
     ['plastico.names', 'Show or hide scene names', []],
-    ['plastico.people', 'Show or hide people', []],
+    ['plastico.people', 'Show or hide characters', [], 'Who is in each scene, in the states on screen'],
     ['plastico.steps', 'Show or hide puzzle steps', []],
   ]);
   add('plastico', 'States', Array.from({ length: 9 }, (_, i) => [`plastico.phase${i + 1}`, `State ${i + 1}`, [String(i + 1)], i === 0 ? 'Of the act on screen, in the order the act lists them' : '']));
@@ -95,6 +98,15 @@
     ['puzzles.fit', 'Fit the chart to the screen', ['F']],
     ['puzzles.zoomIn', 'Zoom in', ['=']],
     ['puzzles.zoomOut', 'Zoom out', ['-']],
+  ]);
+  add('characters', 'Cast', [
+    ['characters.new', 'New character', ['N']],
+    ['characters.next', 'Next character', ['J', 'Alt+Down']],
+    ['characters.prev', 'Previous character', ['K', 'Alt+Up']],
+  ]);
+  add('characters', 'View', [
+    ['characters.sheet', 'Sheet', ['1'], 'One character'],
+    ['characters.relations', 'Relations', ['2'], 'Who is what to whom'],
   ]);
   // keys that do one thing everywhere and can't be changed, listed so nobody looks for them
   const FIXED = [
