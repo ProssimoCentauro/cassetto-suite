@@ -206,8 +206,9 @@ def test_the_files_api(linked):
         assert st == 200 and [h["path"] for h in r["hits"]] == ["art/Ёлка.ogg"]
         st, r = call("GET", "/api/core/game-files?path=..")
         assert st == 400 and "isn't a path inside" in r["error"]
-        st, r = call("POST", "/api/core/game-files/open", {"path": "README.md", "how": "show"}, header=False)
-        assert st == 403 and started == []                                  # another site's page can't ask
+        # another site's page can't ask (no body: Windows may drop a refused request's unread body mid-answer)
+        st, r = call("POST", "/api/core/game-files/open", header=False)
+        assert st == 403 and started == []
         st, r = call("POST", "/api/core/game-files/open", {"path": "README.md"})
         assert st == 200 and r["done"] == "open" and len(started) == 1
         st, r = call("POST", "/api/core/game-files/open", {"path": 3})
