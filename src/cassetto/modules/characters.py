@@ -21,6 +21,7 @@ Offers: characters.cast            every character with the short part of their 
         characters.rename_person   a character got a new id: their sheet and the relations that name them follow
 Uses:   world.catalog, world.add_person, world.place_person, world.rename_person, world.change_person_id, world.remove_person,
         puzzles.charts, puzzles.rename_person
+Tools:  cast_list, character_* and relations_all for AI agents (see tools())
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ import shutil
 import time
 from pathlib import Path
 
-from ..core.modules import Interface, MissingInterface, Module
+from ..core.modules import Interface, MissingInterface, Module, Tool, schema, titled, with_agent_panel
 from ..paths import CHARACTERS_WEB
 
 SHEET_VERSION = 1
@@ -508,6 +509,79 @@ class CharactersModule(Module):
                       "naming them follow."),
         ]
 
+    # --- tools for AI agents ---
+    SHEET_FIELDS = (*TEXT, *LISTS, "arc", "relations", "topics")
+
+    def _t_cast(self, a: dict) -> dict:
+        return self.cast_short()
+
+    def _t_get(self, a: dict) -> dict:
+        c = next((c for c in self.cast()["characters"] if c["id"] == a["id"]), None)
+        if c is None:
+            raise ValueError(f"No character {a['id']} (cast_list lists them).")
+        return c
+
+    def _t_new(self, a: dict) -> dict:
+        cid = self.new_character(a["name"])
+        if a.get("fields"):
+            self._t_update({"id": cid, "fields": a["fields"]})
+        return {"id": cid, "sheet": self.sheet(cid)}
+
+    def _t_update(self, a: dict) -> dict:
+        cid, fields = a["id"], dict(a.get("fields") or {})
+        bad = [k for k in fields if k not in self.SHEET_FIELDS]
+        if bad:
+            raise ValueError(f"Unknown fields {', '.join(bad)}: a sheet has {', '.join(self.SHEET_FIELDS)}.")
+        known = {c["id"] for c in self.cast()["characters"]}
+        if cid not in known:
+            raise ValueError(f"No character {cid} (cast_list lists them; character_new makes one).")
+        if "name" in fields:
+            self.set_name(cid, fields.pop("name"))
+        sh = self.sheet(cid) or {"name": next((c["name"] for c in self.cast()["characters"] if c["id"] == cid), cid)}
+        if isinstance(fields.get("arc"), dict):      # the arc is per act: the acts given change, the others stay
+            fields["arc"] = {**(sh.get("arc") or {}), **fields["arc"]}
+        d = self.write(cid, {**sh, **fields, "rev": ""})
+        return {"id": cid, "sheet": d}
+
+    def _t_remove(self, a: dict) -> dict:
+        return self.remove(a["id"])
+
+    def _t_relations(self, a: dict) -> dict:
+        out = []
+        for cid, sh in self.sheets().items():
+            for r in sh.get("relations") or []:
+                out.append({"from": cid, **r})
+        return {"relations": out, "note": "Each relation is written on the sheet of `from`: what `to` is to them "
+                "(change it with character_update, relations: the whole list)."}
+
+    def tools(self) -> list[Tool]:
+        S = {"type": "string"}
+        fields = {"type": "object", "description": "Sheet fields to set (the others stay): text fields " + ", ".join(TEXT) +
+                  "; lists of strings " + ", ".join(LISTS) + " (palette: colours like #a0522d); arc: {act id: text} (only "
+                  "the acts given change); relations: the whole list, [{to: character id, kind: what they are to them, "
+                  "note, acts: [act ids] when it holds only then}]; topics: [{text, notes}] what the player can talk to "
+                  "them about. importance: main|supporting|minor; status: idea|ready."}
+        return titled([
+            Tool("cast_list", "The cast (the player first): each character's id, name, role, importance, logline, tags, "
+                 "status, the acts and charts they are in, whether the world and the game have them, and how many puzzle "
+                 "steps they are in.", schema(), self._t_cast, read_only=True),
+            Tool("character_get", "One character in full: their sheet, where the world puts them in each act and state, "
+                 "their puzzle steps and what they give, and what the Godot game has for them (portraits, dialogues).",
+                 schema({"id": S}, ("id",)), self._t_get, read_only=True),
+            Tool("character_new", "A new character: in the world's list (so Plastico can place them) with a sheet, filled "
+                 "with `fields` if given.", schema({"name": S, "fields": fields}, ("name",)), self._t_new),
+            Tool("character_update", "Changes a character's sheet: only the fields given. A new name reaches the world too.",
+                 schema({"id": S, "fields": fields}, ("id", "fields")), self._t_update),
+            Tool("character_remove", "Takes a character out of the world and every scene; their sheet goes to the trash. "
+                 "Puzzle steps naming them stay, and show as broken.", schema({"id": S}, ("id",)), self._t_remove,
+                 destructive=True),
+            Tool("relations_all", "Every relation in the cast: who, what they are to whom, in which acts.", schema(),
+                 self._t_relations, read_only=True),
+        ], {
+            "cast_list": ("Read the cast", ""), "character_get": ("Read a character", "id"),
+            "character_new": ("Made a character", "id"), "character_update": ("Changed a character", "id"),
+            "character_remove": ("Took out a character", "id"), "relations_all": ("Read the relations", "")})
+
     # --- HTTP ---
     def handle(self, h, method: str, parts: list[str], q: dict):
         rest = parts[1:]
@@ -577,7 +651,8 @@ class CharactersModule(Module):
     def page(self, html: str) -> str:
         i = html.find("<script")
         bridge = '<script src="/shared/theme.js"></script>\n<script src="/shared/keys.js"></script>\n<script src="/shared/cassetto-bridge.js"></script>\n'
-        return html[:i] + bridge + html[i:] if i >= 0 else html + bridge
+        html = html[:i] + bridge + html[i:] if i >= 0 else html + bridge
+        return with_agent_panel(html)
 
     def fingerprint(self) -> str:
         if not self.ctx:

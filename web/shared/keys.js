@@ -45,6 +45,7 @@
     ['suite.shortcuts', 'Show the keyboard shortcuts', ['Ctrl+/']],
     ['suite.tree', 'Show or hide the project tree', ['Ctrl+B']],
     ['suite.find', 'Find in the project tree', ['Ctrl+K'], 'Scenes, puzzle charts, characters, areas'],
+    ['suite.agent', 'Write to the agent', ['Ctrl+L'], 'The agent panel at the side of every module'],
     ['suite.theme', 'Switch to the next theme', [], 'System, light, dark, black'],
   ]);
   add('suite', 'Modules', [

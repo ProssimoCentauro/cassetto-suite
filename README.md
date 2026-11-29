@@ -157,7 +157,8 @@ characters/          Characters' page (index.html, app.css, app.js): plain JS, n
   and offers named **interfaces** to the others. It never imports another module: it calls the
   others through `ctx.require(name)` / `ctx.optional(name)`.
 - **Adding a module.** A new module is a `Module` subclass, a page, and one line in
-  `modules/__init__.py`.
+  `modules/__init__.py`. Its `tools()` are what AI agents may do with its data (see Working with an AI agent);
+  its page gets the agent panel through `with_agent_panel()`, and a line in `PLACES` in `agent-panel.js` says where.
 - **The shell.** It shows each page in its own frame, kept alive between switches. It hands each page
   a link (`window.cassetto`) that carries:
   - the project;
@@ -261,6 +262,57 @@ The modules used to say "people": they now say "characters" everywhere (the file
 - **A missing module or interface.** If one is missing (`MissingInterface`), the page that needed it
   carries on without it.
 
+## Working with an AI agent
+
+Every module has an **agent panel**: the lower half of the right column in Plastico and Puzzle Charts (under the
+details, with a handle between them), a column of its own on the right in Characters. In it, an AI agent works
+on the project with you, as in an editor's chat. The conversation is the same in every module, and so is what
+you are writing.
+
+- **Any agent.** Cassetto speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), so it works
+  with any agent that does: Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, OpenCode, Qwen Code, Cursor…
+  *Load every agent from the ACP registry* (in the panel's settings) lists the rest. Each runs on this computer
+  with your own account: a program already installed, or an npm package through `npx` (downloaded the first time).
+  You can also add any command by hand.
+- **What it can reach.** The agent gets Cassetto's **MCP server**: tools that read and change the world (scenes,
+  ways, acts, areas, states, who is where, building into Godot with backups and undo), the puzzle charts (steps,
+  links, checks) and the characters (sheets, relations). A change it makes goes through the module, keeps its
+  history, and shows at once on screen. It can also point you at something (`cassetto_show`). The panel's settings
+  add other MCP servers: the ones found on this computer (Claude Code, Claude Desktop, Cursor, VS Code), or
+  suggested ones (Godot, Blender), or any by hand. The agent works in the linked Godot game's folder (else the
+  project's), so its own tools reach the game's files too.
+- **How it looks.** The header names the agent, its model and what it is doing; the agent picked before starts
+  by itself when the panel shows. Under the message box are the agent's own menus: its modes (Claude Code:
+  Manual, Accept edits, Plan, Auto, Bypass), its model and how hard it thinks. Each tool it uses is a line in
+  words ("Read a chart **Act 1**", "Changed a scene **Back room**"), open it for the result; what it changed is
+  marked and has a button that shows it in its module. Its own plumbing (Claude Code's ToolSearch, its to-do
+  list) stays out of sight. While it works, a line at the end says what it is doing and for how long. The
+  arrows in the header give the panel more room.
+- **What it may do.** The mode decides. When the agent asks before doing something, the panel shows the
+  question with its choices (Allow, Always allow, Reject…).
+- **Context.** Each message carries what is on screen (the module, the act and states, the scene, chart or
+  character picked), shown under it; click the eye under the box to stop that. Esc stops the agent; Ctrl+L
+  goes to the box from anywhere.
+- **Where things are kept.** The choices in `~/.config/cassetto/agent.json`; each project's conversation in
+  `~/.config/cassetto/agent/<project id>.json`, so it is there next time (an agent that can load sessions picks
+  it up where it was). The project's own files don't change.
+- **Cassetto's MCP server elsewhere.** `cassetto mcp` serves the same tools on stdin/stdout to any MCP client,
+  using the Cassetto that is running (`--port`, 8767 by default). *Use elsewhere* in the panel's settings copies
+  the setting, e.g. for Claude Code's `.mcp.json`:
+
+  ```json
+  {"mcpServers": {"cassetto": {"command": "cassetto", "args": ["mcp"]}}}
+  ```
+
+```
+src/cassetto/core/agent/acp.py       the JSON-RPC connection to the agent's process (ACP)
+src/cassetto/core/agent/session.py   the session and its conversation, which every panel draws (/api/agent/*)
+src/cassetto/core/agent/registry.py  the agents to pick from, the MCP servers to give them, agent.json
+src/cassetto/core/tools.py           the core's tools (the project, what is on screen, show)
+src/cassetto/mcp.py                  `cassetto mcp`: the tools over MCP (each module adds its own: Module.tools)
+web/shared/agent-panel.js, .css      the panel, put by itself where each module page has room
+```
+
 ## Godot
 
 Godot is optional. `integrations/godot.py` reports on the linked game and lists what the link does.
@@ -297,3 +349,7 @@ uvx playwright install chromium                           # once, if there is no
 - see a broken link counted and fix it;
 - close and reopen;
 - restart the app and reopen.
+
+`tests/test_agent.py` runs the agent panel's server side against `tests/fake_acp_agent.py`, a small ACP agent that
+uses Cassetto's real MCP server: a conversation, permissions, modes, stopping, signing in, a conversation loaded
+again, the project closing, `cassetto mcp` over stdio.

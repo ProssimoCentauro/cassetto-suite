@@ -695,7 +695,7 @@ const S = {
   view: { x: 0, y: 0, k: 1 }, views: new Map(),
   play: null, an: null, hl: null, focus: null,
   db: null, dbState: 'loading', loaded: false, readOnly: false, saveErr: '',
-  dirty: new Set(), inflight: new Set(), timers: new Map(), localOnly: new Set(),
+  dirty: new Set(), inflight: new Set(), timers: new Map(), localOnly: new Set(), savedAt: new Map(),
   undo: new Map(), redo: new Map(), lastEdit: null,
   drawer: false, sheet: false, gesture: null,
   routes: new Map(), routesChart: null, layoutPos: null, layoutSeq: 0, layoutTimer: 0, layoutOpts: null, animFrame: 0, animating: false,
@@ -2420,7 +2420,7 @@ async function flush(id, retried) {
     }
   }
   S.inflight.delete(id);
-  if (!err) S.saveErr = '';
+  if (!err) { S.saveErr = ''; S.savedAt.set(id, Date.now()); }
   else {
     const code = err.code || 'unavailable';
     if (code === 'invalid_argument') { S.readOnly = true; S.saveErr = 'You can look at these charts but not change them.'; render(); }
@@ -2457,7 +2457,9 @@ function onCharts(snap) {
   }
   if (!fromCache) {
     for (const id of [...S.charts.keys()]) {
-      if (!seen.has(id) && !S.dirty.has(id) && !S.inflight.has(id) && !S.localOnly.has(id) && S.charts.get(id).updatedAt) {
+      // a list read before this page saved a chart can come after: a chart it just saved isn't gone
+      const justSaved = Date.now() - (S.savedAt.get(id) || 0) < 10000;
+      if (!seen.has(id) && !justSaved && !S.dirty.has(id) && !S.inflight.has(id) && !S.localOnly.has(id) && S.charts.get(id).updatedAt) {
         S.charts.delete(id); changed = true; if (id === S.currentId) S.currentId = null;
       }
     }
@@ -2535,10 +2537,11 @@ if (CS) {
       for (let i = 0; i < 50 && S.inflight.size; i++) await new Promise((r) => setTimeout(r, 60));
     },
     navigate: async (t) => {
-      if (t && (t.chart || t.step)) wantAct = null;   // a chart asked for by name comes before the act on screen
+      // a chart asked for by name (or a new one) comes before the act on screen
+      if (t && (t.chart || t.step || t.newChart != null)) wantAct = null;
       await loaded();
       if (!t) return;
-      if (t.newChart != null) { const a = Number(t.newChart); newChart(Number.isInteger(a) && a >= 1 && a <= 99 ? a : undefined); return; }
+      if (t.newChart != null) { wantAct = null; const a = Number(t.newChart); newChart(Number.isInteger(a) && a >= 1 && a <= 99 ? a : undefined); return; }
       if (t.chart && !S.charts.has(t.chart)) {
         // just made (from a scene in Plastico): read the charts again rather than wait for the news
         if (window.cassettoDb) { try { await window.cassettoDb.refresh('charts'); } catch (e) { /* the wait below */ } }

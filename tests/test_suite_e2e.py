@@ -1030,3 +1030,70 @@ def test_the_relations_are_a_map_and_a_grid_beside_a_panel(server, browser, home
     ch.click("#toast button >> text=Undo")
     until(lambda: len((chm.sheet("max") or {}).get("relations") or []) == 1, "put back on Max's sheet")
     assert not errors, errors
+
+
+def test_the_agent_panel_works_beside_every_module(server, browser, home, monkeypatch):
+    """The agent panel: under the inspector in Plastico and Puzzle Charts, a column in Characters; one conversation
+    in all three; a change the agent makes shows at once; never on a page outside Cassetto."""
+    import sys
+    from cassetto.core.agent import registry
+    monkeypatch.setenv("HOME", str(home))
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake agent", "command": sys.executable,
+                                                "args": [str(Path(__file__).with_name("fake_acp_agent.py"))]}]})
+    core, srv = server()
+    core.create_project(home / "p", "P")
+    page, errors = open_shell(browser, srv.url)
+    pl = frame(page, "plastico")
+    pl.wait_for_selector(".ag-split #insp + .ag-handle + .ag-panel")
+    box = pl.eval_on_selector(".ag-panel", "e => { const r = e.getBoundingClientRect(), i = document.querySelector('#insp').getBoundingClientRect(); return [r.top > i.bottom, Math.abs(r.left - i.left) < 2] }")
+    assert box == [True, True]                     # the lower part of the right column
+    pl.wait_for_selector(".ag-state.ready")       # the agent picked gets ready by itself, named in the header
+    assert pl.text_content(".ag-head .ag-name") == "Fake agent"
+    pl.wait_for_selector(".ag-ex")                 # nothing said yet: things to ask, for this module
+
+    pl.fill(".ag-input", "hello")
+    pl.press(".ag-input", "Enter")
+    pl.wait_for_selector(".ag-reply >> text=Hello! I can see your project.")
+    assert pl.text_content(".ag-head .ag-name") == "Fake agent"
+    assert pl.text_content(".ag-reply").strip() and pl.locator(".ag-turn .ag-from >> text=Fake agent").count() == 1
+    assert pl.eval_on_selector(".ag-pill select", "e => [...e.options].map(o => o.value)") == ["ask", "auto"]
+    shot(page, "agent-1-plastico")
+
+    pl.fill(".ag-input", "edit")
+    pl.press(".ag-input", "Enter")
+    pl.wait_for_selector(".ag-perm.pending")
+    pl.click(".ag-perm.pending .ag-btn.primary")   # Allow
+    pl.wait_for_selector(".ag-reply >> text=Made it.")
+    assert pl.text_content(".ag-tool.change .ag-tool-title") == "Changed a sceneFake agent room"
+    assert pl.locator(".ag-tool .ag-tool-title >> text=ToolSearch").count() == 0
+    page.wait_for_function("[...document.querySelectorAll('#tree-body .tn .nm')].some(n => n.textContent === 'Fake agent room')")
+    assert any(s["name"] == "Fake agent room" for s in world_on_disk(home / "p")["scenes"])
+
+    page.keyboard.press("Control+3")              # the same conversation in Characters, in a column of its own
+    ch = frame(page, "characters")
+    ch.wait_for_selector(".ag-col .ag-reply >> text=Made it.")
+    col = ch.eval_on_selector(".ag-col", "e => { const r = e.getBoundingClientRect(); return [Math.round(r.right), Math.round(r.width)] }")
+    assert col[0] == ch.evaluate("innerWidth") and col[1] == 360
+    ch.fill(".ag-input", "half written")
+    page.keyboard.press("Control+2")              # what is being written follows too
+    pz = frame(page, "puzzles")
+    pz.wait_for_selector(".ag-split #insp + .ag-handle + .ag-panel")
+    pz.wait_for_function("document.querySelector('.ag-input').value === 'half written'")
+    shot(page, "agent-2-puzzles")
+
+    pz.click(".ag-tool.change .ag-go")             # what the agent changed, shown where it lives
+    pl.wait_for_function("document.querySelector('#f-name') && document.querySelector('#f-name').value === 'Fake agent room'")
+    page.keyboard.press("Control+2")
+    pz.click(".ag-fold")                           # folded away: the inspector has the column
+    pz.wait_for_selector(".ag-panel.folded")
+    page.keyboard.press("Control+1")
+    pl.wait_for_selector(".ag-panel.folded")
+    pl.click(".ag-fold")
+    pl.wait_for_selector(".ag-panel:not(.folded)")
+
+    # Puzzle Charts on its own (as the claude.ai artifact runs it) has no panel
+    solo = browser.new_page()
+    solo.goto(srv.url + "m/puzzles/")
+    solo.wait_for_timeout(800)
+    assert solo.locator(".ag-panel").count() == 0
+    assert not [e for e in errors if "favicon" not in e], errors

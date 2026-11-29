@@ -1,0 +1,875 @@
+/* The agent panel: an AI agent working with the project, beside the work in every module.
+ *
+ * Any agent that speaks the Agent Client Protocol (Claude Code, Codex, Gemini CLI, goose, OpenCode…). Cassetto
+ * starts it and gives it Cassetto's MCP server (the project's tools) and the MCP servers chosen in the panel's
+ * settings (Godot, Blender…). The conversation is the server's (/api/agent/…), so every module's panel shows the
+ * same one; what the panel keeps between modules (folded or open, its size, the message being written) is the
+ * shell's (cassetto.agentUi).
+ *
+ * Where it goes: the lower half of the right column in Plastico and Puzzle Charts (under the inspector, with a
+ * handle between them), a column of its own on the right in Characters. Only inside Cassetto: the pages on their
+ * own (and Puzzle Charts as a claude.ai artifact) never load it.
+ */
+(function () {
+  'use strict';
+  const C = window.cassetto;
+  if (!C || !C.embedded || !C.agentUi || window.CassettoAgent) return;
+
+  /* ------------------------------------------------------------------ helpers */
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function svg(d, cls) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('aria-hidden', 'true'); if (cls) s.setAttribute('class', cls);
+    s.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    return s;
+  }
+  function button(label, cls, onClick, title) {
+    const b = el('button', cls || 'ag-btn'); b.type = 'button';
+    if (label instanceof Node) b.append(label); else if (label != null) b.textContent = label;
+    if (onClick) b.addEventListener('click', onClick); if (title) { b.title = title; b.setAttribute('aria-label', title); }
+    return b;
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const I = {
+    spark: 'M8 1.8v3M8 11.2v3M1.8 8h3M11.2 8h3M3.6 3.6l2 2M10.4 10.4l2 2M12.4 3.6l-2 2M5.6 10.4l-2 2',
+    send: 'M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2',
+    stop: 'M4.5 4.5h7v7h-7z',
+    plus: 'M8 3v10M3 8h10',
+    more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+    down: 'M4 6l4 4 4-4',
+    up: 'M4 10l4-4 4 4',
+    gear: 'M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1',
+    read: 'M2 3.5h4.5a1.5 1.5 0 0 1 1.5 1.5v8a1.2 1.2 0 0 0-1.2-1.2H2z M14 3.5H9.5A1.5 1.5 0 0 0 8 5v8a1.2 1.2 0 0 1 1.2-1.2H14z',
+    edit: 'M10.5 2.5l3 3L6 13H3v-3z',
+    del: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9',
+    move: 'M2.5 8h11M10.5 5l3 3-3 3',
+    search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3l3.2 3.2',
+    exec: 'M2.5 3.5h11v9h-11z M5 7l2 1.5L5 10M8.5 10.5h2.5',
+    think: 'M8 2.5a4 4 0 0 0-2.4 7.2V12h4.8V9.7A4 4 0 0 0 8 2.5zM6.2 14h3.6',
+    fetch: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c1.6 1.7 2.4 3.7 2.4 6S9.6 12.3 8 14M8 2C6.4 3.7 5.6 5.7 5.6 8s.8 4.3 2.4 6',
+    other: 'M5.5 2.5 3 5l2.5 2.5M10.5 8.5 13 11l-2.5 2.5M9.5 3 6.5 13',
+    ok: 'M3.5 8.5l3 3 6-7',
+    bad: 'M4.5 4.5l7 7M11.5 4.5l-7 7',
+    dot: 'M8 8h.01',
+    eye: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    noeye: 'M2 2l12 12M6.6 6.6a2 2 0 0 0 2.8 2.8M4.2 4.4C2.5 5.6 1.5 8 1.5 8s2.5 4.5 6.5 4.5c1.3 0 2.4-.4 3.4-1M7 3.6c.3 0 .7-.1 1-.1 4 0 6.5 4.5 6.5 4.5s-.5 1-1.6 2.2',
+    log: 'M3 3.5h10M3 6.5h10M3 9.5h6M3 12.5h8',
+    big: 'M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9',
+    small: 'M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5 2 14',
+    goto: 'M6 3.5H3.5v9h9V10M9 2.5h4.5V7M13.5 2.5 7.5 8.5',
+  };
+  const KIND_ICON = { read: I.read, edit: I.edit, delete: I.del, move: I.move, search: I.search, execute: I.exec, think: I.think, fetch: I.fetch, switch_mode: I.move, other: I.other };
+  const MOD = C.module;
+  const ui = () => C.agentUi.get();
+  const setUi = (p) => C.agentUi.set(p);
+
+  /* ------------------------------------------------------------------ markdown, a little */
+  function inline(text, into) {
+    // `code`, **bold**, *italic*, [text](https://…), bare links; everything else as text
+    const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*|_[^_\n]+_)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) into.append(document.createTextNode(text.slice(last, m.index)));
+      if (m[1]) into.append(el('code', '', m[1].slice(1, -1)));
+      else if (m[2]) into.append(el('strong', '', m[2].slice(2, -2)));
+      else if (m[3]) into.append(el('em', '', m[3].slice(1, -1)));
+      else {
+        const href = m[5] || m[6], label = m[4] ? m[4].slice(1, m[4].indexOf('](')) : href;
+        const a = el('a', '', label); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; into.append(a);
+      }
+      last = re.lastIndex;
+    }
+    if (last < text.length) into.append(document.createTextNode(text.slice(last)));
+  }
+  function markdown(src) {
+    const out = el('div', 'ag-md');
+    const lines = String(src || '').replace(/\r/g, '').split('\n');
+    let i = 0, list = null, para = null;
+    const endPara = () => { para = null; };
+    const endList = () => { list = null; };
+    while (i < lines.length) {
+      const line = lines[i];
+      const fence = line.match(/^\s*```(\S*)/);
+      if (fence) {
+        endPara(); endList();
+        const body = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
+        i++;
+        const pre = el('pre'); const code = el('code', '', body.join('\n')); if (fence[1]) code.dataset.lang = fence[1];
+        pre.append(code); out.append(pre); continue;
+      }
+      if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        endPara(); endList();
+        const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const wrap = el('div', 'ag-table'); const t = el('table'); const head = el('tr');
+        for (const c of cells(line)) { const th = el('th'); inline(c, th); head.append(th); }
+        t.append(head); i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) {
+          const tr = el('tr'); for (const c of cells(lines[i])) { const td = el('td'); inline(c, td); tr.append(td); }
+          t.append(tr); i++;
+        }
+        wrap.append(t); out.append(wrap); continue;
+      }
+      const h = line.match(/^(#{1,4})\s+(.*)/);
+      const li = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)/);
+      if (!line.trim()) { endPara(); endList(); i++; continue; }
+      if (h) { endPara(); endList(); const e = el('p', 'ag-h'); inline(h[2], e); out.append(e); i++; continue; }
+      if (li) {
+        endPara();
+        const ordered = /\d/.test(li[1]);
+        if (!list || list.tagName !== (ordered ? 'OL' : 'UL')) { list = el(ordered ? 'ol' : 'ul'); out.append(list); }
+        const e = el('li'); inline(li[2], e); list.append(e); i++; continue;
+      }
+      if (/^\s*>\s?/.test(line)) { endPara(); endList(); const q = el('blockquote'); inline(line.replace(/^\s*>\s?/, ''), q); out.append(q); i++; continue; }
+      endList();
+      if (!para) { para = el('p'); out.append(para); } else para.append(el('br'));
+      inline(line, para); i++;
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ state */
+  const A = {
+    root: null, list: null, input: null, sendBtn: null, head: null, ctxChip: null,
+    seq: 0, epoch: '', meta: null, items: new Map(), nodes: new Map(), open: new Set(),
+    polling: false, visible: true, settings: null, stick: true, gen: 0, abort: null, autoTried: false, busySince: 0,
+  };
+
+  /* ------------------------------------------------------------------ where the panel goes in each module */
+  const PLACES = {
+    plastico: { split: '#insp' },
+    puzzles: { split: '#insp' },
+    characters: { column: '#app' },
+  };
+
+  function mount() {
+    const place = PLACES[MOD];
+    if (!place) return;
+    const panel = el('section', 'ag-panel'); panel.setAttribute('aria-label', 'Agent');
+    A.root = panel;
+    if (place.split) {
+      const insp = document.querySelector(place.split); if (!insp) return;
+      const wrap = el('div', 'ag-split');
+      insp.parentNode.insertBefore(wrap, insp);
+      const handle = el('div', 'ag-handle'); handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'horizontal');
+      handle.setAttribute('aria-label', 'Drag to share the column between the details and the agent'); handle.tabIndex = 0;
+      wrap.append(insp, handle, panel);
+      panel.classList.add('panel');
+      document.documentElement.classList.add('ag-has-split');
+      dragSplit(wrap, insp, handle);
+      A.fab = button(svg(I.spark), 'ag-fab', () => { document.documentElement.classList.toggle('ag-sheet'); focusInput(); }, 'Agent');
+      document.body.append(A.fab);
+    } else {
+      const app = document.querySelector(place.column); if (!app) return;
+      const col = el('aside', 'ag-col');
+      const edge = el('div', 'ag-edge'); edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical');
+      edge.setAttribute('aria-label', 'Drag to make the agent column wider or narrower'); edge.tabIndex = 0;
+      col.append(edge, panel); app.append(col);
+      document.documentElement.classList.add('ag-has-col');
+      dragWidth(col, edge);
+      A.fab = button(svg(I.spark), 'ag-fab', () => { document.documentElement.classList.toggle('ag-sheet'); focusInput(); }, 'Agent');
+      document.body.append(A.fab);
+    }
+    build();
+    applyUi();
+    C.on('agent.ui', applyUi);
+    C.on('agent.focus', () => { if (ui().open === false) setOpen(true); if (narrow()) document.documentElement.classList.add('ag-sheet'); focusInput(); });
+    C.on('activate', () => { A.visible = true; A.input.value = ui().draft || ''; grow(); renderContext(); poll(); });
+    // only the module on screen follows the conversation: a browser keeps few connections per server, and a
+    // hidden page's waiting request would hold one for nothing
+    C.on('deactivate', () => { A.visible = false; A.gen++; if (A.abort) A.abort.abort(); });
+    A.visible = onScreen();
+    for (const t of ['act', 'state', 'world.changed', 'characters.changed', 'puzzles.changed']) C.on(t, () => setTimeout(renderContext, 400));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); else { A.gen++; if (A.abort) A.abort.abort(); } });
+    poll();
+  }
+
+  function applyUi() {
+    const u = ui();
+    const open = u.open !== false;
+    A.root.classList.toggle('folded', !open);
+    document.documentElement.classList.toggle('ag-folded', !open);
+    const f = A.head && A.head.querySelector('.ag-fold');
+    if (f) { f.replaceChildren(svg(open ? I.down : I.up)); f.title = open ? 'Fold the agent away' : 'Open the agent'; f.setAttribute('aria-expanded', String(open)); }
+    const big = !!u.big && open;
+    A.root.classList.toggle('big', big);
+    const wrap = A.root.closest('.ag-split');
+    if (wrap) wrap.style.setProperty('--ag-share', String(big ? 0.88 : Math.min(0.8, Math.max(0.2, Number(u.split) || 0.5))));
+    const col = A.root.closest('.ag-col');
+    if (col) col.style.setProperty('--ag-w', `${big ? Math.min(760, Math.round(innerWidth * 0.5)) : Math.min(620, Math.max(280, Number(u.width) || 360))}px`);
+    const b = A.head && A.head.querySelector('.ag-big');
+    if (b) { b.replaceChildren(svg(big ? I.small : I.big)); b.title = big ? 'Make the agent smaller' : 'Give the agent more room'; b.setAttribute('aria-label', b.title); }
+    if (A.input && document.activeElement !== A.input && typeof u.draft === 'string' && u.draft !== A.input.value) { A.input.value = u.draft; grow(); }
+  }
+  const narrow = () => !!(A.fab && getComputedStyle(A.fab).display !== 'none');
+  function setOpen(open) { setUi({ open }); applyUi(); if (open) scrollDown(true); }
+  function toggleBig() { setUi({ big: !ui().big, open: true }); applyUi(); scrollDown(true); }
+
+  function dragSplit(wrap, insp, handle) {
+    let start = null;
+    const share = () => Math.min(0.8, Math.max(0.2, Number(ui().split) || 0.5));
+    handle.addEventListener('pointerdown', (e) => {
+      if (ui().open === false) return;
+      if (ui().big) { setUi({ big: false }); applyUi(); }
+      start = { y: e.clientY, h: wrap.getBoundingClientRect().height, s: share() };
+      handle.setPointerCapture(e.pointerId); handle.classList.add('on'); e.preventDefault();
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const s = Math.min(0.8, Math.max(0.2, start.s - (e.clientY - start.y) / Math.max(200, start.h)));
+      wrap.style.setProperty('--ag-share', String(s));
+    });
+    const end = (e) => {
+      if (!start) return;
+      const s = Number(getComputedStyle(wrap).getPropertyValue('--ag-share')) || 0.5;
+      start = null; handle.classList.remove('on'); setUi({ split: Math.round(s * 100) / 100 });
+      try { handle.releasePointerCapture(e.pointerId); } catch (x) { /* gone */ }
+    };
+    handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+    handle.addEventListener('dblclick', () => { setUi({ split: 0.5 }); applyUi(); });
+    handle.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault(); setUi({ split: Math.round((share() + (e.key === 'ArrowUp' ? 0.05 : -0.05)) * 100) / 100 }); applyUi();
+    });
+  }
+  function dragWidth(col, edge) {
+    let start = null;
+    const width = () => Math.min(620, Math.max(280, Number(ui().width) || 360));
+    edge.addEventListener('pointerdown', (e) => {
+      if (ui().open === false) return;
+      if (ui().big) setUi({ big: false });
+      start = { x: e.clientX, w: width() }; edge.setPointerCapture(e.pointerId); edge.classList.add('on'); e.preventDefault();
+    });
+    edge.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      col.style.setProperty('--ag-w', `${Math.min(620, Math.max(280, start.w - (e.clientX - start.x)))}px`);
+    });
+    const end = (e) => {
+      if (!start) return;
+      const w = parseInt(getComputedStyle(col).getPropertyValue('--ag-w'), 10) || 340;
+      start = null; edge.classList.remove('on'); setUi({ width: w });
+      try { edge.releasePointerCapture(e.pointerId); } catch (x) { /* gone */ }
+    };
+    edge.addEventListener('pointerup', end); edge.addEventListener('pointercancel', end);
+    edge.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); setUi({ width: width() + (e.key === 'ArrowLeft' ? 20 : -20) }); applyUi();
+    });
+  }
+
+  /* ------------------------------------------------------------------ the panel */
+  function build() {
+    const head = el('header', 'ag-head'); A.head = head;
+    A.root.append(head);
+    A.list = el('div', 'ag-list'); A.list.setAttribute('role', 'log'); A.list.setAttribute('aria-live', 'polite');
+    A.list.addEventListener('scroll', () => { A.stick = A.list.scrollHeight - A.list.scrollTop - A.list.clientHeight < 40; });
+    A.root.append(A.list);
+
+    const foot = el('footer', 'ag-foot');
+    const box = el('div', 'ag-box');
+    A.input = el('textarea', 'ag-input'); A.input.rows = 2; A.input.placeholder = 'Ask, or tell it what to change…';
+    A.input.setAttribute('aria-label', 'Message to the agent');
+    A.input.value = ui().draft || '';
+    A.input.addEventListener('input', () => { grow(); setUi({ draft: A.input.value }); renderSlash(); });
+    A.input.addEventListener('keydown', onKey);
+    A.slash = el('div', 'ag-slash'); A.slash.hidden = true; A.slash.setAttribute('role', 'listbox');
+    const top = el('div', 'ag-row top');
+    A.ctxChip = button('', 'ag-ctx', () => toggleContext()); A.ctxChip.setAttribute('aria-pressed', 'true');
+    top.append(A.ctxChip);
+    const row = el('div', 'ag-row');
+    A.pills = el('div', 'ag-pills');
+    A.sendBtn = button(svg(I.send), 'ag-send', () => (busy() ? stop() : send()), 'Send (Enter)');
+    row.append(A.pills, el('span', 'ag-grow'), A.sendBtn);
+    box.append(A.slash, top, A.input, row);
+    foot.append(box);
+    A.root.append(foot);
+    A.root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (busy()) { e.stopPropagation(); stop(); }
+      else if (narrow() && document.documentElement.classList.contains('ag-sheet')) { e.stopPropagation(); document.documentElement.classList.remove('ag-sheet'); A.fab.focus(); }
+    });
+    renderHead(); renderContext(); grow();
+  }
+  const busy = () => A.meta && A.meta.status === 'busy';
+  function grow() { if (!A.input) return; A.input.style.height = 'auto'; A.input.style.height = `${Math.min(170, A.input.scrollHeight)}px`; }
+  function focusInput() { if (A.input) setTimeout(() => A.input.focus(), 30); }
+
+  function onKey(e) {
+    if (!A.slash.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || (e.key === 'Enter' && A.slash.querySelector('[aria-selected="true"]')))) {
+      const opts = [...A.slash.querySelectorAll('[role="option"]')];
+      let i = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); if (opts[Math.max(0, i)]) opts[Math.max(0, i)].click(); return; }
+      e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length;
+      opts.forEach((o, k) => o.setAttribute('aria-selected', String(k === i))); return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy() || A.input.value.trim()) send(); }
+    else if (e.key === 'Escape') { if (!A.slash.hidden) { A.slash.hidden = true; e.preventDefault(); e.stopPropagation(); } }
+  }
+  function renderSlash() {
+    const cmds = (A.meta && A.meta.commands) || [];
+    const m = A.input.value.match(/^\/(\S*)$/);
+    if (!m || !cmds.length) { A.slash.hidden = true; return; }
+    const hits = cmds.filter((c) => c.name.toLowerCase().startsWith(m[1].toLowerCase())).slice(0, 8);
+    A.slash.replaceChildren(...hits.map((c, k) => {
+      const o = button('', 'ag-opt', () => { A.input.value = `/${c.name} `; A.slash.hidden = true; grow(); setUi({ draft: A.input.value }); A.input.focus(); });
+      o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(k === 0));
+      o.append(el('b', '', `/${c.name}`), el('span', '', c.description || '')); return o;
+    }));
+    A.slash.hidden = !hits.length;
+  }
+
+  function contextOn() { return ui().context !== false; }
+  function toggleContext() { setUi({ context: !contextOn() }); renderContext(); }
+  async function renderContext() {
+    if (!A.ctxChip) return;
+    const on = contextOn();
+    A.ctxChip.setAttribute('aria-pressed', String(on));
+    A.ctxChip.replaceChildren(svg(on ? I.eye : I.noeye), el('span', '', on ? screenLabel() : 'Not sending what is on screen'));
+    A.ctxChip.title = on ? 'What is on screen goes with your message. Click to stop sending it.' : 'Click to send what is on screen with your messages';
+  }
+  function screenLabel() {
+    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters' };
+    const bits = [names[MOD] || MOD];
+    const act = C.act && C.act();
+    if (act && act !== 'all') bits.push(`Act ${act}`);
+    return bits.join(' · ');
+  }
+
+  /* ------------------------------------------------------------------ the header */
+  function agentName(m) { return (m && m.agent && m.agent.name) || 'Agent'; }
+  function modelName(m) {
+    const o = ((m && m.config) || []).find((x) => x && (x.category === 'model' || x.id === 'model'));
+    if (!o) return '';
+    const v = (o.options || []).flatMap((x) => (Array.isArray(x.options) ? x.options : [x])).find((x) => x.value === o.currentValue);
+    if (!v) return '';
+    return v.value === 'default' && v.description ? v.description : (v.name || v.value);
+  }
+  function renderHead() {
+    const m = A.meta || { status: 'off' };
+    const h = A.head; h.replaceChildren();
+    const who = el('div', 'ag-who');
+    const mark = el('span', `ag-mark ${m.status}`); mark.append(svg(I.spark));
+    const txt = el('div', 'ag-who-txt');
+    const line = el('div', 'ag-who-line');
+    line.append(el('span', 'ag-name', agentName(m)));
+    const model = modelName(m);
+    if (model) line.append(el('span', 'ag-model', model));
+    const said = {
+      off: m.agent ? 'Starts when you write' : 'No agent chosen',
+      starting: 'Starting…', ready: m.title || 'Ready', busy: 'Working…', auth: 'Needs a sign-in', error: 'Stopped',
+    }[m.status] || '';
+    const sub = el('div', `ag-state ${m.status}`, said); sub.title = said;
+    txt.append(line, sub);
+    who.append(mark, txt);
+    h.append(who);
+    const tools = el('div', 'ag-tools');
+    tools.append(button(svg(I.plus), 'ag-icon', newConversation, 'New conversation'));
+    tools.append(button(svg(I.gear), 'ag-icon', openSettings, 'Agent and MCP servers…'));
+    tools.append(button(svg(ui().big ? I.small : I.big), 'ag-icon ag-big', toggleBig, ui().big ? 'Make the agent smaller' : 'Give the agent more room'));
+    const fold = button(svg(ui().open === false ? I.up : I.down), 'ag-icon ag-fold', () => setOpen(ui().open === false), ui().open === false ? 'Open the agent' : 'Fold the agent away');
+    tools.append(fold);
+    h.append(tools);
+    if (!h._dbl) { h._dbl = true; h.addEventListener('dblclick', (e) => { if (!e.target.closest('button, select')) setOpen(ui().open === false); }); }
+    A.sendBtn.replaceChildren(svg(busy() ? I.stop : I.send));
+    A.sendBtn.title = busy() ? 'Stop (Esc)' : 'Send (Enter)'; A.sendBtn.setAttribute('aria-label', A.sendBtn.title);
+    A.sendBtn.classList.toggle('stop', busy());
+    renderPills(m);
+  }
+  // the agent's own choices (its modes, its model, how hard it thinks), as small menus under the text
+  function renderPills(m) {
+    const key = JSON.stringify([m.modes, m.config]);
+    if (A.pills._key === key) return;
+    A.pills._key = key;
+    A.pills.replaceChildren();
+    const pill = (label, title, options, value, onChange) => {
+      const wrap = el('label', 'ag-pill'); wrap.title = title;
+      const sel = el('select'); sel.setAttribute('aria-label', label);
+      for (const o of options) { const op = el('option', '', o.name); op.value = o.value; if (o.description) op.title = o.description; sel.append(op); }
+      sel.value = value;
+      const shown = el('span', '', (options.find((o) => o.value === value) || options[0] || {}).name || '');
+      sel.addEventListener('change', () => { shown.textContent = (options.find((o) => o.value === sel.value) || {}).name || ''; onChange(sel.value); });
+      wrap.append(shown, svg(I.down, 'chev'), sel);
+      A.pills.append(wrap);
+    };
+    if (m.modes && (m.modes.availableModes || []).length > 1) {
+      pill('Mode', 'How much the agent may do without asking you',
+        m.modes.availableModes.map((x) => ({ value: x.id, name: x.name || x.id, description: x.description })),
+        m.modes.currentModeId, (v) => call('mode', { mode: v }));
+    }
+    for (const opt of (m.config || []).filter((o) => o && o.type === 'select' && Array.isArray(o.options) && o.options.length > 1).slice(0, 2)) {
+      const flat = opt.options.flatMap((x) => (Array.isArray(x.options) ? x.options : [x]))
+        .map((v) => ({ value: v.value, name: v.value === 'default' && v.description ? `${v.description} (default)` : (v.name || v.value), description: v.description }));
+      pill(opt.name || opt.id, opt.description || opt.name || opt.id, flat, opt.currentValue, (v) => call('config', { id: opt.id, value: v }));
+    }
+  }
+
+  /* ------------------------------------------------------------------ the conversation */
+  function renderStatusCard() {
+    let card = A.list.querySelector('.ag-status');
+    const m = A.meta || { status: 'off' };
+    const empty = !A.items.size;
+    const need = m.status === 'error' || m.status === 'auth' || m.status === 'starting' || empty;
+    if (!need) { if (card) card.remove(); return; }
+    if (!card) card = el('div', 'ag-status');
+    const key = `${m.status}|${m.error}|${(m.agent || {}).id}|${(m.auth || []).length}`;
+    if (card._key === key && card.parentNode === A.list) { if (card !== A.list.lastElementChild) A.list.append(card); return; }
+    card._key = key;
+    card.className = 'ag-status';
+    card.replaceChildren();
+    if (m.status === 'starting') {
+      card.append(el('span', 'ag-spin'), el('p', '', `Starting ${m.agent ? m.agent.name : 'the agent'}…`));
+      if (m.agent && /npx|uvx/.test(m.agent.how || '')) card.append(el('p', 'ag-sub', 'The first time, it is downloaded: this can take a minute.'));
+    } else if (m.status === 'auth') {
+      card.append(el('p', 'ag-strong', `Sign in to ${m.agent ? m.agent.name : 'the agent'}`));
+      if (m.error) card.append(el('p', 'ag-sub', m.error));
+      const row = el('div', 'ag-btns');
+      for (const am of m.auth || []) {
+        const b = button(am.name || am.id, 'ag-btn primary', () => call('auth', { method: am.id }));
+        if (am.description) b.title = am.description; row.append(b);
+      }
+      card.append(row, el('p', 'ag-sub', 'Or sign in with the agent’s own program in a terminal, then press Connect.'),
+        button('Connect', 'ag-btn', () => call('connect', {})));
+    } else if (m.status === 'error') {
+      card.classList.add('bad');
+      card.append(el('p', 'ag-strong', m.agent ? `${m.agent.name} isn’t working` : 'The agent isn’t working'), el('pre', 'ag-err', m.error || ''));
+      const row = el('div', 'ag-btns');
+      row.append(button('Try again', 'ag-btn primary', () => call('connect', {})), button('Change agent…', 'ag-btn', openSettings));
+      if (m.agent) row.append(button(svg(I.log), 'ag-btn icon', showLog, 'Show the agent’s log'));
+      card.append(row);
+    } else if (m.status === 'ready' || m.status === 'busy') {
+      card.classList.add('quiet');
+      card.append(el('p', 'ag-sub', `${m.agent ? m.agent.name : 'The agent'} sees the project through Cassetto${(m.mcp || []).length > 1 ? ` and ${m.mcp.filter((x) => x !== 'cassetto').join(', ')}` : ''}. Try:`));
+      const ex = { plastico: ['Which scenes can’t the player reach yet?', 'Add a back room to the pub, with a locked way in', 'Build the planned scenes into Godot'],
+        puzzles: ['Check this act’s puzzle charts for dead ends', 'Add a step where the player needs the key first', 'Which steps have no scene yet?'],
+        characters: ['Who has no relations yet?', 'Write a voice and two sample lines for this character', 'Where is everyone in act 1?'] }[MOD] || [];
+      const row = el('div', 'ag-examples');
+      for (const t of ex) row.append(button(t, 'ag-ex', () => { A.input.value = t; grow(); setUi({ draft: t }); A.input.focus(); }));
+      card.append(row);
+    } else {
+      intro(card);
+    }
+    if (card.parentNode !== A.list) A.list.append(card);
+    else if (card !== A.list.lastElementChild) A.list.append(card);
+  }
+
+  async function intro(card) {
+    card.append(el('p', 'ag-strong', 'Work on the project with an AI agent'));
+    card.append(el('p', 'ag-sub', 'It reads and changes the world, the puzzle charts and the characters through Cassetto, and your game through the MCP servers you give it (Godot, Blender…). You see every change here as it happens.'));
+    const gen = card._gen = (card._gen || 0) + 1;
+    let st = null;
+    try { st = await C.api('GET', '/api/agent/settings'); } catch (e) { /* server busy */ }
+    if (!st || gen !== card._gen) return;
+    const pick = el('div', 'ag-picks');
+    const choice = st.settings.agent || (st.agents.find((a) => a.ready) || {}).id || '';
+    const ready = st.agents.filter((a) => a.ready).slice(0, 6);
+    for (const a of ready) {
+      const b = button('', 'ag-pick', () => connect(a.id));
+      b.append(el('b', '', a.name), el('span', '', a.installed ? 'Installed' : 'Through npx'));
+      if (a.id === choice) b.classList.add('chosen');
+      b.title = [a.note, a.how].filter(Boolean).join('\n');
+      pick.append(b);
+    }
+    if (!ready.length) card.append(el('p', 'ag-sub', 'No agent can start on this computer yet: install Node.js (for npx), or an agent such as Claude Code, Codex, Gemini CLI, goose or OpenCode.'));
+    card.append(pick);
+    const row = el('div', 'ag-btns');
+    row.append(button('More agents and MCP servers…', 'ag-btn', openSettings));
+    card.append(row);
+  }
+  async function connect(id) { await call('connect', { agent: id }); focusInput(); }
+
+  function render(changed) {
+    const keep = A.stick;
+    for (const it of changed) {
+      const old = A.nodes.get(it.id);
+      const node = draw(it);
+      if (old) old.replaceWith(node); else {
+        const card = A.list.querySelector('.ag-status');
+        A.list.insertBefore(node, card || null);
+      }
+      A.nodes.set(it.id, node);
+    }
+    renderStatusCard();
+    renderWorking();
+    if (keep) scrollDown();
+  }
+  function renderWorking() {
+    let w = A.list.querySelector('.ag-working');
+    if (!busy() && !(A.meta && A.meta.queued)) { if (w) w.remove(); clearInterval(A.tick); A.tick = 0; A.busySince = 0; return; }
+    if (!A.busySince) A.busySince = Date.now();
+    if (!w) { w = el('div', 'ag-working'); w.append(el('span', 'ag-dots'), el('span', 'ag-w-text'), el('span', 'ag-w-time')); }
+    if (w !== A.list.lastElementChild) A.list.append(w);
+    const items = [...A.items.values()];
+    const last = items[items.length - 1];
+    const what = !busy() ? 'Waiting for the agent'
+      : last && last.type === 'thought' ? 'Thinking'
+      : last && last.type === 'tool' && (last.status === 'pending' || last.status === 'in_progress') && !last.hidden ? `${toolTitle(last)}${last.target ? ` ${last.target}` : ''}`
+      : last && last.type === 'agent' ? 'Writing' : 'Working';
+    w.querySelector('.ag-w-text').textContent = what + '…';
+    const tickNow = () => { const s = Math.round((Date.now() - A.busySince) / 1000); const t = w.querySelector('.ag-w-time'); if (t) t.textContent = s >= 3 ? `${s}s` : ''; };
+    tickNow();
+    if (!A.tick) A.tick = setInterval(tickNow, 1000);
+  }
+  function scrollDown(force) { if (force || A.stick) requestAnimationFrame(() => { A.list.scrollTop = A.list.scrollHeight; }); }
+
+  // the first thing the agent shows after a message of yours carries its name
+  function startsTurn(it) {
+    let prev = null;
+    for (const x of A.items.values()) {
+      if (x === it || x.id === it.id) break;
+      if (x.type === 'tool' && x.hidden) continue;
+      prev = x;
+    }
+    return !!prev && prev.type === 'user';
+  }
+  function draw(it) {
+    const n = drawItem(it.type === 'tool' && it.hidden ? { ...it, type: 'hidden' } : it);
+    if (it.type === 'user' || (it.type === 'tool' && it.hidden) || !startsTurn(it)) return n;
+    const turn = el('div', 'ag-turn');      // a reply starts with the agent's name
+    const from = el('div', 'ag-from'); const mk = el('span', 'ag-mark small'); mk.append(svg(I.spark));
+    from.append(mk, el('span', '', agentName(A.meta)));
+    turn.append(from, n);
+    return turn;
+  }
+  function drawItem(it) {
+    switch (it.type) {
+      case 'user': {
+        const n = el('div', 'ag-item ag-user');
+        n.append(el('div', 'ag-bubble', it.text));
+        if (it.context || it.label) {
+          const said = it.label || it.context.replace(/^\[Cassetto: |\]$/g, '').replace(/^project "[^"]*"(; )?/, '').replace(/^looking at /, '').split('; ').filter(Boolean).join(' · ');
+          if (said) { const c = el('div', 'ag-ctxline'); c.append(svg(I.eye), el('span', '', said)); c.title = 'Sent with the message: ' + it.context; n.append(c); }
+        }
+        return n;
+      }
+      case 'agent': { const n = el('div', 'ag-item ag-reply'); n.append(markdown(it.text)); return n; }
+      case 'hidden': return el('div', 'ag-item ag-none');
+      case 'thought': {
+        const n = el('details', 'ag-item ag-thought'); if (A.open.has(it.id)) n.open = true;
+        n.addEventListener('toggle', () => { if (n.open) A.open.add(it.id); else A.open.delete(it.id); });
+        const s = el('summary'); s.append(svg(I.think), el('span', '', 'Thinking'));
+        n.append(s, el('div', 'ag-thought-text', it.text)); return n;
+      }
+      case 'tool': return drawTool(it);
+      case 'plan': {
+        const n = el('div', 'ag-item ag-plan');
+        n.append(el('div', 'ag-label', 'Plan'));
+        const ul = el('ul');
+        for (const e of it.entries || []) {
+          const li = el('li', e.status);
+          li.append(svg(e.status === 'completed' ? I.ok : e.status === 'in_progress' ? I.move : I.dot), el('span', '', e.content));
+          ul.append(li);
+        }
+        n.append(ul); return n;
+      }
+      case 'permission': return drawPermission(it);
+      case 'notice': return el('div', `ag-item ag-notice ${it.level || ''}`, it.text);
+      default: return el('div', 'ag-item');
+    }
+  }
+
+  function drawTool(it) {
+    const n = el('details', `ag-item ag-tool ${it.status} ${it.effect || ''}`); if (A.open.has(it.id)) n.open = true;
+    n.addEventListener('toggle', () => { if (n.open) A.open.add(it.id); else A.open.delete(it.id); });
+    const s = el('summary');
+    s.append(svg(KIND_ICON[it.kind] || I.other, 'k'));
+    const t = el('span', 'ag-tool-title');
+    t.append(el('span', '', toolTitle(it)));
+    if (it.target) t.append(el('b', 'ag-target', it.target));
+    if (it.server && it.server !== 'cassetto') t.append(el('span', 'ag-server', it.server));
+    s.append(t);
+    if (it.show && it.status === 'completed' && it.effect !== 'read') {
+      const go = button(svg(I.goto), 'ag-go', (e) => { e.preventDefault(); e.stopPropagation(); C.navigate(it.show.module, it.show.target); }, 'Show it');
+      s.append(go);
+    }
+    const st = el('span', 'ag-tool-st');
+    if (it.status === 'pending' || it.status === 'in_progress') st.append(el('span', 'ag-spin small'));
+    else if (it.status === 'failed') st.append(svg(I.bad));
+    s.append(st); n.append(s);
+    const body = el('div', 'ag-tool-body');
+    if ((it.locations || []).length) body.append(el('div', 'ag-loc', it.locations.map((l) => short(l.path) + (l.line ? `:${l.line}` : '')).join('  ')));
+    const diffs = (it.content || []).filter((c) => c.type === 'diff');
+    for (const c of diffs) body.append(drawContent(c));
+    const input = it.input && !/^\s*(\{\s*\}|null)?\s*$/.test(it.input) ? it.input : '';
+    if (input && !diffs.length) { body.append(el('div', 'ag-label', 'Asked with')); body.append(el('pre', 'ag-pre', input)); }
+    const result = it.result || (it.content || []).filter((c) => c.type !== 'diff').map((c) => c.text || '').join('\n') || it.output || '';
+    if (result && !diffs.length) { body.append(el('div', 'ag-label', it.status === 'failed' ? 'What went wrong' : 'Result')); body.append(el('pre', 'ag-pre', result)); }
+    for (const c of (it.content || []).filter((c) => c.type === 'terminal')) body.append(drawContent(c));
+    if (body.childNodes.length) n.append(body); else n.classList.add('bare');
+    return n;
+  }
+  function toolTitle(it) {
+    if (it.label) return it.label;
+    const t = it.title || 'A tool';
+    const m = t.match(/^mcp__(.+?)__(.+)$/);
+    return m ? m[2].replace(/_/g, ' ') : t;
+  }
+  const short = (p) => String(p || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~');
+  function drawContent(c) {
+    if (c.type === 'diff') {
+      const d = el('div', 'ag-diff');
+      d.append(el('div', 'ag-loc', short(c.path) + (c.old == null ? ' (new)' : '')));
+      const pre = el('pre');
+      const a = (c.old || '').split('\n'), b = (c.new || '').split('\n');
+      for (const line of diffLines(a, b)) pre.append(el('span', line[0], (line[0] === 'add' ? '+ ' : line[0] === 'del' ? '- ' : '  ') + line[1] + '\n'));
+      d.append(pre); return d;
+    }
+    if (c.type === 'terminal') return el('div', 'ag-sub', 'A terminal ran (its output is in the agent).');
+    return el('pre', 'ag-pre', c.text || '');
+  }
+  // the lines that changed, with a few around them (a plain LCS, only for the short texts tools show)
+  function diffLines(a, b) {
+    if (a.length * b.length > 250000) return [...a.map((x) => ['del', x]), ...b.map((x) => ['add', x])];
+    const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out = []; let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) { out.push(['same', a[i]]); i++; j++; }
+      else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) out.push(['add', b[j++]]);
+      else out.push(['del', a[i++]]);
+    }
+    const near = out.map((x, k) => x[0] !== 'same' || out.slice(Math.max(0, k - 2), k + 3).some((y) => y[0] !== 'same'));
+    const shown = []; let gap = false;
+    out.forEach((x, k) => { if (near[k]) { shown.push(x); gap = false; } else if (!gap) { shown.push(['gap', '…']); gap = true; } });
+    return shown;
+  }
+
+  function drawPermission(it) {
+    const n = el('div', `ag-item ag-perm ${it.state}`);
+    const head = el('div', 'ag-perm-head');
+    head.append(svg(KIND_ICON[it.kind] || I.other), el('span', '', it.title));
+    n.append(head);
+    if ((it.content || []).length || it.input) {
+      const d = el('details', 'ag-perm-more'); const s = el('summary', '', 'What it would do'); d.append(s);
+      for (const c of it.content || []) d.append(drawContent(c));
+      if (it.input) d.append(el('pre', 'ag-pre', it.input));
+      n.append(d);
+    }
+    if (it.state === 'pending') {
+      const row = el('div', 'ag-btns');
+      const order = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 };
+      for (const o of [...it.options].sort((x, y) => (order[x.kind] ?? 9) - (order[y.kind] ?? 9))) {
+        const allow = o.kind.startsWith('allow');
+        row.append(button(o.name, `ag-btn ${o.kind === 'allow_once' ? 'primary' : ''} ${allow ? '' : 'ghost'}`, () => call('permission', { item: it.id, option: o.optionId })));
+      }
+      n.append(row);
+    } else {
+      const o = (it.options || []).find((x) => x.optionId === it.chosen);
+      n.append(el('div', 'ag-sub', it.state === 'cancelled' ? 'Not answered' : `You chose: ${o ? o.name : it.chosen}`));
+    }
+    return n;
+  }
+
+  /* ------------------------------------------------------------------ following the server */
+  function onScreen() { try { return !window.frameElement || !window.frameElement.hidden; } catch (e) { return true; } }
+  async function poll() {
+    if (!A.visible) return;
+    if (A.polling) { A.again = true; return; }
+    A.again = false;
+    A.polling = true;
+    const gen = ++A.gen;
+    try {
+      let quick = true;
+      while (A.visible && !document.hidden && gen === A.gen) {
+        const ctl = new AbortController(); A.abort = ctl;
+        let r;
+        try {
+          const res = await fetch(`/api/agent/events?after=${A.seq}&epoch=${encodeURIComponent(A.epoch)}&wait=${quick ? 0 : 20}`, { signal: ctl.signal, headers: { 'X-Cassetto': '1' } });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          r = await res.json();
+        } catch (e) { if (ctl.signal.aborted) break; await sleep(2500); continue; }
+        quick = false;
+        if (gen === A.gen) take(r);
+      }
+    } finally { A.polling = false; A.abort = null; if (A.again && A.visible) { A.again = false; poll(); } }
+  }
+  function take(r) {
+    if (r.reset) {
+      A.items.clear(); A.nodes.clear(); A.list.replaceChildren(); A.stick = true;
+    }
+    const statusBefore = A.meta && A.meta.status;
+    A.seq = r.seq; A.epoch = r.epoch; A.meta = r.meta;
+    for (const it of r.items) A.items.set(it.id, it);
+    render(r.items);
+    renderHead();
+    if (statusBefore !== A.meta.status) { renderStatusCard(); renderWorking(); }
+    if (!A.autoTried && A.meta.status === 'off' && A.meta.agent && ui().open !== false && A.visible) {
+      A.autoTried = true;      // the agent picked before gets ready as the panel shows (once)
+      C.api('POST', '/api/agent/connect', { auto: true }).catch(() => {});
+    }
+    const pending = r.items.find((i) => i.type === 'permission' && i.state === 'pending');
+    if (pending && ui().open === false) setOpen(true);
+    renderSlash();
+  }
+
+  async function call(what, body) {
+    try { const r = await C.api('POST', `/api/agent/${what}`, body || {}); if (r && r.meta) { A.meta = r.meta; renderHead(); renderStatusCard(); } return r; }
+    catch (e) { C.error(e.message); return null; }
+  }
+  async function send() {
+    const text = A.input.value.trim(); if (!text) return;
+    A.input.value = ''; grow(); setUi({ draft: '' }); A.slash.hidden = true; A.stick = true;
+    const r = await call('prompt', { text, context: contextOn() });
+    if (!r) { A.input.value = text; grow(); setUi({ draft: text }); }
+    poll();
+  }
+  function stop() { call('cancel', {}); }
+  async function newConversation() {
+    if (busy()) await call('cancel', {});
+    await call('new', {});
+    focusInput();
+  }
+  async function showLog() {
+    let r = null; try { r = await C.api('GET', '/api/agent/log'); } catch (e) { C.error(e.message); return; }
+    modal('The agent’s log', (box) => {
+      box.append(el('p', 'ag-sub', 'What the agent wrote while it ran (its errors and messages), the last 400 lines.'));
+      box.append(el('pre', 'ag-pre tall', (r.log || []).join('\n') || '(nothing)'));
+    });
+  }
+
+  /* ------------------------------------------------------------------ settings: the agent and the MCP servers */
+  function modal(title, fill) {
+    const wrap = el('div', 'ag-modal'); const box = el('div', 'ag-modal-box'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    const head = el('div', 'ag-modal-head'); const h = el('h2', '', title); h.id = 'ag-modal-title'; box.setAttribute('aria-labelledby', h.id);
+    const close = () => { wrap.remove(); document.removeEventListener('keydown', esc, true); };
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+    head.append(h, button(svg(I.bad), 'ag-icon', close, 'Close'));
+    const body = el('div', 'ag-modal-body');
+    box.append(head, body); wrap.append(box);
+    wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
+    document.addEventListener('keydown', esc, true);
+    document.body.append(wrap);
+    fill(body, close);
+    const f = box.querySelector('button, input, select'); if (f) f.focus();
+    return close;
+  }
+
+  async function openSettings() {
+    let st;
+    try { st = await C.api('GET', '/api/agent/settings'); } catch (e) { C.error(e.message); return; }
+    modal('Agent and MCP servers', (body, close) => {
+      const S = { ...st.settings, custom: [...st.settings.custom], mcp: [...st.settings.mcp] };
+      const save = async (andConnect) => {
+        try { st = await C.api('PUT', '/api/agent/settings', S); } catch (e) { C.error(e.message); return false; }
+        if (andConnect) { close(); await connect(S.agent); }
+        return true;
+      };
+
+      // the agent
+      const sa = el('section', 'ag-sec'); sa.append(el('h3', '', 'Agent'));
+      sa.append(el('p', 'ag-sub', 'Any agent that speaks the Agent Client Protocol. It runs on this computer with your own account, in your game’s folder (or the project’s).'));
+      const list = el('div', 'ag-agents');
+      const drawAgents = () => {
+        list.replaceChildren();
+        for (const a of st.agents) {
+          const row = el('label', `ag-agent ${a.ready ? '' : 'off'}`);
+          const r = el('input'); r.type = 'radio'; r.name = 'ag-agent'; r.value = a.id; r.checked = S.agent === a.id;
+          r.addEventListener('change', () => { S.agent = a.id; });
+          const txt = el('span', 'ag-agent-txt');
+          const top = el('span', 'ag-agent-name'); top.append(el('b', '', a.name)); if (a.by) top.append(el('span', '', a.by));
+          txt.append(top, el('span', 'ag-sub', a.ready ? a.how : a.how));
+          if (a.note) txt.append(el('span', 'ag-sub', a.note));
+          row.append(r, txt);
+          if (a.custom) row.append(button(svg(I.del), 'ag-icon', (e) => { e.preventDefault(); S.custom = S.custom.filter((c) => c.id !== a.id); st.agents = st.agents.filter((x) => x.id !== a.id); if (S.agent === a.id) S.agent = ''; drawAgents(); }, `Remove ${a.name}`));
+          list.append(row);
+        }
+      };
+      drawAgents();
+      sa.append(list);
+      const more = el('div', 'ag-btns');
+      more.append(button('Load every agent from the ACP registry', 'ag-btn', async (e) => {
+        e.target.disabled = true;
+        try { const r = await C.api('POST', '/api/agent/registry', {}); st.agents = r.list; drawAgents(); } catch (x) { C.error(`Couldn’t load the registry: ${x.message}`); }
+        e.target.disabled = false;
+      }, 'agentclientprotocol.com: the list of agents, nothing about you is sent'));
+      sa.append(more);
+      const add = el('details', 'ag-add'); add.append(el('summary', '', 'Add an agent by hand'));
+      const f = form([['name', 'Name', 'My agent'], ['command', 'Command', 'my-agent'], ['args', 'Arguments', '--acp']]);
+      add.append(f.box, button('Add', 'ag-btn', () => {
+        const v = f.values(); if (!v.command) return;
+        const id = `custom-${(v.name || v.command).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 60);
+        S.custom = S.custom.filter((c) => c.id !== id).concat([{ id, name: v.name || v.command, command: v.command, args: splitArgs(v.args) }]);
+        S.agent = id;
+        save(false).then((ok) => { if (ok) { drawAgents(); f.clear(); add.open = false; } });
+      }));
+      sa.append(add);
+      body.append(sa);
+
+      // MCP servers
+      const sm = el('section', 'ag-sec'); sm.append(el('h3', '', 'MCP servers'));
+      sm.append(el('p', 'ag-sub', 'The tools the agent gets besides its own. Cassetto’s is always on: the project’s world, charts and characters. Changes here reach the agent in its next conversation.'));
+      const ml = el('div', 'ag-mcps');
+      const drawMcp = () => {
+        ml.replaceChildren();
+        const me = el('div', 'ag-mcp on'); const t = el('span', 'ag-agent-txt'); t.append(el('b', '', 'cassetto'), el('span', 'ag-sub', 'This project: always on'));
+        const copy = button('Use elsewhere', 'ag-btn small', async () => {
+          const cfg = { mcpServers: { cassetto: { command: st.cassetto_mcp.command, args: st.cassetto_mcp.args, ...(st.cassetto_mcp.env.length ? { env: Object.fromEntries(st.cassetto_mcp.env.map((e) => [e.name, e.value])) } : {}) } } };
+          try { await navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)); C.error('Copied: add it to another app’s MCP settings (Claude Code’s .mcp.json, VS Code…), with Cassetto running.'); }
+          catch (e) { modal('Cassetto as an MCP server', (b) => b.append(el('pre', 'ag-pre', JSON.stringify(cfg, null, 2)))); }
+        }, 'The setting another app (Claude Code, VS Code, Claude Desktop) needs to use this Cassetto');
+        me.append(t, copy); ml.append(me);
+        for (const m of S.mcp) {
+          const row = el('label', `ag-mcp ${m.on ? 'on' : ''}`);
+          const c = el('input'); c.type = 'checkbox'; c.checked = m.on; c.addEventListener('change', () => { m.on = c.checked; row.classList.toggle('on', c.checked); });
+          const tx = el('span', 'ag-agent-txt'); tx.append(el('b', '', m.name), el('span', 'ag-sub', [m.command, ...m.args].join(' ')));
+          row.append(c, tx, button(svg(I.del), 'ag-icon', (e) => { e.preventDefault(); S.mcp = S.mcp.filter((x) => x !== m); drawMcp(); drawFound(); }, `Remove ${m.name}`));
+          ml.append(row);
+        }
+      };
+      const found = el('div', 'ag-found');
+      const drawFound = () => {
+        found.replaceChildren();
+        const have = new Set(S.mcp.map((m) => m.name));
+        const offer = [...st.found_mcp, ...st.suggested_mcp].filter((m, i, all) => !have.has(m.name) && all.findIndex((x) => x.name === m.name) === i);
+        if (!offer.length) return;
+        found.append(el('div', 'ag-label', 'Add'));
+        for (const m of offer) {
+          const row = el('div', 'ag-mcp');
+          const tx = el('span', 'ag-agent-txt'); tx.append(el('b', '', m.name), el('span', 'ag-sub', m.from === 'suggested' ? (m.note || 'Suggested') : `Set up in ${m.from}`));
+          if (!m.found) tx.append(el('span', 'ag-sub bad', `${m.command} isn’t installed`));
+          row.append(tx, button('Add', 'ag-btn small', () => { S.mcp.push({ name: m.name, command: m.command, args: m.args, env: m.env || {}, on: true }); drawMcp(); drawFound(); }));
+          found.append(row);
+        }
+      };
+      drawMcp(); drawFound();
+      sm.append(ml, found);
+      const addm = el('details', 'ag-add'); addm.append(el('summary', '', 'Add an MCP server by hand'));
+      const fm = form([['name', 'Name', 'my-tool'], ['command', 'Command', 'npx'], ['args', 'Arguments', '-y my-mcp-server'], ['env', 'Environment', 'KEY=value, OTHER=value']]);
+      addm.append(fm.box, button('Add', 'ag-btn', () => {
+        const v = fm.values(); if (!v.name || !v.command) return;
+        const env = Object.fromEntries(v.env.split(',').map((x) => x.trim()).filter((x) => x.includes('=')).map((x) => [x.slice(0, x.indexOf('=')).trim(), x.slice(x.indexOf('=') + 1).trim()]));
+        S.mcp = S.mcp.filter((m) => m.name !== v.name).concat([{ name: v.name, command: v.command, args: splitArgs(v.args), env, on: true }]);
+        drawMcp(); drawFound(); fm.clear(); addm.open = false;
+      }));
+      sm.append(addm);
+      body.append(sm);
+
+      // the rest
+      const so = el('section', 'ag-sec');
+      const ctx = el('label', 'ag-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = S.context !== false;
+      cb.addEventListener('change', () => { S.context = cb.checked; setUi({ context: cb.checked }); renderContext(); });
+      ctx.append(cb, el('span', '', 'Send what is on screen with each message (the module, the act, what is picked)'));
+      so.append(ctx, el('p', 'ag-sub', `Kept in ${short(st.file)}.`));
+      body.append(so);
+
+      const foot = el('div', 'ag-modal-foot');
+      foot.append(button('Cancel', 'ag-btn ghost', close), button('Save', 'ag-btn', async () => { if (await save(false)) close(); }),
+        button('Save and connect', 'ag-btn primary', async () => {
+          if (!S.agent) { C.error('Pick an agent first.'); return; }
+          await save(true);
+        }, 'Starts the agent picked (in a new conversation if it is another one)'));
+      body.append(foot);
+    });
+  }
+  function form(fields) {
+    const box = el('div', 'ag-form'); const inputs = {};
+    for (const [k, label, ph] of fields) {
+      const l = el('label'); l.append(el('span', '', label)); const i = el('input'); i.placeholder = ph; i.spellcheck = false; inputs[k] = i; l.append(i); box.append(l);
+    }
+    return { box, values: () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), clear: () => Object.values(inputs).forEach((i) => { i.value = ''; }) };
+  }
+  function splitArgs(s) { return (String(s || '').match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, '')); }
+
+  window.CassettoAgent = { focus: focusInput, open: () => setOpen(true) };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+})();

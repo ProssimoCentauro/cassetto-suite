@@ -11,6 +11,7 @@ Offers: world.catalog   the scenes, the characters (`people`: the world keeps th
         world.add_person, world.rename_person, world.change_person_id, world.remove_person, world.place_person,
         world.add_scene   what the other modules may change in the world (Characters edits the cast through these)
 Uses:   puzzles.charts  the charts, to list the steps in each scene and find where locks get their keys
+Tools:  world_* for AI agents (see tools()): read the world, change scenes, ways, acts, areas and states, build into Godot
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ import plastico as _pkg
 from plastico import apply, store
 from plastico import server as pserver
 
-from ..core.modules import Interface, Module
+from ..core.modules import Interface, Module, Tool, schema, titled, with_agent_panel
 from ..core.project import ProjectError
 from ..paths import PLASTICO_WEB
 
@@ -376,6 +377,201 @@ class PlasticoModule(Module):
                 Interface("world.place_person", self.place_person,
                           "(person id, scene id, states=None) -> [states added]: puts the person in the scene in those states of its act (none: always).")]
 
+    # --- tools for AI agents ---
+    SCENE_FIELDS = {"name": "string", "kind": "string", "act": "string", "area": "string", "status": "string",
+                    "notes": "string", "parent": "string", "floor": "integer", "x": "number", "z": "number",
+                    "w": "integer", "d": "integer", "open": "array", "people": "object", "away": "object", "charts": "array"}
+    WAY_FIELDS = {"status": "string", "lock": ["object", "null"], "open": "array", "via": "string", "notes": "string"}
+
+    def _ways(self, w: dict, sid: str = "") -> list[dict]:
+        return [{"from": l["from"], "to": l["to"], "status": l["status"], "lock": l.get("lock"), "open": l.get("open") or [],
+                 "via": l.get("via", ""), "notes": l.get("notes", ""), "delete": l.get("delete", False)}
+                for l in w["links"] if not sid or sid in (l["from"], l["to"])]
+
+    def _t_overview(self, a: dict) -> dict:
+        cat = self.catalog()
+        w = store.load(WORLD, self.ctx.data_dir)
+        cat["ways"] = self._ways(w)
+        cat["acts"] = [{"id": x["id"], "name": x.get("name", ""), "start": x.get("start", "")} for x in w["acts"]]
+        cat.pop("scenes", None)        # `hierarchy` has them all, with more
+        return cat
+
+    def _t_scene(self, a: dict) -> dict:
+        w = store.load(WORLD, self.ctx.data_dir)
+        s = next((x for x in w["scenes"] if x["id"] == a["id"]), None)
+        if s is None:
+            raise ValueError(f"No scene {a['id']} in the world (world_overview lists them).")
+        steps = []
+        for c in (self._charts(WORLD) or {}).get("charts", []):
+            steps += [{"chart": c["id"], "chart_name": c["name"], **n} for n in c.get("nodes", []) if n.get("scene") == s["id"]]
+        return {"scene": s, "ways": self._ways(w, s["id"]), "steps": steps,
+                "inside": [x["id"] for x in w["scenes"] if x.get("parent") == s["id"]],
+                "in_game": s["id"] in self._game_scenes(w)}
+
+    def _t_get(self, a: dict) -> dict:
+        return store.load(WORLD, self.ctx.data_dir)
+
+    @staticmethod
+    def _merge(target: dict, fields: dict, allowed: dict) -> None:
+        bad = [k for k in fields if k not in allowed]
+        if bad:
+            raise ValueError(f"Unknown fields {', '.join(bad)}: these can be set: {', '.join(allowed)}.")
+        target.update(fields)
+
+    def _t_set_scene(self, a: dict) -> dict:
+        fields = dict(a.get("fields") or {})
+        sid = a.get("id") or ""
+        w = store.load(WORLD, self.ctx.data_dir)
+        if not sid or not any(x["id"] == sid for x in w["scenes"]):
+            name = fields.get("name") or (sid.replace("_", " ").capitalize() if sid else "")
+            if not name:
+                raise ValueError("A new scene needs a name (in fields) or an id.")
+            sid = self.add_scene(name, str(fields.get("act") or ""))
+        def change(w):
+            s = next(x for x in w["scenes"] if x["id"] == sid)
+            self._merge(s, fields, self.SCENE_FIELDS)
+            if "name" in fields:
+                s["autoId"] = False
+            return sid
+        self._edit_world(change)
+        return self._t_scene({"id": sid})
+
+    def _t_delete_scene(self, a: dict) -> dict:
+        sid = a["id"]
+        w0 = store.load(WORLD, self.ctx.data_dir)
+        in_game = sid in self._game_scenes(w0)
+        def change(w):
+            s = next((x for x in w["scenes"] if x["id"] == sid), None)
+            if s is None:
+                raise ValueError(f"No scene {sid} in the world.")
+            if in_game:          # in the game: marked, and the next build takes it out (with a backup)
+                s["delete"] = True
+                return "marked"
+            w["scenes"] = [x for x in w["scenes"] if x["id"] != sid]
+            for x in w["scenes"]:
+                if x.get("parent") == sid:
+                    x["parent"] = ""
+            w["links"] = [l for l in w["links"] if sid not in (l["from"], l["to"])]
+            return "removed"
+        done = self._edit_world(change)
+        return {"scene": sid, "done": done, "note": "The scene is in the game: a build will take it out of Godot." if done == "marked" else ""}
+
+    def _t_set_way(self, a: dict) -> dict:
+        fr, to, fields = a["from"], a["to"], dict(a.get("fields") or {})
+        def change(w):
+            ids = {x["id"] for x in w["scenes"]}
+            for x in (fr, to):
+                if x not in ids:
+                    raise ValueError(f"No scene {x} in the world.")
+            l = next((l for l in w["links"] if l["from"] == fr and l["to"] == to), None)
+            if l is None:
+                l = {"id": f"l_{fr}_{to}", "from": fr, "to": to, "status": "idea", "lock": None, "open": [], "via": "", "notes": "", "delete": False}
+                w["links"].append(l)
+            self._merge(l, fields, self.WAY_FIELDS)
+            l["delete"] = False
+            return l["id"]
+        self._edit_world(change)
+        w = store.load(WORLD, self.ctx.data_dir)
+        return next(x for x in self._ways(w) if x["from"] == fr and x["to"] == to)
+
+    def _t_remove_way(self, a: dict) -> dict:
+        fr, to = a["from"], a["to"]
+        def change(w):
+            before = len(w["links"])
+            w["links"] = [l for l in w["links"] if not (l["from"] == fr and l["to"] == to)]
+            return before > len(w["links"])
+        return {"removed": self._edit_world(change)}
+
+    def _t_set_structure(self, a: dict) -> dict:
+        def change(w):
+            for k in ("acts", "areas", "groups"):
+                if k in a:
+                    if not isinstance(a[k], list):
+                        raise ValueError(f"{k} is a list.")
+                    w[k] = a[k]
+            if "start" in a:
+                w["start"] = a["start"]
+            return True
+        self._edit_world(change)
+        w = store.load(WORLD, self.ctx.data_dir)
+        return {k: w.get(k) for k in ("acts", "areas", "groups", "start")}
+
+    def _t_place(self, a: dict) -> dict:
+        return {"added_in": self.place_person(a["character"], a["scene"], a.get("states") or None)}
+
+    def _t_changes(self, a: dict) -> dict:
+        b = pserver.world_bundle(WORLD)
+        return {"godot": b["world"].get("godot", ""), "game_error": b["game_error"], "changes": b["changes"],
+                "last_build": b["last_build"]}
+
+    def _t_build(self, a: dict) -> dict:
+        b = pserver.world_bundle(WORLD)
+        if not b["game"]:
+            raise ValueError(b["game_error"] or "This world isn't linked to a Godot game.")
+        ids = a.get("ids") or [c["id"] for c in b["changes"] if not c.get("blocked") and c["op"] != "manual"]
+        with pserver._wlock(WORLD):
+            report = apply.build(Path(b["world"]["godot"]), b["world"], b["game"], list(ids), dict(a.get("modes") or {}))
+        self.ctx.core.settle(self.id, by="suite", built=True)
+        return report
+
+    def _t_undo_build(self, a: dict) -> dict:
+        res = apply.undo_last(WORLD)
+        self.ctx.core.settle(self.id, by="suite", undone=True)
+        return res
+
+    def tools(self) -> list[Tool]:
+        S = {"type": "string"}
+        fields = {"type": "object", "description": "Fields to set: " + ", ".join(self.SCENE_FIELDS) +
+                  ". kind: inside|outside|closeup; status: idea|ready; act: an act id; parent: the scene it is inside; "
+                  "people: {state id or 'any': [character ids]} who is here; away: the same, for people the game puts here "
+                  "that the plan takes out; open: the state ids it is open in ([] always); charts: chart ids pinned to it; "
+                  "x, z: position on the map, w, d: size in grid cells."}
+        way = {"type": "object", "description": "Fields to set: status (idea|ready), lock ({needs: item or flag id, type: "
+               "item|flag, where, note} or null for none), open ([state ids], [] always), via (how: door, stairs…), notes."}
+        return titled([
+            Tool("world_overview", "The world plan: acts, areas, groups of states (one state of each on at a time) and the "
+                 "acts they hold for, every scene (hierarchy: act, the scene it is in, kind, status, its charts, in_game), the "
+                 "ways between scenes with their locks, the characters and who is where in each state (people_at), the start "
+                 "scene, and the linked Godot game. Start here.", schema(), self._t_overview, read_only=True),
+            Tool("world_scene", "One scene in full: its fields, its ways in and out, the puzzle steps placed in it, the scenes "
+                 "inside it, and whether the Godot game has it.", schema({"id": S}, ("id",)), self._t_scene, read_only=True),
+            Tool("world_get", "The whole world plan as Plastico stores it (JSON, can be long).", schema(), self._t_get, read_only=True),
+            Tool("world_set_scene", "Adds a scene (no id, or an id the world lacks: it is made, an idea indoors, at a free spot "
+                 "in its act) or changes one. Returns the scene. Saved with history; Plastico shows it at once.",
+                 schema({"id": {"type": "string", "description": "the scene's id; leave out to make a new one"}, "fields": fields}),
+                 self._t_set_scene),
+            Tool("world_delete_scene", "Takes a scene out of the plan with its ways. A scene the Godot game has is only marked, "
+                 "and the next build removes it from the game (with a backup).", schema({"id": S}, ("id",)), self._t_delete_scene,
+                 destructive=True),
+            Tool("world_set_way", "Adds a way from one scene to another, or changes it (a lock, the states it is open in). "
+                 "A way goes one direction: add the other one for a way back.",
+                 schema({"from": S, "to": S, "fields": way}, ("from", "to")), self._t_set_way),
+            Tool("world_remove_way", "Takes a way between two scenes out of the plan.", schema({"from": S, "to": S}, ("from", "to")),
+                 self._t_remove_way, destructive=True),
+            Tool("world_set_structure", "Replaces the world's acts ([{id, name, start}]), areas ([{id, name, color}]), groups of "
+                 "states ([{id, name, acts: [act ids], states: [{id, name}]}]) or start scene: give only what changes. Read "
+                 "world_overview first and send whole lists.",
+                 schema({"acts": {"type": "array"}, "areas": {"type": "array"}, "groups": {"type": "array"}, "start": S}),
+                 self._t_set_structure),
+            Tool("world_place_character", "Puts a character in a scene, always (no states) or in those states of the scene's act.",
+                 schema({"character": S, "scene": S, "states": {"type": "array", "items": S}}, ("character", "scene")), self._t_place),
+            Tool("world_pending_build", "What a build would change in the linked Godot game now: the scenes to make, the exits "
+                 "to add, the scenes to remove (ids to pass to world_build), and the last build.", schema(), self._t_changes,
+                 read_only=True),
+            Tool("world_build", "Builds the plan into the linked Godot game: makes the chosen changes (ids from "
+                 "world_pending_build; none: every one that can be built). Every file it replaces is backed up, and "
+                 "world_undo_build takes the last build back. Godot must be closed.",
+                 schema({"ids": {"type": "array", "items": S}, "modes": {"type": "object"}}), self._t_build, destructive=True),
+            Tool("world_undo_build", "Takes the last build back (if the game's files weren't changed since).", schema(),
+                 self._t_undo_build, destructive=True),
+        ], {
+            "world_overview": ("Read the world plan", ""), "world_scene": ("Read a scene", "id"),
+            "world_get": ("Read the whole world file", ""), "world_set_scene": ("Changed a scene", "id"),
+            "world_delete_scene": ("Took out a scene", "id"), "world_set_way": ("Changed a way", "from"),
+            "world_remove_way": ("Took out a way", "from"), "world_set_structure": ("Changed the acts, areas or states", ""),
+            "world_place_character": ("Placed a character", "scene"), "world_pending_build": ("Checked what a build would change", ""),
+            "world_build": ("Built into Godot", ""), "world_undo_build": ("Undid the last build", "")})
+
     # --- HTTP: Plastico's own API, one world per project ---
     def handle(self, h, method: str, parts: list[str], q: dict):
         if parts == ["worlds"] and method == "POST":
@@ -391,7 +587,8 @@ class PlasticoModule(Module):
         tag = '<script type="module"'
         i = html.find(tag)
         bridge = '<script src="/shared/theme.js"></script>\n<script src="/shared/keys.js"></script>\n<script src="/shared/cassetto-bridge.js"></script>\n'
-        return html[:i] + bridge + html[i:] if i >= 0 else html + bridge
+        html = html[:i] + bridge + html[i:] if i >= 0 else html + bridge
+        return with_agent_panel(html)
 
     def fingerprint(self) -> str:
         root = self.ctx.data_dir if self.ctx else None

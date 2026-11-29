@@ -1,4 +1,4 @@
-"""cassetto [PROJECT] | new | info | import-charts"""
+"""cassetto [PROJECT] | new | info | import-charts | mcp"""
 from __future__ import annotations
 
 import argparse
@@ -23,7 +23,7 @@ def _headless(path: str) -> Core:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    commands = {"new", "info", "import-charts", "app"}
+    commands = {"new", "info", "import-charts", "app", "mcp"}
     if not argv or argv[0] not in commands and argv[0] not in ("-h", "--help", "--version"):
         argv = ["app", *argv]
     ap = argparse.ArgumentParser(prog="cassetto", description="Cassetto: design the structure of narrative games.")
@@ -47,8 +47,14 @@ def main(argv: list[str] | None = None) -> int:
     ic = sub.add_parser("import-charts", help="add puzzle charts (the JSON the Puzzle Charts page copies) to a project")
     ic.add_argument("project")
     ic.add_argument("file")
+    mc = sub.add_parser("mcp", help="Cassetto's tools for AI agents, as an MCP server on stdin/stdout (needs Cassetto running)")
+    mc.add_argument("--port", type=int, default=int(os.environ.get("CASSETTO_PORT") or PORT),
+                    help="the port of the running Cassetto (default 8767, or CASSETTO_PORT)")
     args = ap.parse_args(argv)
 
+    if args.cmd == "mcp":
+        from .mcp import serve
+        return serve(args.port)
     try:
         if args.cmd == "app":
             from .app import run

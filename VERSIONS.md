@@ -17,10 +17,12 @@ name in the top bar and "(test)" in the window title.
 | **0.3 test, Characters** (`0.3.0.dev1`) | not committed on its own (part of 0.3.0.dev3's commit), backed up | A third module, Characters: the cast with a sheet each (summary, drive, voice, look with pictures and palette, function, arc per act, relations, talk, notes), and beside it where the world puts them, their puzzle steps and the game's figures and conversation; Board, Schedule and Relations views. Links both ways with Plastico and Puzzle Charts; the tree lists the cast; "people" is now "characters" in every module. An id changed in Plastico's World settings now reaches the puzzle steps too. |
 | **0.3 test, the tree only** (`0.3.0.dev2`) | not committed on its own (part of 0.3.0.dev3's commit), backed up | No side columns inside Cassetto: the project tree is the way around. It gained Every act, Areas (picks out their scenes in Plastico), a + on rows (new scene or chart in an act, new character, edit acts and areas), Find (Ctrl+K), grouping of the cast, and a red dot on charts with a deadlock. The keys open from the stage's corner; Puzzle Charts' New chart is in its header. Characters keeps only Sheet and Relations (no Board, no Schedule). |
 | **0.3 test, new Relations** (`0.3.0.dev3`) | committed on branch `characters-module` (with dev1 and dev2), pull request to `main` on GitHub, not merged yet | Characters' Relations redrawn: a map (the cast laid out by who is linked, moved by dragging, a new relation by dragging from a character's +) or a grid, beside a panel that edits what is picked. Relations can hold in some acts only; relations whose other side is known but unwritten are listed with a button that writes it. |
+| **0.4 test, the agent panel** (`0.4.0.dev2`) | committed on branch `agent-panel` (from `characters-module`, so it holds 0.3 too), pull request to `main` on GitHub, not merged yet | An AI agent beside the work in every module (the lower half of the right column in Plastico and Puzzle Charts, a column of its own in Characters): any agent that speaks ACP (Claude Code, Codex, Gemini CLI, goose, OpenCode…), with a mode switch, permission questions, plans and tool calls shown as they happen, one conversation for the whole suite, kept per project. Cassetto's own MCP server (`cassetto mcp`) gives agents the world, the charts and the characters; other MCP servers (Godot, Blender, the ones set up for Claude Code…) are added in the panel. dev2: the panel made to read like an editor's agent chat (the agent named with its model and what it is doing, started by itself; its modes and model under the message box; tool calls as plain lines, with what changed marked and a button to show it; a working line; more room on demand; a reloaded conversation without Cassetto's words to the agent), and two Puzzle Charts races fixed (a new chart from the tree could give way to the act's chart). |
 
 Nothing in 0.2 test changes the project files' format: a project used with it still opens in 0.1.
 0.3 test adds a `characters/` folder to a project (and `characters` to its manifest). An older Cassetto
-opening that project ignores both; the world and the charts keep their format.
+opening that project ignores both; the world and the charts keep their format. 0.4 test changes no project file:
+the agent's settings and conversations are kept in `~/.config/cassetto/` (`agent.json`, `agent/`).
 
 ## Safe copies
 
@@ -52,6 +54,12 @@ In `~/Desktop/Projects/archive/cassetto-backups/` (listed in `../archive/README.
   - `projects/the-going-boat/`: the project as it was then.
 - `2026-11-28_v0.3-dev2_before-dev3/`
   - `app/`: 0.3 test as it was before dev3 (0.3.0.dev2, the tree only, the old circle of relations; uncommitted).
+  - `projects/the-going-boat/`: the project as it was then.
+- `2026-11-28_v0.3-dev3_before-agent/`
+  - `app/`: 0.3 test as committed on `characters-module` (`b2a83d3`, PR #4), with the untracked `plastico/CLAUDE.md`, before the agent panel.
+  - `projects/the-going-boat/`: the project as it was then.
+- `2026-11-29_v0.4-dev2_before-commit/`
+  - `app/`: 0.4 test as it was just before its commit (0.4.0.dev2, uncommitted, on `agent-panel`).
   - `projects/the-going-boat/`: the project as it was then.
 
 **To go back:** quit Cassetto, then either run the old copy in place

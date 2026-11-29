@@ -1932,7 +1932,7 @@ window.addEventListener('focus', () => { if ($('#modal').hidden && !S.dirty && !
 if (CS) {
   const quiet = () => $('#modal').hidden && !S.dirty && !S.saving;
   CS.on('puzzles.changed', () => { if (quiet()) refresh(false); });
-  CS.on('world.changed', (ev) => { if ((ev.source !== 'plastico' || (ev.data && ev.data.by === 'suite')) && quiet()) refresh(false); });
+  CS.on('world.changed', (ev) => { if ((ev.source !== 'plastico' || (ev.data && (ev.data.by === 'suite' || ev.data.by === 'agent'))) && quiet()) refresh(false); });
   CS.on('activate', () => {
     if (S.fitOnShow) { S.fitOnShow = false; requestAnimationFrame(() => view.fit()); }
     if (quiet()) refresh(false);

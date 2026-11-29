@@ -45,6 +45,8 @@
     area: '',                 // the area picked out in Plastico from the tree ('' none)
     castBy: lsGet('cassetto:castby') || 'none',   // how the tree groups the characters
     act: 'all',               // the act on screen in every module (see setAct)
+    agentUi: (() => { try { return JSON.parse(lsGet('cassetto:agent-ui') || '{}') || {}; } catch (e) { return {}; } })(),
+                              // the agent panel's look, shared by every module's panel: {open, split, width, draft}
     states: {},               // the state on screen of each group of states, {group id: state id}, in every module (see setState)
   };
   const modules = () => (S.state ? S.state.modules : []);
@@ -90,6 +92,16 @@
         setState: (g, st) => setState(g, st, id),
         error: (msg) => toast(msg, 'bad'),
         settings: (pane) => openSettings(pane || 'keys'),
+        // the agent panel (/shared/agent-panel.js) draws the same conversation in every module: what it keeps
+        // between them (open or folded, its size, what is being written) lives here
+        agentUi: {
+          get: () => ({ ...S.agentUi }),
+          set(patch) {
+            Object.assign(S.agentUi, patch || {});
+            const { draft, ...keep } = S.agentUi; lsSet('cassetto:agent-ui', JSON.stringify(keep));
+            for (const mid of S.links.keys()) if (mid !== id) emitTo(mid, 'agent.ui', { ...S.agentUi });
+          },
+        },
       };
     },
     flushAll,
@@ -103,7 +115,7 @@
     S.act = a;
     if (project()) lsSet(`cassetto:act:${project().id}`, a);
     for (const id of S.links.keys()) if (id !== from) emitTo(id, 'act', { act: a });
-    renderTree();
+    renderTree(); reportScreen();
   }
   // The state on screen of a group of states (Weather: rain; Story: after the fallout), one for the whole suite
   // like the act, and the same in every act the group holds for: Plastico shows its people, ways and charts
@@ -114,7 +126,7 @@
     if (st) S.states[group] = st; else delete S.states[group];
     if (project()) lsSet(`cassetto:states:${project().id}`, JSON.stringify(S.states));
     for (const id of S.links.keys()) if (id !== from) emitTo(id, 'state', { group, state: st });
-    renderTree();
+    renderTree(); reportScreen();
   }
   const treeGroups = () => (S.tree && S.tree.cat && S.tree.cat.groups) || [];
   /** The state of a group on screen: the one picked, else the group's first. */
@@ -151,6 +163,21 @@
     emitTo(id, 'activate', {});
     if (target) { S.pendingNav.set(id, target); deliverNav(id); }
     try { f.contentWindow && f.contentWindow.focus(); } catch (e) { /* not ready */ }
+    reportScreen();
+  }
+  // What is on screen (the module, the act, the states, what is picked), for the agent: it goes with each message
+  // and the agent's cassetto_on_screen tool reads it.
+  let screenTimer = 0;
+  function reportScreen() {
+    clearTimeout(screenTimer);
+    screenTimer = setTimeout(() => {
+      if (!project()) return;
+      const sel = {}, t = S.treeSel || {}, cat = (S.tree && S.tree.cat) || {};
+      if (t.scene) { sel.scene = t.scene; const sc = (cat.hierarchy || []).find((x) => x.id === t.scene); if (sc) sel.scene_name = sc.name; }
+      if (t.chart) { sel.chart = t.chart; const c = S.tree && S.tree.charts && S.tree.charts.get(t.chart); if (c) sel.chart_name = c.name; }
+      if (t.character) { sel.character = t.character; const p = ((S.tree && S.tree.cast) || []).find((x) => x.id === t.character); if (p) sel.character_name = p.name; }
+      api('POST', '/api/core/screen', { module: S.active || '', act: S.act, states: S.states, selected: sel }).catch(() => {});
+    }, 300);
   }
   function resetFrames() {
     for (const f of S.frames.values()) f.remove();
@@ -166,6 +193,7 @@
   }
   const SUITE = {
     'suite.settings': () => { if (S.settings) closeModal(); else openSettings(); },
+    'suite.agent': () => { if (!project() || !S.active) return false; emitTo(S.active, 'agent.focus', {}); return true; },
     'suite.shortcuts': () => openSettings('keys'),
     'suite.tree': () => toggleTree(),
     'suite.find': () => (project() ? focusFind() : false),
@@ -345,6 +373,7 @@
     else if (ev.type === 'project.renamed') { if (S.state && S.state.project) S.state.project.name = ev.data.name; renderHead(); loadTreeSoon(); }
     else if (ev.type === 'world.changed') { refreshSoon(); loadGodot(); loadTreeSoon(); }
     else if (ev.type.endsWith('.changed')) { refreshSoon(); loadTreeSoon(); }
+    else if (ev.type === 'agent.show' && ev.data && ev.data.module) { show(ev.data.module, ev.data.target || null); }
     for (const id of S.links.keys()) emitTo(id, ev.type, ev);
   }
   setInterval(() => { api('POST', '/api/core/heartbeat').catch(() => {}); }, 10000);
@@ -418,7 +447,7 @@
       while (cur && cur.parent && all.has(cur.parent) && guard++ < 100) { cur = all.get(cur.parent); if (S.collapsed.delete(`scene:${cur.id}`)) opened = true; if (S.collapsed.delete(`act:${cur.act}`)) opened = true; }
       if (opened) saveCollapsed();
     }
-    renderTree();
+    renderTree(); reportScreen();
     const on = document.querySelector('#tree-body .tn.sel'); if (on && fromModule) on.scrollIntoView({ block: 'nearest' });
   }
   // A row of the tree. Its children are always built, and hidden while it is collapsed, so a branch can
