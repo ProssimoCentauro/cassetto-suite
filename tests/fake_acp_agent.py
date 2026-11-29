@@ -9,6 +9,7 @@ What it does with a message:
   "tools"     lists the MCP tools it got, in its answer
   "where"     says its working folder, and whether the contribute skill and rules came with the first message
   "make <n>"  contributes, as the contribute skill says: contrib_start, a new docs/<n>.md, contrib_commit, contrib_check
+  "try"       contrib_try (offers the person to restart Cassetto on the contribution's code)
   "open the pull request"   contrib_prepare_pr (what Cassetto sends when the person presses the button)
   anything else: says it back
 Set FAKE_AGENT_AUTH=1 to make it ask for a sign-in first, FAKE_AGENT_LOAD=1 to let it load sessions.
@@ -145,6 +146,9 @@ def prompt(mid, p):
             if '"running": true' not in res:
                 break
         say(sid, ("Done: " if not err else "It failed: ") + res[:300], msg)
+    elif last == "try":
+        res, err = s["mcp"]["cassetto"].call("contrib_try", {})
+        say(sid, ("Offered." if not err else "It failed: ") + res[:300], msg)
     elif last == "open the pull request":
         st, err = s["mcp"]["cassetto"].call("contrib_status", {})
         name = json.loads(st)["branch"].rsplit("/", 1)[-1] if not err else "x"

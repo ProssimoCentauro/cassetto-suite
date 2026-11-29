@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 from ..core.modules import Tool, schema, titled
 from . import guard
 from .workspace import ContribError, Workspace
 
+ON_DISK = ("src/cassetto/core/project.py", "plastico/src/plastico/store.py")    # what the two versions share on disk
 CHECK_WAIT = 100          # seconds a contrib_check call waits before saying "still running" (MCP calls time out)
 
 
@@ -102,6 +104,27 @@ def contrib_tools(host) -> list[Tool]:
                 "note": "The person now sees the pull request in the panel, with Push and open / Not yet. Nothing is "
                         "pushed until they press it: end your turn with one short line, and don't push yourself."}
 
+    def try_(a: dict) -> dict:
+        ws: Workspace = host.ws
+        c = current()
+        ch = ws.changes(c["id"])
+        ck = c.get("checks") or {}
+        try:
+            parent = ws.git("rev-parse", "HEAD~1", cwd=Path(c["worktree"])).strip()
+        except ContribError:
+            parent = ""
+        same = ck.get("head") == ch["head"] and (ck.get("dirty") or not ch["uncommitted"])
+        committed_since = ck.get("dirty") and not ch["uncommitted"] and parent and parent == ck.get("head")
+        if not ck.get("ok") or not (same or committed_since):
+            raise ContribError("The checks haven't passed on the code as it is now: run contrib_check first. The person "
+                               "only tries code that passed them.")
+        touched = ch["files"] + [l[3:] for l in ch["uncommitted"]]
+        formats = sorted({h["path"] for h in guard.protected_hits(touched) if h["path"] in ON_DISK})
+        host.contrib_offer_try(bool(ch["uncommitted"]), formats)
+        return {"shown": True, "note": "The person now sees Restart on this version in the panel. Cassetto restarts "
+                                       "only when they press it, on this worktree's code, with this conversation, and "
+                                       "a strip at the top takes them back. End your turn with one short line."}
+
     S = {"type": "string"}
     return titled([
         Tool("contrib_status", "The contribution in progress: its worktree (your working folder), branch, agreed scope, "
@@ -123,6 +146,10 @@ def contrib_tools(host) -> list[Tool]:
              "solves), how_to_try (steps to see it working). Cassetto adds the checks part. Refused unless everything "
              "is committed and the checks passed on the latest commit. It never pushes: the person's click does.",
              schema({"title": S, "what": S, "why": S, "how_to_try": S}, ("title", "what", "why", "how_to_try")), prepare),
-    ], {"contrib_status": ("Looked at the contribution", ""), "contrib_start": ("Named the contribution", "name"),
+        Tool("contrib_try", "Offers the person to try the change in Cassetto itself: the panel shows Restart on this "
+             "version, and their click restarts Cassetto on the worktree's code (with this conversation), with a strip "
+             "to go back to the normal version. Refused unless the checks passed on the code as it is now. It never "
+             "restarts by itself.", schema(), try_, read_only=True),
+    ], {"contrib_try": ("Offered to try the change in Cassetto", ""), "contrib_status": ("Looked at the contribution", ""), "contrib_start": ("Named the contribution", "name"),
         "contrib_check": ("Ran the checks", ""), "contrib_commit": ("Committed", "message"),
         "contrib_prepare_pr": ("Prepared the pull request", "title")})

@@ -5,6 +5,7 @@ CLI, so nothing here reaches the network (tests/fake_acp_agent.py plays the agen
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -120,7 +121,7 @@ def test_contributing_skill_and_template_say_the_same():
     skill = (ROOT / rules.SKILL).read_text(encoding="utf-8")
     assert skill.startswith("---\nname: contribute\n")
     body = rules.skill_body(skill)
-    for tool in ("contrib_status", "contrib_start", "contrib_check", "contrib_commit", "contrib_prepare_pr"):
+    for tool in ("contrib_status", "contrib_start", "contrib_check", "contrib_commit", "contrib_prepare_pr", "contrib_try"):
         assert tool in body, tool
     assert "Keep changing" in body and "Open the pull request" in body
     template = (ROOT / rules.TEMPLATE).read_text(encoding="utf-8")
@@ -367,6 +368,143 @@ def test_contribute_from_the_panel_to_a_pull_request(app, github, monkeypatch):
     assert host.contrib["branch"] == "contrib/docs/state-note" and any(i.get("state") == "done" for i in items(host, "publish"))
 
 
+def test_the_contribution_comes_back_after_a_restart(app, github, tmp_path):
+    """Cassetto closed with a contribution on: the next start shows its conversation, and its agent picks up the same
+    session in the worktree. After Leave, or once the worktree is gone, the next start shows the project's."""
+    from cassetto.core.agent import AgentHost, registry
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake", "command": sys.executable,
+                                                "args": [FAKE_AGENT], "env": {"FAKE_AGENT_LOAD": "1"}}]})
+
+    def restart(old):
+        old.project_closing()                  # what closing Cassetto does: save, stop the agent
+        new = AgentHost(app.core, old.port_fn)
+        new.ws = make_ws(tmp_path, github)     # the same workspace on disk, read afresh
+        new.wait(0, "", 0)                     # the panel's first look
+        return new
+
+    host = app.agent
+    host.prompt("hello")
+    until(lambda: idle(host) and said(host), what="the project's conversation")
+    project_said = said(host)
+    host.prompt("/contribute")
+    until(lambda: host.contrib and idle(host) and said(host), what="the contribution's first answer")
+    cid, wt, sid, contrib_said = host.contrib["id"], host.contrib["worktree"], host.session_id, said(host)
+
+    host = restart(host)
+    assert host.contrib and host.contrib["id"] == cid and host.meta()["contrib"]["id"] == cid
+    assert said(host) == contrib_said and host.status == "off"      # its conversation, the agent not started by itself
+    back = items(host, "contrib")[-1]
+    assert back["stage"] == "ready" and back["resumed"] and back["branch"] == host.contrib["branch"]
+    host.connect()
+    until(lambda: idle(host), what="the contribution's agent after the restart")
+    assert host.cwd == wt and host.session_id == sid                # its worktree, its own session loaded
+
+    host.contrib_leave()
+    host = restart(host)
+    assert host.contrib is None and said(host) == project_said      # left: the project's conversation
+
+    host.prompt("/contribute")
+    until(lambda: host.contrib and idle(host), what="the contribution again")
+    host.project_closing()
+    git(Path(host.ws.repo), "worktree", "remove", "--force", wt)
+    host = restart(host)
+    assert host.contrib is None and said(host) == project_said      # its worktree is gone: said, and forgotten
+    gone = [i for i in items(host, "notice") if "isn't there any more" in i["text"]]
+    assert len(gone) == 1
+    host = restart(host)                                            # said once: the next start doesn't say it again
+    assert host.contrib is None and len([i for i in items(host, "notice") if "isn't there any more" in i["text"]]) == 1
+    host.disconnect()
+
+
+def test_try_the_contribution_s_version_and_come_back(app, github, tmp_path, monkeypatch):
+    """contrib_try offers it, the click restarts (the worktree made ready, the handoff written, the launcher started
+    from the normal version's code, Cassetto closed), the contribution's version says so and goes back the same way.
+    Nothing really restarts: spawn and quit are caught."""
+    import urllib.request
+
+    from cassetto.contrib import relaunch
+    from cassetto.core.agent import AgentHost
+    for d in (relaunch.TRYING, relaunch.ARRIVAL, relaunch.LAUNCH):
+        d.clear()
+    spawned, quits = [], []
+    monkeypatch.setattr(relaunch, "uv", lambda: "uv")
+    monkeypatch.setattr(relaunch, "sync_argv", lambda uv, wt, desktop: [sys.executable, "-c", "print('synced')"])
+    monkeypatch.setattr(relaunch, "spawn", lambda argv, cwd, env, log: spawned.append((argv, cwd, env)))
+    app.core.on_quit = lambda: quits.append(1)
+    host = app.agent
+
+    host.prompt("/contribute")
+    until(lambda: host.contrib and idle(host) and said(host), what="the contribution's first answer")
+    host.prompt("try")                                       # nothing checked yet: refused
+    until(lambda: idle(host) and len(said(host)) == 2, what="the refusal")
+    assert said(host)[-1].startswith("It failed: ") and "checks haven't passed" in said(host)[-1]
+    assert not items(host, "try")
+
+    host.prompt("make try-note")
+    until(lambda: idle(host) and len(said(host)) == 3, timeout=60, what="the change")
+    host.prompt("try")
+    until(lambda: idle(host) and len(said(host)) == 4, what="the offer")
+    assert said(host)[-1].startswith("Offered.")
+    offer = items(host, "try")[-1]
+    assert offer["state"] == "offer" and offer["branch"] == "contrib/docs/try-note" and not offer["dirty"]
+    assert offer["formats"] == [] and spawned == [] and quits == []      # nothing happens before the click
+
+    with pytest.raises(ValueError):
+        host.contrib_try("i-nothing")
+    host.contrib_try(offer["id"])
+    until(lambda: offer["state"] in ("restarting", "error"), timeout=60, what="the restart")
+    assert offer["state"] == "restarting", offer.get("text")
+    until(lambda: quits, what="Cassetto closing")
+    wt = host.contrib["worktree"]
+    h = relaunch.read_handoff()
+    project = str(app.core.project.path)
+    port = app.server_address[1]
+    assert h["mode"] == "contrib" and h["contrib"] == host.contrib["id"] and h["parent_pid"] == os.getpid()
+    assert h["target"]["argv"] == ["uv", "run", "--directory", str(Path(wt).resolve()),
+                                   *(["--extra", "desktop"] if relaunch.has_desktop() else []), "cassetto",
+                                   "app", project, "--window", "auto", "--port", str(port)]
+    assert h["back"]["argv"] == relaunch.this_command()
+    assert [s[0] for s in spawned] == [[*relaunch.this_command(), "relaunch-watch"]]     # the normal version's launcher
+    assert "VIRTUAL_ENV" not in spawned[0][2]
+
+    # the contribution's version starts: its panel is on the contribution, and it says where it is
+    host.project_closing()
+    relaunch.arrived(True)
+    trial = AgentHost(app.core, host.port_fn)
+    trial.ws = make_ws(tmp_path, github)
+    app.agent = trial
+    trial.wait(0, "", 0)
+    assert trial.contrib and trial.contrib["id"] == h["contrib"]
+    assert "Restarted on the version of the contribution on contrib/docs/try-note" in items(trial, "notice")[-1]["text"]
+    assert any("restarted on this contribution's version" in n for n in trial._notes)       # the agent hears it
+    assert trial.meta()["trying"] == {"contrib": h["contrib"], "branch": "contrib/docs/try-note", "dirty": False}
+    assert [i["state"] for i in items(trial, "try")] == ["done"]                            # the click, kept
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/core/state") as r:
+        assert json.loads(r.read())["app"]["trying"]["branch"] == "contrib/docs/try-note"   # the shell's strip
+
+    # Back to the normal version: the same, the other way
+    spawned.clear()
+    quits.clear()
+    trial.contrib_back()
+    until(lambda: quits, what="the contribution's version closing")
+    b = relaunch.read_handoff()
+    assert b["mode"] == "back" and b["target"]["argv"] == [*relaunch.this_command(), "app", project, "--window", "auto",
+                                                           "--port", str(port)]
+    assert [s[0] for s in spawned] == [[*relaunch.this_command(), "relaunch-watch"]]
+    trial.project_closing()
+    relaunch.arrived(True)
+    normal = AgentHost(app.core, host.port_fn)
+    normal.ws = make_ws(tmp_path, github)
+    app.agent = normal
+    normal.wait(0, "", 0)
+    assert normal.meta()["trying"] is None and relaunch.read_handoff() is None
+    assert items(normal, "notice")[-1]["text"] == "Back on the normal version of Cassetto."
+    assert normal.contrib and normal.contrib["id"] == h["contrib"]          # still on the contribution's conversation
+    with pytest.raises(ValueError):
+        normal.contrib_back()                                               # nothing to go back to
+    app.agent = host
+
+
 def test_contribute_asks_for_a_github_sign_in(app, github):
     (github / "signed_in").unlink()
     host = app.agent
@@ -384,7 +522,7 @@ def test_contrib_tools_only_work_inside_a_contribution(app):
     with pytest.raises(E, match="/contribute"):
         app.core.call_tool("contrib_status", {})
     names = [t.name for t in app.core.tools()]
-    assert {"contrib_status", "contrib_start", "contrib_check", "contrib_commit", "contrib_prepare_pr"} <= set(names)
+    assert {"contrib_status", "contrib_start", "contrib_check", "contrib_commit", "contrib_prepare_pr", "contrib_try"} <= set(names)
     assert not any("push" in n or "publish" in n for n in names)        # the agent has no tool that publishes
 
 

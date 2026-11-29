@@ -471,7 +471,8 @@
     const m = A.meta || {};
     const items = [...A.items.values()].filter((x) => !(x.type === 'tool' && x.hidden));
     const last = items[items.length - 1];
-    const pending = items.some((x) => x.type === 'publish' && (x.state === 'pending' || x.state === 'publishing'));
+    const pending = items.some((x) => (x.type === 'publish' && (x.state === 'pending' || x.state === 'publishing'))
+      || (x.type === 'try' && (x.state === 'offer' || x.state === 'preparing' || x.state === 'restarting')));
     const show = !!m.contrib && m.status === 'ready' && !m.queued && last && last.type === 'agent' && !pending;
     if (!show) { if (n) n.remove(); return; }
     const anchor = A.nodes.get(last.id);
@@ -556,6 +557,7 @@
       case 'permission': return drawPermission(it);
       case 'contrib': return drawContrib(it);
       case 'publish': return drawPublish(it);
+      case 'try': return drawTry(it);
       case 'notice': return el('div', `ag-item ag-notice ${it.level || ''}`, it.text);
       default: return el('div', 'ag-item');
     }
@@ -725,6 +727,35 @@
       n.append(el('pre', 'ag-err', it.error || ''), el('p', 'ag-sub', 'Nothing else was changed. Ask the agent about it, or press Open the pull request again.'));
     } else {
       n.append(el('div', 'ag-sub', it.state === 'declined' ? 'Not yet: nothing was pushed.' : 'Not confirmed: a newer one replaces it.'));
+    }
+    return n;
+  }
+
+  // the agent's contrib_try: restart Cassetto on the contribution's code (only the person's click does it)
+  function drawTry(it) {
+    const n = el('div', `ag-item ag-publish ag-try ${it.state === 'offer' ? 'pending' : it.state}`);
+    const head = el('div', 'ag-perm-head');
+    head.append(svg(I.goto), el('span', '', it.trying ? 'Try the newer changes in Cassetto' : 'Try this version in Cassetto'));
+    n.append(head);
+    if (it.state === 'offer') {
+      n.append(el('p', 'ag-sub', `Cassetto closes and starts again on the code of ${it.branch}, with this conversation. `
+        + 'A strip at the top takes you back to the normal version. If it doesn’t start, the normal version comes back by itself.'));
+      const facts = el('ul', 'ag-contrib-list');
+      if (it.dirty) facts.append(el('li', 'warn', 'Some changes aren’t committed yet: you try them as they are now.'));
+      for (const f of it.formats || []) facts.append(el('li', 'warn', `It changes ${f}, how projects are saved: both versions open the same project, so try it on a copy.`));
+      if (facts.childNodes.length) n.append(facts);
+      const row = el('div', 'ag-btns');
+      row.append(
+        button('Restart on this version', 'ag-btn primary', (e) => { e.target.disabled = true; call('contrib/try', { item: it.id }); },
+          'Closes Cassetto and starts it again on the contribution’s code'),
+        button('Not now', 'ag-btn ghost', () => { call('contrib/try-decline', { item: it.id }); focusInput(); }));
+      n.append(row);
+    } else if (it.state === 'preparing' || it.state === 'restarting') {
+      const w = el('div', 'ag-contrib-head'); w.append(el('span', 'ag-spin small'), el('span', '', it.text)); n.append(w);
+    } else if (it.state === 'error') {
+      n.append(el('pre', 'ag-err', it.text || ''), el('p', 'ag-sub', 'Cassetto didn’t restart. Ask the agent about it.'));
+    } else {
+      n.append(el('div', 'ag-sub', it.state === 'done' ? 'Restarted on this version.' : it.state === 'declined' ? 'Not now.' : 'A newer offer replaces this one.'));
     }
     return n;
   }
