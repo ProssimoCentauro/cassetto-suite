@@ -165,22 +165,57 @@ def _port_busy(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # this computer: never through a proxy
+
+
 def answers(port: int) -> bool:
     """A Cassetto answers on this port."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/core/state", timeout=1.5) as r:
+        with _DIRECT.open(f"http://127.0.0.1:{port}/api/core/state", timeout=1.5) as r:
             d = json.loads(r.read().decode("utf-8"))
             return isinstance(d, dict) and "app" in d
     except (OSError, ValueError):
         return False
 
 
+def running(pid: int) -> bool:
+    """Process `pid` hasn't exited. The pid is the Cassetto that wrote the handoff moments ago, so this asks only
+    whether it runs, not what it is (a lock's pid, read later, needs that: core.project._pid_alive)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        h = k32.OpenProcess(0x1000, False, pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5     # access denied: it runs, as someone else
+        try:
+            code = wintypes.DWORD()
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259     # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:                                            # exited, but not yet reaped by its parent (Linux)
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
 def wait_gone(pid: int, port: int, timeout: float = EXIT_TIMEOUT) -> bool:
     """Waits until process `pid` has exited and `port` is free. False if it is still there after `timeout`."""
-    from ..core.project import _pid_alive
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        if not _pid_alive(pid) and not _port_busy(port):
+        if not running(pid) and not _port_busy(port):
             return True
         time.sleep(0.3)
     return False

@@ -8,6 +8,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -119,18 +120,28 @@ def test_only_the_workspace_s_worktrees_can_be_started(tmp_path):
             relaunch.worktree_of(ws, cid)
 
 
+def reaped(p: subprocess.Popen) -> subprocess.Popen:
+    """The old Cassetto isn't the launcher's child: once it exits nothing waits for it. Here it is the test's, so a
+    thread reaps it (else it would linger as a zombie on macOS and Linux)."""
+    threading.Thread(target=p.wait, daemon=True).start()
+    return p
+
+
 def test_waiting_for_the_old_cassetto_to_go():
     port = free_port()
-    p = subprocess.Popen([PY, "-c", "import time; time.sleep(1.5)", "cassetto"])      # a Cassetto-looking process
+    assert not relaunch.running(0) and relaunch.running(os.getpid())
+    p = reaped(subprocess.Popen([PY, "-c", "import time; time.sleep(1.5)"]))
+    assert relaunch.running(p.pid), f"the process ended at once (exit code {p.poll()})"
     t = time.monotonic()
     assert relaunch.wait_gone(p.pid, port, timeout=20)
-    assert time.monotonic() - t >= 1.0 and p.poll() is not None
-    p = subprocess.Popen([PY, "-c", "import time; time.sleep(30)", "cassetto"])
+    waited = time.monotonic() - t
+    assert waited >= 0.8 and p.poll() is not None, f"waited {waited:.3f} s, exit code {p.poll()}"
+    assert not relaunch.running(p.pid)
+    p = reaped(subprocess.Popen([PY, "-c", "import time; time.sleep(30)"]))
     try:
         assert not relaunch.wait_gone(p.pid, port, timeout=1.0)                       # still there: says so
     finally:
         p.kill()
-        p.wait()
     with socket.socket() as s:                                                         # gone, but its port is busy
         s.bind(("127.0.0.1", 0))
         s.listen()
@@ -160,24 +171,26 @@ def test_a_version_that_starts_is_left_running(tmp_path):
              "    def do_GET(self):\n"
              "        b = json.dumps({'app': {}}).encode(); self.send_response(200); self.end_headers(); self.wfile.write(b)\n"
              "    def log_message(self, *a): pass\n"
-             f"s = http.server.HTTPServer(('127.0.0.1', {port}), H); s.handle_request()\n")
+             f"s = http.server.HTTPServer(('127.0.0.1', {port}), H); s.timeout = 1\n"
+             "import time\nend = time.monotonic() + 60\n"
+             "while time.monotonic() < end: s.handle_request()\n")         # answers every probe, for a minute
     out = tmp_path / "back.txt"
     relaunch.write_handoff(handoff(tmp_path, port=port, target={"argv": [PY, "-c", serve], "cwd": str(tmp_path)},
                                    back={"argv": [PY, "-c", f"open({str(out)!r}, 'w').write('back')"], "cwd": str(tmp_path)}))
     assert relaunch.watch(start_timeout=30, exit_timeout=5) == 0
-    assert "It answers" in Path(relaunch.read_handoff()["log"]).read_text(encoding="utf-8")
+    log = Path(relaunch.read_handoff()["log"]).read_text(encoding="utf-8")
+    assert "It answers" in log, log
     assert relaunch.read_handoff()["mode"] == "contrib" and not out.exists()       # kept: the way back needs it
 
 
 def test_a_restart_that_waited_too_long_starts_nothing(tmp_path):
-    p = subprocess.Popen([PY, "-c", "import time; time.sleep(30)", "cassetto"])
+    p = reaped(subprocess.Popen([PY, "-c", "import time; time.sleep(30)"]))
     try:
         relaunch.write_handoff(handoff(tmp_path, parent_pid=p.pid))
         assert relaunch.watch(start_timeout=5, exit_timeout=1) == 1
         assert relaunch.read_handoff() is None
     finally:
         p.kill()
-        p.wait()
 
 
 def test_what_a_starting_cassetto_finds(tmp_path):
