@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
+from test_contrib import github  # noqa: E402,F401 - the fake GitHub, for /contribute in the browser
 
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or ""
 SHOTS = os.environ.get("CASSETTO_SHOTS", "")
@@ -73,6 +74,22 @@ def frame(page, mid):
             return f
         page.wait_for_timeout(100)
     raise AssertionError(f"no frame for {mid}")
+
+
+def tree_tool(page, row, last=False):
+    """Clicks a tool of a project tree row ("+", "…"), which shows while the mouse is on the row. The tree may draw
+    itself again just then (a chart was made, a module loaded), and Chromium doesn't count a row drawn again as hovered
+    until the mouse moves: so move off, back on, and click again until it takes."""
+    for _ in range(20):
+        page.mouse.move(1, 1)
+        row.first.hover()
+        tool = row.first.locator(".tn-tool")
+        try:
+            (tool.last if last else tool.first).click(timeout=1000)
+            return
+        except pw.Error:
+            continue
+    raise AssertionError("the tree row's tools never showed")
 
 
 def charts_on_disk(project: Path) -> list[dict]:
@@ -442,6 +459,20 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     keys = lambda where, aid: where.evaluate(f"CassettoKeys.keys({json.dumps(aid)})")  # noqa: E731
     on_disk = lambda: json.loads((home / "config" / "keybindings.json").read_text())["bindings"]  # noqa: E731
 
+    def saved(want, timeout=5.0):
+        """The keys reach the disk a moment after the page has them: wait for them, not for a fixed time."""
+        import time
+        end, got = time.monotonic() + timeout, None
+        while time.monotonic() < end:
+            try:
+                got = on_disk()
+                if got == want:
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.05)
+        assert got == want
+
     # Ctrl+, opens the settings, from the module page too; the shortcuts are listed by where they work
     pl.click("#stage", position={"x": 40, "y": 300})
     pl.press("body", "Control+,")
@@ -468,8 +499,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.keyboard.press("g")
     page.wait_for_selector('.kb-row[data-id="plastico.add"].changed')
     assert keys(page, "plastico.add") == ["G"] and keys(pl, "plastico.add") == ["G"]   # the module page has it at once
-    page.wait_for_timeout(500)
-    assert on_disk() == {"plastico.add": ["G"]}
+    saved({"plastico.add": ["G"]})
 
     # a key that works everywhere needs Ctrl or Alt; Ctrl+B is the tree's: take it, after asking
     page.fill(".kb-search input", "next theme")
@@ -517,8 +547,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.click("text=Reset 3 changes?")
     page.wait_for_function("CassettoKeys.changes() === 0")
     assert keys(page, "suite.tree") == ["Ctrl+B"] and keys(pl, "plastico.add") == ["N"]
-    page.wait_for_timeout(500)
-    assert on_disk() == {}
+    saved({})
     page.click(".set-tab >> text=Appearance")
     page.wait_for_selector(".theme-card")
     shot(page, "22-settings-look")
@@ -934,9 +963,7 @@ def test_the_tree_is_the_way_around_the_modules(server, browser, home):
     assert page.is_visible("#tree-body .tn.scene >> text=Bank")
 
     # an act's "+": a new chart for act 2 opens in Puzzle Charts
-    act2 = page.locator("#tree-body .tn.act:not(.every) >> text=Act 2")
-    act2.hover()
-    page.locator("#tree-body .tn.act:not(.every)", has_text="Act 2").locator(".tn-tool").click()
+    tree_tool(page, page.locator("#tree-body .tn.act:not(.every)", has_text="Act 2"))
     page.click("#tree-pop .mi >> text=New puzzle chart for act 2")
     pz = frame(page, "puzzles")
     pz.wait_for_function("document.querySelector('#cur-name b') && document.querySelector('#cur-name b').textContent === 'Act 2'")   # a new chart, its end goal picked
@@ -946,14 +973,12 @@ def test_the_tree_is_the_way_around_the_modules(server, browser, home):
     page.keyboard.press("Escape")
 
     # the cast: grouped by role in the tree, a new character from its "+"
-    page.locator("#tree-body .tn.group.cast").hover()
-    page.locator("#tree-body .tn.group.cast .tn-tool").first.click()
+    tree_tool(page, page.locator("#tree-body .tn.group.cast"))
     page.click("#tree-pop .mi >> text=By role")
     page.wait_for_selector("#tree-body .tn.castgroup >> text=Informant")
     groups = page.eval_on_selector_all("#tree-body .tn.castgroup .nm", "rs => rs.map(r => r.textContent)")
     assert groups == ["Protagonist", "Informant"], groups
-    page.locator("#tree-body .tn.group.cast").hover()
-    page.locator("#tree-body .tn.group.cast .tn-tool").last.click()
+    tree_tool(page, page.locator("#tree-body .tn.group.cast"), last=True)
     ch = frame(page, "characters")
     ch.wait_for_selector("#modal:not([hidden]) input")
     ch.fill("#modal input", "Max, the night porter")
@@ -1102,4 +1127,57 @@ def test_the_agent_panel_works_beside_every_module(server, browser, home, monkey
     solo.goto(srv.url + "m/puzzles/")
     solo.wait_for_timeout(800)
     assert solo.locator(".ag-panel").count() == 0
+    assert not [e for e in errors if "favicon" not in e], errors
+
+
+def test_contribute_from_the_panel_in_a_browser(server, browser, home, monkeypatch, tmp_path, github):  # noqa: F811
+    """/contribute as a person meets it: the strip under the header, Keep changing and Open the pull request under each
+    answer, the pull request shown to confirm, and the link once it is open (dry: tests/fake_gh.py and local repos)."""
+    import sys
+    from test_contrib import make_ws, prs
+    from cassetto.core.agent import registry
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake agent", "command": sys.executable,
+                                                "args": [str(Path(__file__).with_name("fake_acp_agent.py"))]}]})
+    core, srv = server()
+    srv.agent.ws = make_ws(tmp_path, github)
+    core.create_project(home / "p", "P")
+    page, errors = open_shell(browser, srv.url)
+    frame(page, "plastico").wait_for_selector("#insp .insp-head")
+    page.keyboard.press("Control+l")
+    page.wait_for_selector("#agent-dock .ag-panel")
+    page.fill(".ag-input", "/con")
+    page.wait_for_selector(".ag-slash:not([hidden]) >> text=/contribute")     # Cassetto's own command is offered
+    page.fill(".ag-input", "/contribute")
+    page.press(".ag-input", "Enter")
+    page.wait_for_selector(".ag-cbar:not([hidden]) >> text=Contributing to Cassetto", timeout=30000)
+    page.wait_for_selector(".ag-reply >> text=You said: i'd like to contribute to cassetto.", timeout=30000)
+    nxt = page.wait_for_selector(".ag-next")
+    assert [b.strip() for b in nxt.query_selector_all("button") and [x.text_content() for x in nxt.query_selector_all("button")]] == \
+        ["Keep changing", "Open the pull request"]
+    shot(page, "contribute-1-started")
+
+    page.click(".ag-next >> text=Keep changing")
+    page.wait_for_function("document.activeElement && document.activeElement.classList.contains('ag-input')")
+    page.fill(".ag-input", "make browser-note")
+    page.press(".ag-input", "Enter")
+    page.wait_for_selector(".ag-reply >> text=Done:", timeout=60000)
+    page.wait_for_selector(".ag-cbar >> text=contrib/docs/browser-note")
+    assert page.locator(".ag-next").count() == 1                              # under the latest answer only
+
+    page.click(".ag-next >> text=Open the pull request")
+    pub = page.wait_for_selector(".ag-publish.pending", timeout=60000)
+    assert "docs: add the browser-note note" in pub.text_content() and "Checks: quick passed" in pub.text_content()
+    assert prs(github) == []
+    shot(page, "contribute-2-confirm")
+    page.check(".ag-publish.pending input[type=checkbox]")                    # as a draft
+    page.click(".ag-publish.pending >> text=Push and open the pull request")
+    page.wait_for_selector(".ag-publish.done >> text=Opened as a draft:", timeout=60000)
+    page.wait_for_selector(".ag-cbar-pr")
+    assert prs(github)[0]["draft"] and prs(github)[0]["head"] == "alice:contrib/docs/browser-note"
+    shot(page, "contribute-3-opened")
+
+    page.click(".ag-cbar >> text=Leave")
+    page.wait_for_selector(".ag-cbar", state="hidden")
     assert not [e for e in errors if "favicon" not in e], errors

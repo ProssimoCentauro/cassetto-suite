@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to contribute
+    url: https://github.com/cristianorocchi/cassetto-suite/blob/main/CONTRIBUTING.md
+    about: The rules, and /contribute in Cassetto's agent panel (no git needed).

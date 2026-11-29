@@ -63,8 +63,20 @@ def _pid_alive(pid: int) -> bool:
     try:
         cmd = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").lower()
     except OSError:
-        return True      # no /proc (not Linux): trust the pid
+        cmd = _ps_command(pid)       # no /proc (macOS, the BSDs): ps says what runs
+        if cmd is None:
+            return True              # can't tell what it is: trust the pid
     return "cassetto" in cmd
+
+
+def _ps_command(pid: int) -> str | None:
+    """The command line of `pid` as ps tells it ("" if there is no such process), None if ps can't say."""
+    import subprocess
+    try:
+        p = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return p.stdout.strip().lower() if p.returncode == 0 else ""
 
 
 def _pid_alive_windows(pid: int) -> bool:

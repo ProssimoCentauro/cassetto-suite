@@ -1,0 +1,42 @@
+# The contribution rules a pull request must follow (CONTRIBUTING.md), checked by the same code Cassetto's
+# /contribute uses (src/cassetto/contrib/guard.py):
+#   - every pull request: its title is a Conventional Commits line (it becomes the squashed commit), and its diff
+#     carries no secrets, credentials or personal paths
+#   - pull requests from forks: the branch is contrib/<kind>/<short-name>, of the title's kind, and every commit
+#     message follows Conventional Commits
+# Runs on pull_request (not pull_request_target): no secrets, read-only, safe for forks. The PR's text reaches the
+# script through environment variables, never pasted into the shell line.
+name: PR rules
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the pull request
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PYTHONPATH: src
+        run: |
+          set -- --title "$TITLE" --diff "$BASE...$HEAD"
+          if [ "$FROM_FORK" = "true" ]; then
+            set -- "$@" --fork --branch "$BRANCH" --commits "$BASE..$HEAD"
+          fi
+          python -m cassetto.contrib.guard "$@"

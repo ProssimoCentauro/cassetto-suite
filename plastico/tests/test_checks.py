@@ -56,7 +56,8 @@ def test_checks_find_what_they_should():
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node isn't installed")
 def test_checks_say_what_the_page_says():
-    js = subprocess.run(["node", str(HERE / "checks_parity.mjs")], input=json.dumps(CASES), capture_output=True, text=True, check=True)
+    js = subprocess.run(["node", str(HERE / "checks_parity.mjs")], input=json.dumps(CASES), capture_output=True, text=True,
+                        encoding="utf-8", check=True)
     page = json.loads(js.stdout)
     for case, want in zip(CASES, page):
         got = [{k: i[k] for k in ("level", "head", "text", "scenes", "links")} for i in checks.checks(case["world"], case["game"], case["charts"])]

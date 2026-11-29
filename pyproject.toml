@@ -22,7 +22,7 @@ desktop = [
 cassetto = "cassetto.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "playwright>=1.45"]
+dev = ["pytest>=8.0", "playwright>=1.45", "ruff>=0.15"]
 build = ["pyinstaller>=6.6"]
 
 [build-system]
@@ -34,3 +34,25 @@ packages = ["src/cassetto", "plastico/src/plastico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "plastico/tests"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["**/vendor/**", ".venv"]
+
+[tool.ruff.lint]
+# real mistakes only (undefined names, unused imports, syntax): the code's own style is in CONTRIBUTING.md
+select = ["E9", "F"]
+
+# The checks every contribution passes, here and in the CI (python -m cassetto.contrib.checks runs them).
+[[tool.cassetto.checks]]
+name = "lint"
+run = ["uv", "run", "--group", "dev", "ruff", "check", "."]
+
+[[tool.cassetto.checks]]
+name = "tests"
+run = ["uv", "run", "--group", "dev", "pytest", "tests", "plastico/tests", "-q", "-p", "no:cacheprovider"]
+
+[[tool.cassetto.checks]]
+name = "page model"
+run = ["node", "--test", "tests/model.test.mjs"]
+cwd = "plastico"

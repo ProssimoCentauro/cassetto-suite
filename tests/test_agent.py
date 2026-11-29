@@ -30,6 +30,7 @@ def app(core, home, monkeypatch):
     from cassetto.core.agent import registry
     from cassetto.core.server import Server
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     srv = Server(("127.0.0.1", 0), core)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     core.create_project(home / "projects" / "Town", "Town")
@@ -260,6 +261,7 @@ def test_mcp_server_without_cassetto():
 def test_agents_to_pick_from_and_mcp_servers_found(home, monkeypatch):
     from cassetto.core.agent import registry
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))         # Path.home() on Windows
     (home / ".claude.json").write_text(json.dumps({"mcpServers": {
         "godot": {"type": "stdio", "command": "npx", "args": ["-y", "@coding-solo/godot-mcp"], "env": {"GODOT_PATH": "/x/godot"}},
         "web": {"type": "http", "url": "https://example.com/mcp"}}}))

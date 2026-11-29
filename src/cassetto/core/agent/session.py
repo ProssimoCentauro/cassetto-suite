@@ -9,6 +9,11 @@ The agent is started when the person first writes (or presses Connect), in the l
 project has one, else the project's; it gets Cassetto's MCP server and the ones set in the panel. It stops when the
 project closes or Cassetto quits. The conversation of each project is kept in the config folder
 (agent/<project id>.json), so it is there again next time; an agent that can load sessions picks it up where it was.
+
+`/contribute` turns the panel into a contribution to Cassetto itself (cassetto.contrib): the agent is started again in
+the contribution's worktree, with the contribute skill and CONTRIBUTING.md's rules instead of the project's preamble,
+and a conversation of its own (agent/contrib-<id>.json). Under each of its answers the panel offers "Keep changing"
+and "Open the pull request"; publishing happens here, on the person's click, never through the agent.
 """
 from __future__ import annotations
 
@@ -20,6 +25,8 @@ import time
 from pathlib import Path
 
 from ... import __version__
+from ...contrib import rules as contrib_rules
+from ...contrib.workspace import ContribError, Workspace
 from ...paths import config_dir
 from ..project import _write_json
 from . import registry
@@ -28,6 +35,15 @@ from .acp import Closed, Connection, RpcError
 PROTOCOL = 1
 KEEP_ITEMS = 400
 TEXT_MAX = 60_000
+CONTRIBUTE = re.compile(r"^/contribute(?:\s+|$)", re.I)
+OWN_COMMANDS = [{"name": "contribute", "description": "Contribute a change to Cassetto: describe it, the agent makes it, "
+                 "you open the pull request with one click (no git needed)"}]
+CONTRIB_KICKOFF ="I'd like to contribute to Cassetto."
+CONTRIB_PR_TEXT = "Open the pull request"
+CONTRIB_PR_NOTE = (
+    "[Cassetto: the person pressed \"Open the pull request\". Make sure every change is committed (contrib_commit) and "
+    "the checks pass on the latest commit (contrib_check), then call contrib_prepare_pr: Cassetto shows them the pull "
+    "request to confirm. If something fails, say what in a line or two and fix it first. Never push yourself.]")
 INIT_TIMEOUT = 300.0        # npx may download the agent first
 
 PREAMBLE = (
@@ -193,6 +209,9 @@ class AgentHost:
         self._raw_user: dict[str, str] = {}   # replayed messages as the agent tells them (see _split_user)
         self._tools_by_name: dict = {}
         self._loading = False
+        self.ws = Workspace()             # contributions to Cassetto (cassetto.contrib)
+        self.contrib: dict | None = None  # the contribution on: {id, branch, worktree, pr, scope}
+        self._notes: list[str] = []       # what Cassetto tells the agent with the next message (a click it can't see)
 
     # --- what the panel reads ---
     def _bump(self, item: dict | None = None) -> None:
@@ -219,7 +238,9 @@ class AgentHost:
                 "session": self.session_id, "cwd": self.cwd, "modes": self.modes, "config": self.config_options,
                 "commands": self.commands, "auth": self.auth_methods, "title": self.title, "usage": self.usage,
                 "mcp": self.mcp, "queued": len(self._queued), "project": self.project_id,
-                "can_load": bool((self.caps or {}).get("loadSession"))}
+                "can_load": bool((self.caps or {}).get("loadSession")),
+                "contrib": {k: self.contrib.get(k, "") for k in ("id", "branch", "pr", "scope")} if self.contrib else None,
+                "own_commands": OWN_COMMANDS}
 
     def wait(self, after: int, epoch: str, timeout: float) -> dict:
         self._follow_project()
@@ -256,8 +277,27 @@ class AgentHost:
         self._bump()
 
     # --- the project ---
-    def _store(self, pid: str) -> Path:
-        return config_dir() / "agent" / f"{pid}.json"
+    def _store(self, key: str) -> Path:
+        return config_dir() / "agent" / f"{key}.json"
+
+    def _key(self) -> str:
+        """Whose conversation is on: the project's, or the contribution's."""
+        return f"contrib-{self.contrib['id']}" if self.contrib else self.project_id
+
+    def _load_conversation(self, key: str) -> None:
+        self._clear()
+        saved = self._read_store(key) if key else {}
+        for it in saved.get("items") or []:
+            if isinstance(it, dict) and it.get("type") in ("user", "agent", "thought", "tool", "plan", "notice", "contrib", "publish"):
+                it = {**it}
+                if it["type"] == "publish" and it.get("state") in ("pending", "publishing"):
+                    it["state"] = "expired"
+                if it["type"] == "contrib" and it.get("stage") != "ready":
+                    continue
+                self.items.append(it)
+                self._by_id[it["id"]] = it
+        self.title = saved.get("title", "")
+        self._bump()
 
     def _follow_project(self) -> None:
         """When the project changes: stop the agent and show that project's own conversation."""
@@ -268,17 +308,11 @@ class AgentHost:
         with self._cond:
             if pid == self.project_id:
                 return
+            if self.contrib:
+                self.save()
             self.disconnect(quiet=True)
-            self.project_id = pid
-            self._clear()
-            saved = self._read_store(pid) if pid else {}
-            for it in saved.get("items") or []:
-                if isinstance(it, dict) and it.get("type") in ("user", "agent", "thought", "tool", "plan", "notice"):
-                    it = {**it}
-                    self.items.append(it)
-                    self._by_id[it["id"]] = it
-            self.title = saved.get("title", "")
-            self._bump()
+            self.project_id, self.contrib, self._notes = pid, None, []
+            self._load_conversation(pid)
 
     def _read_store(self, pid: str) -> dict:
         try:
@@ -289,13 +323,14 @@ class AgentHost:
 
     def save(self) -> None:
         with self._cond:
-            if not self.project_id:
+            key = self._key()
+            if not key:
                 return
             keep = [i for i in self.items if i["type"] != "permission"][-KEEP_ITEMS:]
             data = {"format": "cassetto.conversation", "version": 1, "agent": (self.agent or {}).get("id", ""),
                     "session": self.session_id, "cwd": self.cwd, "title": self.title, "saved": _now(), "items": keep}
         try:
-            _write_json(self._store(self.project_id), data)
+            _write_json(self._store(key), data)
         except OSError:
             pass
 
@@ -344,9 +379,13 @@ class AgentHost:
             return
         g = (self.core.optional("world.catalog") or {}).get("godot", "")
         cwd = g if g and Path(g).is_dir() else str(p.path)
+        env = {"PATH": registry.env_path(), **how["env"]}
+        if self.contrib:
+            cwd = self.contrib["worktree"]
+            env.update(self.ws.agent_env())     # no GitHub credentials: only the person's click publishes
         holder: dict = {}
         try:
-            conn = Connection(how["argv"], cwd, {"PATH": registry.env_path(), **how["env"]},
+            conn = Connection(how["argv"], cwd, env,
                               on_notify=lambda m, prm: self._on_notify(holder.get("c"), m, prm),
                               on_request=lambda mid, m, prm: self._on_request(holder.get("c"), mid, m, prm),
                               on_exit=lambda code: self._on_exit(holder.get("c"), code))
@@ -394,7 +433,7 @@ class AgentHost:
             self.mcp = [s["name"] for s in servers]
         for s in skipped:
             self._notice(f"Not connected: {s}.", "warn")
-        saved = self._read_store(self.project_id)
+        saved = self._read_store(self._key())
         res = None
         if saved.get("session") and saved.get("agent") == (self.agent or {}).get("id") and (self.caps or {}).get("loadSession"):
             with self._cond:
@@ -520,9 +559,11 @@ class AgentHost:
         if not text:
             raise ValueError("Nothing to send.")
         self._follow_project()
+        if CONTRIBUTE.match(text):
+            return self.contribute(CONTRIBUTE.sub("", text, count=1).strip())
         with self._cond:
-            ctx = self.context_text() if context else ""
-            self._add("user", text=text, context=ctx, label=self.context_label() if context else "")
+            ctx = self.context_text() if context and not self.contrib else ""
+            self._add("user", text=text, context=ctx, label=self.context_label() if ctx else "")
             if self.status == "busy" or self.status in ("starting", "auth"):
                 self._queued.append((text, context, ctx))
                 self._bump()
@@ -558,10 +599,16 @@ class AgentHost:
                 return
             blocks = []
             if self._fresh:
-                g = (self.core.optional("world.catalog") or {}).get("godot", "")
-                blocks.append({"type": "text", "text": PREAMBLE.format(
-                    godot=f"The project is linked to the game in {g} (your working folder). " if g else "")})
+                if self.contrib:
+                    blocks.append({"type": "text", "text": self._contrib_preamble()})
+                else:
+                    g = (self.core.optional("world.catalog") or {}).get("godot", "")
+                    blocks.append({"type": "text", "text": PREAMBLE.format(
+                        godot=f"The project is linked to the game in {g} (your working folder). " if g else "")})
                 self._fresh = False
+            for note in self._notes:
+                blocks.append({"type": "text", "text": note})
+            self._notes = []
             if ctx:
                 blocks.append({"type": "text", "text": ctx})
             blocks.append({"type": "text", "text": text})
@@ -619,7 +666,7 @@ class AgentHost:
             else:
                 conn = None
         try:
-            self._store(self.project_id).unlink(missing_ok=True) if self.project_id else None
+            self._store(self._key()).unlink(missing_ok=True) if self._key() else None
         except OSError:
             pass
         if conn is not None:
@@ -660,6 +707,210 @@ class AgentHost:
             if isinstance(res.get("configOptions"), list):
                 self.config_options = res["configOptions"]
             self._bump()
+
+    # --- contributing to Cassetto (/contribute) ---
+    def _contrib_preamble(self) -> str:
+        c = self.ws.get(self.contrib["id"])
+        try:
+            return contrib_rules.preamble(Path(c["worktree"]), c, self.ws.upstream)
+        except (OSError, ValueError) as e:
+            return (f"You are helping someone contribute to Cassetto in {c['worktree']} (branch {c['branch']}), but its "
+                    f"contribution rules couldn't be read ({e}): tell the person, and change nothing.")
+
+    def _contrib_item(self, *stages: str) -> dict | None:
+        """The latest contribution item still getting ready (in one of `stages`, if given)."""
+        stages = stages or ("checking", "preparing", "login", "missing", "error")
+        return next((i for i in reversed(self.items) if i["type"] == "contrib" and i.get("stage") in stages), None)
+
+    def _contrib_say(self, it: dict, **fields) -> None:
+        with self._cond:
+            it.update(fields)
+            self._bump(it)
+
+    def contribute(self, request: str = "") -> None:
+        """/contribute [what to change]: checks git and gh (and the sign-in), makes the fork and the workspace, and
+        starts the agent again in the contribution's worktree. Slow steps run in the background, told in the panel."""
+        if self.core.project is None:
+            raise ValueError("Open a project first: the agent panel works inside one.")
+        with self._cond:
+            if self._contrib_item("checking", "preparing") is not None:
+                raise ValueError("The contribution is getting ready: wait a moment.")
+            for old in self.items:              # an earlier attempt that stopped (a sign-in, a missing program)
+                if old["type"] == "contrib" and old.get("stage") in ("login", "missing", "error"):
+                    old["stage"] = "gone"
+                    self._bump(old)
+            self._add("user", text=("/contribute " + request).strip(), context="", label="")
+            it = self._add("contrib", stage="checking", text="Checking git and the GitHub CLI…", request=request[:TEXT_MAX])
+        threading.Thread(target=self._contrib_setup, args=(it,), daemon=True, name="contrib-setup").start()
+
+    def _contrib_setup(self, it: dict, new: bool = False) -> None:
+        try:
+            doc = self.ws.doctor()
+            missing = [p for p in doc["problems"] if p["what"] in ("git", "gh")]
+            if missing:
+                self._contrib_say(it, stage="missing", text="To contribute, this computer needs:", problems=missing)
+                return
+            if not doc["signed_in"]:
+                self._contrib_say(it, stage="login", text="Sign in to GitHub: your contribution goes out with your account.")
+                return
+            self._contrib_say(it, stage="preparing", text=f"Signed in as {doc['login']}. Getting the workspace ready…")
+            self.ws.prepare(say=lambda t: self._contrib_say(it, text=t))
+            c = None if new else self.ws.latest_open()
+            resumed = c is not None
+            c = c or self.ws.new()
+        except (ContribError, OSError) as e:
+            self._contrib_say(it, stage="error", text=str(e))
+            return
+        self._contrib_enter(c, it.get("request", ""), resumed)
+
+    def _contrib_enter(self, c: dict, request: str, resumed: bool) -> None:
+        with self._cond:
+            self.save()                 # the conversation on now (the project's, or another contribution's)
+            self.disconnect(quiet=True)
+            self.contrib = {k: c.get(k, "") for k in ("id", "branch", "worktree", "pr", "scope")}
+            self._notes = []
+            self._load_conversation(self._key())
+            self._add("contrib", stage="ready", resumed=resumed, branch=c["branch"], worktree=c["worktree"],
+                      text=(f"Back to your contribution on {c['branch']}." if resumed else
+                            "A new contribution to Cassetto, on its own copy of the code.")
+                      + " Nothing reaches GitHub until you press Open the pull request and confirm.")
+            first = request or ("" if resumed else CONTRIB_KICKOFF)
+            if first:
+                self._add("user", text=first, context="", label="")
+                self._queued = [(first, False, "")]
+            self._bump()
+        try:
+            self.connect()
+        except ValueError as e:
+            with self._cond:
+                self._queued = []
+                self.status, self.error = "error", str(e)
+                self._bump()
+
+    def contrib_login(self) -> dict:
+        it = self._contrib_item("login")
+        if it is None:
+            raise ValueError("GitHub isn't waiting for a sign-in.")
+        try:
+            r = self.ws.login_start()
+        except ContribError as e:
+            self._contrib_say(it, stage="error", text=str(e))
+            return {}
+        self._contrib_say(it, code=r.get("code", ""), url=r.get("url", ""),
+                          text="Type this code on the GitHub page that opened (or open the link), then come back here."
+                          if r.get("code") else "GitHub didn't give a code: " + " ".join(r.get("log") or []))
+
+        def wait():
+            for _ in range(450):                    # 15 minutes, as long as gh's own code lasts
+                st = self.ws.login_state()
+                if st == "done":
+                    self._contrib_say(it, stage="checking", code="", text="Signed in. Checking again…")
+                    return self._contrib_setup(it)
+                if st == "failed":
+                    self._contrib_say(it, stage="login", code="", text="The sign-in didn't finish: try again.")
+                    return
+                time.sleep(2)
+            self._contrib_say(it, stage="login", code="", text="The code expired: sign in again.")
+        threading.Thread(target=wait, daemon=True, name="contrib-login").start()
+        return r
+
+    def contrib_retry(self) -> None:
+        it = self._contrib_item("login", "missing", "error")
+        if it is None:
+            raise ValueError("Nothing to try again: write /contribute.")
+        self._contrib_say(it, stage="checking", text="Checking again…")
+        threading.Thread(target=self._contrib_setup, args=(it,), daemon=True).start()
+
+    def contrib_new(self) -> None:
+        """Starts another contribution beside the one on (which stays, with its branch and conversation)."""
+        if not self.contrib:
+            raise ValueError("No contribution is on: write /contribute.")
+        with self._cond:
+            it = self._add("contrib", stage="preparing", text="Starting a new contribution…", request="")
+        threading.Thread(target=self._contrib_setup, args=(it, True), daemon=True).start()
+
+    def contrib_leave(self) -> None:
+        """Back to the project's own conversation (the contribution waits: /contribute takes it up again)."""
+        with self._cond:
+            if not self.contrib:
+                return
+            self.save()
+            self.disconnect(quiet=True)
+            self.contrib, self._notes = None, []
+            self._load_conversation(self._key())
+
+    def contrib_changed(self) -> None:
+        """A tool renamed the branch or committed: the panel shows it."""
+        with self._cond:
+            if self.contrib:
+                try:
+                    c = self.ws.get(self.contrib["id"])
+                    self.contrib = {k: c.get(k, "") for k in ("id", "branch", "worktree", "pr", "scope")}
+                except ContribError:
+                    pass
+            self._bump()
+
+    def contrib_pr(self) -> None:
+        """The panel's Open the pull request: the agent gets it ready, Cassetto shows it, the person confirms."""
+        if not self.contrib:
+            raise ValueError("No contribution is on.")
+        with self._cond:
+            self._notes.append(CONTRIB_PR_NOTE)
+        self.prompt(CONTRIB_PR_TEXT, context=False)
+
+    def contrib_confirm(self, preview: dict) -> None:
+        """contrib_prepare_pr's answer: what the person confirms (older ones can't be confirmed any more)."""
+        with self._cond:
+            for i in self.items:
+                if i["type"] == "publish" and i.get("state") == "pending":
+                    i["state"] = "expired"
+                    self._bump(i)
+            self._add("publish", state="pending", url="", error="", cid=preview["id"], **{k: preview[k] for k in (
+                "token", "repo", "base", "branch", "fork", "title", "body", "commits", "files", "stat", "behind",
+                "protected", "checks", "update")})
+
+    def _publish_item(self, item_id: str) -> dict:
+        it = self._by_id.get(item_id)
+        if it is None or it.get("type") != "publish" or it.get("state") != "pending":
+            raise ValueError("That pull request was answered already, or a newer one was prepared.")
+        if not self.contrib or it.get("cid") != self.contrib["id"]:
+            raise ValueError("That pull request belongs to another contribution.")
+        return it
+
+    def contrib_publish(self, item_id: str, draft: bool = False) -> None:
+        """The person's yes: push to their fork and open (or update) the pull request, in the background."""
+        with self._cond:
+            it = self._publish_item(item_id)
+            it["state"] = "publishing"
+            self._bump(it)
+
+        def run():
+            try:
+                r = self.ws.publish(it["cid"], it["token"], draft=draft)
+            except (ContribError, OSError) as e:
+                with self._cond:
+                    it.update(state="failed", error=str(e))
+                    self._bump(it)
+                    self._notes.append(f"[Cassetto: publishing the pull request failed: {e}]")
+                return
+            with self._cond:
+                if self.contrib and self.contrib["id"] == it["cid"]:     # the strip's link and the item, together
+                    self.contrib["pr"] = r["url"]
+                it.update(state="done", url=r["url"], opened=r["opened"], draft=draft, token="")
+                self._bump(it)
+                self._notes.append(f"[Cassetto: the person confirmed. The branch is pushed and the pull request is "
+                                   f"{'open' if r['opened'] else 'updated'}: {r['url']}. Later commits update it when "
+                                   "they press the button again.]")
+            self.save()
+        threading.Thread(target=run, daemon=True, name="contrib-publish").start()
+
+    def contrib_decline(self, item_id: str) -> None:
+        with self._cond:
+            it = self._publish_item(item_id)
+            it.update(state="declined", token="")
+            self._bump(it)
+            self._notes.append("[Cassetto: the person pressed Not yet on the pull request: nothing was pushed. Ask "
+                               "what they would like to change.]")
 
     # --- permissions ---
     def answer(self, item_id: str, option_id: str) -> None:
