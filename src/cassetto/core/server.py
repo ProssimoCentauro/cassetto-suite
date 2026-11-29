@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from .. import __version__
 from ..integrations import game as game_link
+from ..integrations import game_files
 from ..paths import BASE, SHELL_WEB, default_projects_dir
 from . import project as projects
 from . import settings
@@ -316,6 +317,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if parts == ["fs"]:
             return self._json(_list_dir(one("path") or str(Path.home())))
+        if parts and parts[0] == "game-files":     # the linked game's files, read only (the shell's Files panel)
+            if parts == ["game-files"]:
+                return self._json(game_files.list_folder(core, one("path")))
+            if parts == ["game-files", "find"]:
+                return self._json(game_files.find(core, one("q")))
+            if parts == ["game-files", "open"] and method == "POST":
+                b = self._jbody()
+                return self._json(game_files.open_path(core, b.get("path", ""), str(b.get("how") or "open")))
+            return self._err(404, "no such API")
         if parts in (["godot-games"], ["games"]):
             return self._json(game_link.find_games())
         if parts == ["game-search"]:

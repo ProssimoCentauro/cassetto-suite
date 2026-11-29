@@ -257,6 +257,14 @@ The modules used to say "people": they now say "characters" everywhere (the file
     *Characters*' makes a new character.
   - **Find** (Ctrl+K) keeps the rows whose name matches, with the rows above them; Enter opens the first,
     Esc clears it. Characters match on their full name, id, role and tags.
+- **Game files** (under the tree, in the same column) show the linked game's folder, whatever its engine, as an
+  editor's file browser does: folders first, each file with an icon for its kind and its size. A folder is read
+  when it opens, so a big game stays quick; names starting with a dot (caches, version control) are left out.
+  *Find a file by name* looks through the whole game, in any case and any script. A file opens with the
+  computer's own program (double-click, Enter or its first button); the second button shows it in the file
+  manager. A file that would run as a program is only shown, never run. The list is read only: Cassetto doesn't
+  rename, move or delete the game's files, since that breaks what refers to them. The bar between the tree and
+  the files shares the column; either part folds to its head. Cassetto keeps the folders open per project.
 - **The keys** that were in the side columns open from the corner of the stage (*Key*): Plastico's outlines and
   lines, Puzzle Charts' kinds of step.
 - **Dragging in the tree** (as in Godot's scene tree) moves things. The row that would take the drop lights

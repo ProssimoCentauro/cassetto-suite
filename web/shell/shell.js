@@ -350,11 +350,12 @@
         loadGodot();
         try { S.collapsed = new Set(JSON.parse(lsGet(`cassetto:tree:${project().id}`) || '[]')); } catch (e) { S.collapsed = new Set(); }
         S.treeSel = null; S.area = ''; loadTree(true);
+        resetFiles();
       } else { S.tree = null; renderTree(); }
     }
     renderHead(); renderWelcome();
   }
-  async function loadGodot() { try { S.godot = await api('GET', '/api/core/game'); } catch (e) { S.godot = null; } renderHead(); }
+  async function loadGodot() { try { S.godot = await api('GET', '/api/core/game'); } catch (e) { S.godot = null; } renderHead(); if (project()) filesFollowGame(); }
   function refreshSoon() {
     clearTimeout(S.refsTimer);
     S.refsTimer = setTimeout(async () => { try { const st = await api('GET', '/api/core/state'); if (S.state && st.project && project() && st.project.path === project().path) { S.state = st; renderHead(); } } catch (e) { /* offline */ } }, 400);
@@ -462,7 +463,7 @@
   }
   function loadTreeSoon() { clearTimeout(S.treeTimer); S.treeTimer = setTimeout(loadTree, 250); }
   function saveCollapsed() { if (project()) lsSet(`cassetto:tree:${project().id}`, JSON.stringify([...S.collapsed])); }
-  function toggleTree() { S.treeOn = !S.treeOn; lsSet('cassetto:tree', S.treeOn ? 'on' : 'off'); renderTree(); }
+  function toggleTree() { S.treeOn = !S.treeOn; lsSet('cassetto:tree', S.treeOn ? 'on' : 'off'); renderTree(); if (S.treeOn) loadFiles(); }
   $('#btn-tree').addEventListener('click', toggleTree);
   $('#tree-collapse').addEventListener('click', () => {
     if (!S.tree || !S.tree.cat) return;
@@ -880,6 +881,231 @@
     applyFind();
     if (keep) { const f = body.querySelector(`.tn[data-key="${CSS.escape(keep)}"]`); if (f) f.focus(); }
   }
+
+  /* ---------------------------------------------------------------- the game's files */
+  // Under the project tree: the linked game's folder, whatever its engine, read only. Folders are read when they
+  // open (a big game stays quick); a file opens with the computer's own program, or shows in the file manager.
+  // Cassetto never renames, moves or deletes a file of the game here: that breaks what refers to it.
+  const FK = {
+    folder: FOLDER, file: FILE,
+    image: 'M2.5 3h11v10h-11z M2.5 11l3.5-3.5 2.5 2.5 2-2 3 3 M10.4 5.4h.2',
+    audio: 'M6 11.5V3.5l7-1.5v8 M6 11.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z M13 10a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z',
+    video: 'M2 4h9v8H2z M11 7l3-2v6l-3-2',
+    model: 'M8 1.8 13.5 5v6L8 14.2 2.5 11V5z M2.5 5 8 8.2 13.5 5 M8 8.2v6',
+    font: 'M3 13 7 3h2l4 10 M4.6 9.5h6.8',
+    scene: 'M2 5.5 8 2.5l6 3v5l-6 3-6-3z M2 5.5l6 3 6-3M8 8.5v5',
+    script: 'M5.5 4.5 2 8l3.5 3.5 M10.5 4.5 14 8l-3.5 3.5 M9 3 7 13',
+    data: 'M6 2.5c-1.5 0-2 .7-2 2V6c0 1-.6 2-1.5 2 .9 0 1.5 1 1.5 2v1.5c0 1.3.5 2 2 2 M10 2.5c1.5 0 2 .7 2 2V6c0 1 .6 2 1.5 2-.9 0-1.5 1-1.5 2v1.5c0 1.3-.5 2-2 2',
+    text: 'M4 1.5h5l3 3v10H4z M9 1.5v3h3 M6 8h4M6 10.5h4',
+    archive: 'M2.5 3h11v3h-11z M3.5 6v7.5h9V6 M6.5 8.5h3',
+    open: 'M9 2.5h4.5V7 M13.5 2.5 7.5 8.5 M11.5 9.5v4h-9v-9h4',
+    show: FOLDER + ' M8 7.5v4M6 9.5l2 2 2-2',
+  };
+  const F = {
+    root: null,               // the game's folder as the server last said: {linked, found, name, why, root}
+    dirs: new Map(),          // folder path ('' the game's own) -> its listing, or {error}
+    open: new Set(),          // the folders open, kept per project
+    sel: '',                  // the file or folder picked
+    q: '', hits: null, findTimer: 0, asked: 0,
+  };
+  const sideFold = (() => { try { return JSON.parse(lsGet('cassetto:side-fold') || '{}') || {}; } catch (e) { return {}; } })();
+  let sideTop = Math.min(0.85, Math.max(0.15, Number(lsGet('cassetto:side-split')) || 0.6));
+  function sizeOf(n) {
+    if (n < 1024) return `${n} B`;
+    const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
+  }
+  function layoutSide() {
+    const parts = { tree: $('#tree-part'), files: $('#files-part') };
+    for (const [k, part] of Object.entries(parts)) {
+      const folded = sideFold[k] === true;
+      part.classList.toggle('folded', folded);
+      $(`#fold-${k}`).setAttribute('aria-expanded', String(!folded));
+    }
+    const both = !sideFold.tree && !sideFold.files;
+    $('#side-split').hidden = !both;
+    parts.tree.style.flexGrow = both ? String(sideTop) : '';
+    parts.files.style.flexGrow = both ? String(1 - sideTop) : '';
+    $('#side-split').setAttribute('aria-valuenow', String(Math.round(sideTop * 100)));
+  }
+  function foldSide(k) {
+    sideFold[k] = !sideFold[k]; lsSet('cassetto:side-fold', JSON.stringify(sideFold)); layoutSide();
+    if (k === 'files' && !sideFold.files) loadFiles();
+  }
+  $('#fold-tree').addEventListener('click', () => foldSide('tree'));
+  $('#fold-files').addEventListener('click', () => foldSide('files'));
+  {
+    const bar = $('#side-split');
+    const setTop = (f) => { sideTop = Math.min(0.85, Math.max(0.15, f)); layoutSide(); };
+    bar.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.classList.add('on');
+      const box = $('#tree').getBoundingClientRect();
+      const move = (ev) => setTop((ev.clientY - box.top) / Math.max(1, box.height));
+      const up = () => { bar.classList.remove('on'); bar.removeEventListener('pointermove', move); lsSet('cassetto:side-split', String(sideTop)); };
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up, { once: true });
+      bar.addEventListener('pointercancel', up, { once: true });
+    });
+    bar.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault(); setTop(sideTop + (e.key === 'ArrowUp' ? -0.05 : 0.05)); lsSet('cassetto:side-split', String(sideTop));
+    });
+  }
+  layoutSide();
+  const filesKey = () => (project() ? `cassetto:files:${project().id}` : '');
+  function saveFilesOpen() { if (filesKey()) lsSet(filesKey(), JSON.stringify([...F.open])); }
+  // A new project, or the game linked again: start over from the game's own folder.
+  function resetFiles() {
+    F.asked++; F.root = null; F.dirs.clear(); F.sel = ''; F.hits = null;
+    try { F.open = new Set(JSON.parse((filesKey() && lsGet(filesKey())) || '[]')); } catch (e) { F.open = new Set(); }
+  }
+  async function readFolder(path) {
+    try {
+      const r = await api('GET', `/api/core/game-files?path=${encodeURIComponent(path)}`);
+      F.root = { linked: r.linked, found: r.found, name: r.name, why: r.why, root: r.root };
+      if (r.found) F.dirs.set(path, r);
+    } catch (e) {
+      F.dirs.set(path, { error: e.message });
+      if (path && F.open.delete(path)) saveFilesOpen();     // a folder that went away doesn't stay open
+    }
+  }
+  // Reads the game's folder and every folder open in it (again, with `fresh`), then draws them.
+  async function loadFiles(fresh = false) {
+    if (!project() || sideFold.files || !S.treeOn) return;
+    const mine = ++F.asked;
+    if (fresh) F.dirs.clear();
+    if (!F.dirs.has('')) await readFolder('');
+    if (mine !== F.asked) return;
+    if (F.root && F.root.found) await Promise.all([...F.open].filter((p) => !F.dirs.has(p)).map(readFolder));
+    if (mine !== F.asked) return;
+    if (F.q.trim()) await findFiles(); else renderFiles();
+  }
+  // The game Plastico links to may have changed (the world changed): start over only if it did.
+  function filesFollowGame() {
+    const now = (S.godot && S.godot.linked && S.godot.path) || '';
+    if (F.root && now === (F.root.linked ? F.root.root : '')) return;
+    if (F.root) resetFiles();
+    loadFiles();
+  }
+  async function openFile(path, how) {
+    try { const r = await api('POST', '/api/core/game-files/open', { path, how }); toast(r.text); }
+    catch (e) { toast(e.message, 'bad'); }
+  }
+  function fileRow(x, depth, inFind) {
+    const li = el('li'); li.setAttribute('role', 'none');
+    const row = el('div', `tn gf gf-${x.kind}${F.sel === x.path ? ' sel' : ''}`); row.setAttribute('role', 'treeitem'); row.tabIndex = -1;
+    row.dataset.path = x.path; row.style.paddingLeft = `${4 + depth * 14}px`;
+    const open = x.dir && !inFind && F.open.has(x.path);
+    const tw = el('span', 'tw'); if (x.dir && !inFind) { tw.innerHTML = TW; row.setAttribute('aria-expanded', String(open)); }
+    row.append(tw, iconEl(FK[x.kind] || FILE), el('span', 'nm', x.name));
+    if (inFind) { const up = x.path.includes('/') ? x.path.slice(0, x.path.lastIndexOf('/')) : ''; if (up) row.append(el('span', 'in', up)); }
+    if (!x.dir) row.append(el('span', 'ct', sizeOf(x.size)));
+    const when = x.modified ? new Date(x.modified * 1000).toLocaleString() : '';
+    row.title = `${x.path}${x.dir ? '' : ` · ${sizeOf(x.size)}`}${when ? ` · changed ${when}` : ''}`;
+    const tools = el('span', 'tn-tools');
+    const tool = (ic, title, how) => {
+      const b = el('button', 'tn-tool'); b.type = 'button'; b.tabIndex = -1; b.title = title; b.setAttribute('aria-label', title); b.dataset.how = how;
+      b.append(iconEl(ic)); b.addEventListener('click', (e) => { e.stopPropagation(); openFile(x.path, how); });
+      b.addEventListener('dblclick', (e) => e.stopPropagation());
+      tools.append(b);
+    };
+    if (!x.dir) tool(FK.open, 'Open with the computer’s program', 'open');
+    tool(FK.show, 'Show in the file manager', 'show');
+    row.append(tools);
+    const pick = () => { F.sel = x.path; document.querySelectorAll('#files-body .tn.sel').forEach((r) => r.classList.remove('sel')); row.classList.add('sel'); };
+    const toggle = async () => {
+      if (F.open.has(x.path)) F.open.delete(x.path);
+      else { F.open.add(x.path); if (!F.dirs.has(x.path)) { renderFiles(); await readFolder(x.path); } }
+      saveFilesOpen(); renderFiles();
+    };
+    const run = () => { if (!x.dir) openFile(x.path, 'open'); else if (inFind) openFile(x.path, 'show'); else toggle(); };
+    row.addEventListener('click', () => { pick(); if (x.dir && !inFind) toggle(); });
+    row.addEventListener('dblclick', () => { if (!x.dir || inFind) run(); });
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); pick(); run(); }
+      else if (e.key === ' ') { e.preventDefault(); pick(); }
+      else if (e.key === 'ArrowRight' && x.dir && !inFind && !open) { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowLeft' && x.dir && !inFind && open) { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const rows = [...document.querySelectorAll('#files-body .tn')];
+        const next = rows[rows.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) next.focus();
+      }
+    });
+    li.append(row);
+    if (open) {
+      const ul = el('ul'); ul.setAttribute('role', 'group'); ul.style.setProperty('--gx', `${12 + depth * 14}px`);
+      const d = F.dirs.get(x.path);
+      if (!d) ul.append(el('li', 'files-note', 'Reading…'));
+      else if (d.error) ul.append(el('li', 'files-note', d.error));
+      else folderRows(d, depth + 1).forEach((k) => ul.append(k));
+      [...ul.children].forEach((k, i, all) => { if (!k.querySelector(':scope > ul')) k.classList.add('leaf'); if (i === all.length - 1) k.classList.add('last'); });
+      li.append(ul);
+    }
+    return li;
+  }
+  function folderRows(d, depth) {
+    const rows = d.entries.map((x) => fileRow(x, depth, false));
+    const note = (text) => { const n = el('li', 'files-note', text); n.style.paddingLeft = `${16 + depth * 14}px`; rows.push(n); };
+    if (!rows.length) note('Empty folder');
+    if (d.more) note(`… and ${d.more} more: find them by name above.`);
+    return rows;
+  }
+  function filesMessage() {
+    const r = F.root;
+    if (!r) return 'Reading the game’s folder…';
+    if (!r.linked) return 'This project isn’t linked to a game. Link one in Plastico’s World settings to see its files here.';
+    if (!r.found) return r.why || 'The linked game’s folder can’t be read.';
+    return '';
+  }
+  function renderFiles() {
+    const body = $('#files-body'); if ($('#tree').hidden) return;
+    const keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.path : null;
+    const scroll = body.scrollTop;
+    body.textContent = '';
+    $('#files-q').disabled = !(F.root && F.root.found);
+    const msg = filesMessage(); const top = F.dirs.get('');
+    if (msg || !top) { body.append(el('div', 'tree-empty', msg || 'Reading the game’s folder…')); return; }
+    if (top.error) { body.append(el('div', 'tree-empty', top.error)); return; }
+    const ul = el('ul'); ul.setAttribute('role', 'none');
+    if (F.q.trim()) {
+      if (!F.hits) body.append(el('div', 'tree-empty', 'Finding…'));
+      else {
+        for (const x of F.hits.hits) ul.append(fileRow(x, 0, true));
+        if (!F.hits.hits.length) body.append(el('div', 'tree-empty', F.hits.error || `Nothing called “${F.q.trim()}” in the game.`));
+        if (F.hits.more) body.append(el('div', 'files-note', `Only the first ${F.hits.hits.length} are shown: type more of the name.`));
+        if (F.hits.stopped) body.append(el('div', 'files-note', 'The game has too many files to look through them all: type more of the name, or open its folders.'));
+      }
+    } else folderRows(top, 0).forEach((k) => ul.append(k));
+    body.prepend(ul);
+    const rows = body.querySelectorAll('.tn'); if (rows.length) (body.querySelector('.tn.sel') || rows[0]).tabIndex = 0;
+    body.scrollTop = scroll;
+    if (keep != null) { const f = body.querySelector(`.tn[data-path="${CSS.escape(keep)}"]`); if (f) f.focus(); }
+  }
+  async function findFiles() {
+    const q = F.q.trim(); const mine = ++F.asked;
+    F.hits = null; renderFiles();
+    if (!q) return;
+    try { const r = await api('GET', `/api/core/game-files/find?q=${encodeURIComponent(q)}`); if (mine === F.asked) F.hits = r; }
+    catch (e) { if (mine === F.asked) F.hits = { hits: [], error: e.message }; }
+    if (mine === F.asked) renderFiles();
+  }
+  {
+    const q = $('#files-q');
+    const clear = () => { q.value = ''; F.q = ''; F.hits = null; clearTimeout(F.findTimer); loadFiles(); };
+    q.addEventListener('input', () => {
+      F.q = q.value; clearTimeout(F.findTimer);
+      F.findTimer = setTimeout(() => { if (F.q.trim()) findFiles(); else clear(); }, 250);
+    });
+    q.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (q.value) clear(); else q.blur(); }
+      else if (e.key === 'ArrowDown' || e.key === 'Enter') { const first = document.querySelector('#files-body .tn'); if (first) { e.preventDefault(); first.focus(); } }
+    });
+  }
+  $('#files-refresh').addEventListener('click', () => { F.root = null; loadFiles(true); });
+  // back in Cassetto after adding files to the game elsewhere: read the open folders again
+  window.addEventListener('focus', () => { if (F.root && F.root.found && !F.q.trim()) loadFiles(true); });
 
   /* ---------------------------------------------------------------- menus */
   function closeMenus() { document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; }); document.querySelectorAll('[aria-haspopup], .tn-tool').forEach((b) => b.setAttribute('aria-expanded', 'false')); S.popFor = null; }
