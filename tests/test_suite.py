@@ -76,7 +76,7 @@ def test_a_pid_is_told_apart_without_proc(monkeypatch):
     monkeypatch.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(OSError("no /proc"))
                         if str(self).startswith("/proc/") else real(self))
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "cassetto"])
-    plain = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    plain = subprocess.Popen(["sleep", "30"])        # not Python: its path may hold "cassetto-suite" (a checkout)
     try:
         assert project._pid_alive(other.pid) is True
         assert project._pid_alive(plain.pid) is False
