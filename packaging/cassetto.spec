@@ -14,6 +14,10 @@ datas = [
     (str(ROOT / "puzzle-charts" / "vendor"), "puzzle-charts/vendor"),
     (str(ROOT / "characters"), "characters"),
     (str(ROOT / "LICENSE"), "."),
+    # /contribute's rules and workflow, for when a contribution's worktree doesn't have them (cassetto.contrib.rules)
+    (str(ROOT / "CONTRIBUTING.md"), "."),
+    (str(ROOT / ".claude" / "skills" / "contribute"), ".claude/skills/contribute"),
+    (str(ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md"), ".github"),
 ]
 
 a = Analysis(

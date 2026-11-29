@@ -372,9 +372,20 @@ differs:
   macOS an app bundle (and signing). Running from source (`uv run cassetto`) needs none of that.
 - **Agents** found in other tools' settings: Claude Desktop's and VS Code's in each system's folder.
 
+## Contributing
+
+You don't need to know git. In the agent panel, write **`/contribute`** (or `/contribute` and what you'd like to
+change). Cassetto checks that git and the [GitHub CLI](https://cli.github.com) are there, helps you sign in to GitHub
+with a one-time code, and forks the repository to your account. The agent then works in a copy of the code of its own.
+It agrees the scope with you, makes the change, runs the checks and asks you to look at it. Under each of its answers
+you choose **Keep changing** or **Open the pull request**, and nothing is pushed until you confirm what will be
+proposed. The rules (branches, Conventional Commits, one change per pull request, the checks, what never goes in) are
+in [CONTRIBUTING.md](CONTRIBUTING.md), with the way to do it by hand. Agents read `AGENTS.md`.
+
 ## Tests
 
 ```sh
+uv run --group dev python -m cassetto.contrib.checks      # every check, as the CI and /contribute run them
 uv run --group dev pytest tests plastico/tests            # the suite, the end-to-end browser test, Plastico
 cd plastico && node --test tests/model.test.mjs           # Plastico's analysis
 uvx playwright install chromium                           # once, if there is no Chrome for the browser test
@@ -393,3 +404,7 @@ uvx playwright install chromium                           # once, if there is no
 `tests/test_agent.py` runs the agent panel's server side against `tests/fake_acp_agent.py`, a small ACP agent that
 uses Cassetto's real MCP server: a conversation, permissions, modes, stopping, signing in, a conversation loaded
 again, the project closing, `cassetto mcp` over stdio.
+
+`tests/test_contrib.py` goes from `/contribute` to an open pull request without the network: local bare repositories
+stand in for GitHub and `tests/fake_gh.py` for the GitHub CLI. It covers the rules, the fork and the workspace, the git
+hooks refusing pushes and commits they shouldn't allow, the sign-in, the confirmation and its "Not yet".
