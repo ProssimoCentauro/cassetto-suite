@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
+from test_contrib import github  # noqa: E402,F401 - the fake GitHub, for /contribute in the browser
 
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or ""
 SHOTS = os.environ.get("CASSETTO_SHOTS", "")
@@ -1102,4 +1103,57 @@ def test_the_agent_panel_works_beside_every_module(server, browser, home, monkey
     solo.goto(srv.url + "m/puzzles/")
     solo.wait_for_timeout(800)
     assert solo.locator(".ag-panel").count() == 0
+    assert not [e for e in errors if "favicon" not in e], errors
+
+
+def test_contribute_from_the_panel_in_a_browser(server, browser, home, monkeypatch, tmp_path, github):  # noqa: F811
+    """/contribute as a person meets it: the strip under the header, Keep changing and Open the pull request under each
+    answer, the pull request shown to confirm, and the link once it is open (dry: tests/fake_gh.py and local repos)."""
+    import sys
+    from test_contrib import make_ws, prs
+    from cassetto.core.agent import registry
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake agent", "command": sys.executable,
+                                                "args": [str(Path(__file__).with_name("fake_acp_agent.py"))]}]})
+    core, srv = server()
+    srv.agent.ws = make_ws(tmp_path, github)
+    core.create_project(home / "p", "P")
+    page, errors = open_shell(browser, srv.url)
+    frame(page, "plastico").wait_for_selector("#insp .insp-head")
+    page.keyboard.press("Control+l")
+    page.wait_for_selector("#agent-dock .ag-panel")
+    page.fill(".ag-input", "/con")
+    page.wait_for_selector(".ag-slash:not([hidden]) >> text=/contribute")     # Cassetto's own command is offered
+    page.fill(".ag-input", "/contribute")
+    page.press(".ag-input", "Enter")
+    page.wait_for_selector(".ag-cbar:not([hidden]) >> text=Contributing to Cassetto", timeout=30000)
+    page.wait_for_selector(".ag-reply >> text=You said: i'd like to contribute to cassetto.", timeout=30000)
+    nxt = page.wait_for_selector(".ag-next")
+    assert [b.strip() for b in nxt.query_selector_all("button") and [x.text_content() for x in nxt.query_selector_all("button")]] == \
+        ["Keep changing", "Open the pull request"]
+    shot(page, "contribute-1-started")
+
+    page.click(".ag-next >> text=Keep changing")
+    page.wait_for_function("document.activeElement && document.activeElement.classList.contains('ag-input')")
+    page.fill(".ag-input", "make browser-note")
+    page.press(".ag-input", "Enter")
+    page.wait_for_selector(".ag-reply >> text=Done:", timeout=60000)
+    page.wait_for_selector(".ag-cbar >> text=contrib/docs/browser-note")
+    assert page.locator(".ag-next").count() == 1                              # under the latest answer only
+
+    page.click(".ag-next >> text=Open the pull request")
+    pub = page.wait_for_selector(".ag-publish.pending", timeout=60000)
+    assert "docs: add the browser-note note" in pub.text_content() and "Checks: quick passed" in pub.text_content()
+    assert prs(github) == []
+    shot(page, "contribute-2-confirm")
+    page.check(".ag-publish.pending input[type=checkbox]")                    # as a draft
+    page.click(".ag-publish.pending >> text=Push and open the pull request")
+    page.wait_for_selector(".ag-publish.done >> text=Opened as a draft:", timeout=60000)
+    page.wait_for_selector(".ag-cbar-pr")
+    assert prs(github)[0]["draft"] and prs(github)[0]["head"] == "alice:contrib/docs/browser-note"
+    shot(page, "contribute-3-opened")
+
+    page.click(".ag-cbar >> text=Leave")
+    page.wait_for_selector(".ag-cbar", state="hidden")
     assert not [e for e in errors if "favicon" not in e], errors

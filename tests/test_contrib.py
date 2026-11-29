@@ -70,12 +70,13 @@ def test_conventional_commits():
 
 
 def test_what_a_diff_must_not_carry():
+    who = "mar" + "io"      # built here, so this file's own diff carries no one's home folder (the CI scans it)
     diff = "\n".join([
         "diff --git a/.env b/.env", "+++ b/.env", "@@ -0,0 +1 @@", "+X=1",
         "+++ b/src/a.py", "@@ -1,0 +10,4 @@",
         "+token = 'ghp_" + "a" * 36 + "'",
-        "+path = r'C:\\Users\\mario\\Cassetto\\game'",
-        "+home = '/home/mario/Desktop/x'",
+        "+path = r'C:\\Users\\" + who + "\\Cassetto\\game'",
+        "+home = '/home/" + who + "/Desktop/x'",
         "+fine = '~/Cassetto and C:\\Users\\you\\Cassetto and /home/<you>/x'",
         "+++ b/.env.example", "@@ -0,0 +1 @@", "+X=",
     ])

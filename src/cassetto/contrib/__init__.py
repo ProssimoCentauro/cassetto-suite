@@ -5,7 +5,6 @@ checks.py     the checks every contribution passes, as pyproject.toml lists them
 rules.py      what the agent is told (the contribute skill and CONTRIBUTING.md's rules) and the PR description
 workspace.py  the fork, Cassetto's clone, one worktree per contribution, commits, the push and the pull request
 tools.py      the agent's contrib_* tools (MCP), which only work inside a contribution
-"""
-from .workspace import ContribError, Workspace
 
-__all__ = ["ContribError", "Workspace"]
+Nothing is imported here, so `python -m cassetto.contrib.checks` and `.guard` run on their own (the CI needs only them).
+"""

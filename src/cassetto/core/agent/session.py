@@ -561,7 +561,7 @@ class AgentHost:
             return self.contribute(CONTRIBUTE.sub("", text, count=1).strip())
         with self._cond:
             ctx = self.context_text() if context and not self.contrib else ""
-            self._add("user", text=text, context=ctx, label=self.context_label() if context else "")
+            self._add("user", text=text, context=ctx, label=self.context_label() if ctx else "")
             if self.status == "busy" or self.status in ("starting", "auth"):
                 self._queued.append((text, context, ctx))
                 self._bump()
@@ -892,12 +892,13 @@ class AgentHost:
                     self._notes.append(f"[Cassetto: publishing the pull request failed: {e}]")
                 return
             with self._cond:
+                if self.contrib and self.contrib["id"] == it["cid"]:     # the strip's link and the item, together
+                    self.contrib["pr"] = r["url"]
                 it.update(state="done", url=r["url"], opened=r["opened"], draft=draft, token="")
                 self._bump(it)
                 self._notes.append(f"[Cassetto: the person confirmed. The branch is pushed and the pull request is "
                                    f"{'open' if r['opened'] else 'updated'}: {r['url']}. Later commits update it when "
                                    "they press the button again.]")
-            self.contrib_changed()
             self.save()
         threading.Thread(target=run, daemon=True, name="contrib-publish").start()
 

@@ -242,7 +242,10 @@
   function focusInput() { if (A.input) setTimeout(() => A.input.focus(), 30); }
 
   function onKey(e) {
-    if (!A.slash.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || (e.key === 'Enter' && A.slash.querySelector('[aria-selected="true"]')))) {
+    // the whole command written already (/contribute): Enter sends it, it doesn't pick it again
+    const typed = A.input.value.trim().toLowerCase();
+    if (e.key === 'Enter' && !A.slash.hidden && [...A.slash.querySelectorAll('[role="option"] b')].some((b) => b.textContent.toLowerCase() === typed)) A.slash.hidden = true;
+    if (!A.slash.hidden &&(e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || (e.key === 'Enter' && A.slash.querySelector('[aria-selected="true"]')))) {
       const opts = [...A.slash.querySelectorAll('[role="option"]')];
       let i = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); if (opts[Math.max(0, i)]) opts[Math.max(0, i)].click(); return; }
@@ -331,6 +334,7 @@
     A.cbar._key = key;
     A.cbar.hidden = !c;
     A.root.classList.toggle('contributing', !!c);
+    A.ctxChip.hidden = !!c;                        // what is on screen doesn't go with a contribution's messages
     A.input.placeholder = c ? 'Say what to change, or ask about the code…' : 'Ask, or tell it what to change…';
     A.cbar.replaceChildren();
     if (!c) return;
