@@ -26,6 +26,7 @@
     plastico: 'M2 5.5 8 2.5l6 3v5l-6 3-6-3z M2 5.5l6 3 6-3M8 8.5v5',
     puzzles: 'M2.5 3h4v3h-4z M9.5 3h4v3h-4z M6 11h4v3H6z M4.5 6v2.5h7V6 M8 8.5V11',
     characters: 'M6 7a2.3 2.3 0 1 0 0-4.6A2.3 2.3 0 0 0 6 7zM1.8 13.5c.4-2.7 2-4.1 4.2-4.1s3.8 1.4 4.2 4.1 M10.6 6.8a2 2 0 1 0-.4-3.9 M11.6 9.6c1.4.4 2.3 1.6 2.6 3.6',
+    assets: 'M2 3.5h5v5H2z M9 3.5h5v5H9z M2 10.5h5v2.5H2z M9 10.5h5v2.5H9z M3.5 7l1.5-1.5L6 6.5',
   };
   function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`; return s; }
   const K = window.CassettoKeys;
@@ -438,6 +439,14 @@
     area: 'M3 3h10v10H3z',
     plus: 'M8 3.5v9M3.5 8h9',
     sort: 'M3 4.5h10M3 8h7M3 11.5h4',
+    assets: ICONS.assets,
+    plan: 'M3 2.5h10v11H3z M5.5 6h5 M5.5 8.5h5 M5.5 11h3',
+    // the kinds of asset, as the Assets page draws them
+    k_image: 'M2.5 3h11v10h-11z M2.5 10.5l3-3 3 3 2-2 3 3 M10.5 6h.01', k_model: 'M8 1.8 13.5 5v6L8 14.2 2.5 11V5z M2.5 5 8 8.2 13.5 5 M8 8.2v6',
+    k_audio: 'M6 11.5V3.5l7-1.5v8 M6 11.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M13 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0z', k_video: 'M2 4h9v8H2z M11 7l3-2v6l-3-2',
+    k_font: 'M3 13 7 3h2l4 10 M4.6 9.5h6.8', k_scene: 'M2 5.5 8 2.5l6 3v5l-6 3-6-3z M2 5.5l6 3 6-3M8 8.5v5', k_script: 'M5.5 4 2 8l3.5 4 M10.5 4 14 8l-3.5 4 M9 3 7 13',
+    k_shader: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z M8 2v12', k_resource: 'M3 2.5h7l3 3v8H3z M10 2.5v3h3 M5.5 9h5', k_data: 'M3 2.5h7l3 3v8H3z M10 2.5v3h3 M5.5 8h5 M5.5 10h5',
+    k_other: FILE,
   };
   // the words Characters' sheets use, to group the cast by them
   const IMPORTANCE = [['main', 'Main'], ['supporting', 'Supporting'], ['minor', 'Minor'], ['background', 'Background']];
@@ -451,12 +460,13 @@
     if (S.switching && !force) return;
     if (!project()) { S.tree = null; renderTree(); return; }
     try {
-      const [cat, ch, cast] = await Promise.all([
+      const [cat, ch, cast, assets] = await Promise.all([
         api('POST', '/api/core/call/world.catalog', { args: [], caller: 'shell' }).then((r) => r.result),
         api('POST', '/api/core/call/puzzles.charts', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => ({ charts: [] })),
         api('POST', '/api/core/call/characters.cast', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => ({ characters: [] })),
+        api('POST', '/api/core/call/assets.summary', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => null),
       ]);
-      S.tree = { cat, charts: new Map((ch.charts || []).map((c) => [c.id, c])), cast: (cast.characters || []) };
+      S.tree = { cat, charts: new Map((ch.charts || []).map((c) => [c.id, c])), cast: (cast.characters || []), assets: assets };
     } catch (e) { S.tree = { error: e.message }; }
     renderTree();
   }
@@ -874,6 +884,22 @@
       root.append(treeNode('group:cast', 'group cast', IC.cast, 'Characters', cast.length, 0, rows.length ? rows : null, !S.collapsed.has('group:cast'),
         () => { treeSelect(null); show('characters'); }, `The cast${S.castBy !== 'none' ? `, by ${byName.toLowerCase()}` : ''}: open it in Characters`,
         null, null, { tools: [sortBtn], add: [['New character…', 'In Characters, with a sheet of their own', () => { treeSelect(null); show('characters', { new: true }); }]], addTitle: 'New character' }));
+    }
+    // the assets: how many of each kind (each opens Assets on them), the planned ones, and a mark for files named but not there
+    const asum = S.tree.assets;
+    if (asum && modules().some((m) => m.id === 'assets')) {
+      const rows = (asum.kinds || []).map(([k, label, n]) => treeNode(`assetkind:${k}`, 'assetkind', IC[`k_${k}`] || IC.k_other, label, n, 1, null, false,
+        () => { treeSelect(null); show('assets', { kind: k, view: 'browse' }); }, `${plural(n, 'file')}: show them in Assets`, null, null, { find: `${label} assets` }));
+      if (asum.planned) rows.push(treeNode('assets:planned', 'assetplan', IC.plan, 'Planned', asum.todo || null, 1, null, false,
+        () => { treeSelect(null); show('assets', { view: 'production' }); }, `${plural(asum.planned, 'planned asset')}, ${asum.todo} not final yet: Assets › Production`));
+      const what = `${plural(asum.game, 'file')} in the game${asum.library ? `, ${asum.library} in the project’s library` : ''}`;
+      root.append(treeNode('group:assets', 'group assets', IC.assets, 'Assets', asum.assets || null, 0, rows.length ? rows : null, !S.collapsed.has('group:assets'),
+        () => { treeSelect(null); show('assets', { view: 'browse' }); }, `${what}: open them in Assets`, null, null, {
+          mark: asum.missing ? { cls: 'bad', title: `${plural(asum.missing, 'file')} named in the game but not there (Assets › Checks)` } : null,
+          addTitle: 'Add assets',
+          add: [['Add files…', 'Into the game or the project’s library', () => { treeSelect(null); show('assets', { add: true }); }],
+            ['Plan an asset…', 'One the game will need, not made yet', () => { treeSelect(null); show('assets', { plan: {} }); }]],
+        }));
     }
     if (!scenes.length && !charts.size) body.append(el('div', 'tree-empty', 'Nothing here yet: add a scene in Plastico, or a chart in Puzzle Charts.'));
     body.append(root);

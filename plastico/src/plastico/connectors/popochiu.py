@@ -20,6 +20,7 @@ import re
 import time
 from pathlib import Path
 
+from .godot_assets import GodotAssets
 from .base import Connector, empty_game, scene_entry
 from .godot_files import editor_open, is_godot_project, read_project_godot, res_to_path, snake
 
@@ -55,7 +56,7 @@ def _script_name(tscn_text: str) -> str:
     return m.group(1) if m else ""
 
 
-class PopochiuConnector(Connector):
+class PopochiuConnector(GodotAssets, Connector):
     id = "popochiu"
     name = "Godot · Popochiu"
     about = "Point-and-click games made with the Popochiu add-on (2.x): rooms, their exits (R.goto_room), characters and items."

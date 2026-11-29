@@ -478,7 +478,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.press("body", "Control+,")
     page.wait_for_selector(".modal-box.settings .kb-row")
     assert page.text_content(".set-tab[aria-current=true]").startswith("Keyboard shortcuts")
-    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters"]
+    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters", "Assets"]
     shot(page, "20-settings-keys")
 
     # search by name, then by pressing the keys
@@ -487,7 +487,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.click(".kb-find")
     page.keyboard.press("Control+Z")
     assert page.input_value(".kb-search input") == "Ctrl+Z"
-    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo"]
+    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo", "Undo the last change to the files"]
 
     # give "Add a scene" the key G instead of N
     page.fill(".kb-search input", "add a scene")
@@ -525,7 +525,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.wait_for_selector("#f-new-name")
     pl.press("#f-new-name", "Escape")
     assert pl.get_attribute("#btn-add", "title").endswith("(G)")
-    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)"]
+    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)", "Assets (Ctrl+4)"]
     assert page.locator("#tabs kbd").count() == 0      # the keys on the tabs only when asked for (Settings › Appearance)
     before = page.evaluate("CassettoTheme.get()")
     pl.press("body", "Control+b")                      # now the theme's, not the tree's

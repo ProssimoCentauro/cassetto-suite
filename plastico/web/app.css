@@ -316,6 +316,12 @@ h2,h3{margin:0;text-wrap:balance}
 .foot{display:flex;gap:6px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line-2)}
 .pic{border-radius:7px;overflow:hidden;border:1px solid var(--line-2);background:var(--surface-2);aspect-ratio:16/9;display:grid;place-items:center;color:var(--muted);font-size:12px}
 .pic img{width:100%;height:100%;object-fit:cover;display:block}
+/* the scene's assets (Cassetto's Assets module) */
+.asset-thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.asset-thumb{aspect-ratio:1;padding:0;border:1px solid var(--line-2);border-radius:5px;overflow:hidden;background:var(--surface-2);cursor:pointer;display:grid;place-items:center}
+.asset-thumb:hover{border-color:var(--ink)}
+.asset-thumb img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.row-btns{display:flex;flex-wrap:wrap;gap:6px}
 .drop-zone{border:1px dashed var(--line);border-radius:7px;padding:10px;text-align:center;font-size:12px;color:var(--muted);cursor:pointer}
 .drop-zone:hover,.drop-zone.over{background:var(--surface-2);color:var(--ink)}
 .dir{display:flex;align-items:center;gap:8px;padding:8px 9px;border:1px solid var(--line-2);border-radius:7px;flex-direction:column;align-items:stretch}
