@@ -367,6 +367,54 @@ def test_contribute_from_the_panel_to_a_pull_request(app, github, monkeypatch):
     assert host.contrib["branch"] == "contrib/docs/state-note" and any(i.get("state") == "done" for i in items(host, "publish"))
 
 
+def test_the_contribution_comes_back_after_a_restart(app, github, tmp_path):
+    """Cassetto closed with a contribution on: the next start shows its conversation, and its agent picks up the same
+    session in the worktree. After Leave, or once the worktree is gone, the next start shows the project's."""
+    from cassetto.core.agent import AgentHost, registry
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake", "command": sys.executable,
+                                                "args": [FAKE_AGENT], "env": {"FAKE_AGENT_LOAD": "1"}}]})
+
+    def restart(old):
+        old.project_closing()                  # what closing Cassetto does: save, stop the agent
+        new = AgentHost(app.core, old.port_fn)
+        new.ws = make_ws(tmp_path, github)     # the same workspace on disk, read afresh
+        new.wait(0, "", 0)                     # the panel's first look
+        return new
+
+    host = app.agent
+    host.prompt("hello")
+    until(lambda: idle(host) and said(host), what="the project's conversation")
+    project_said = said(host)
+    host.prompt("/contribute")
+    until(lambda: host.contrib and idle(host) and said(host), what="the contribution's first answer")
+    cid, wt, sid, contrib_said = host.contrib["id"], host.contrib["worktree"], host.session_id, said(host)
+
+    host = restart(host)
+    assert host.contrib and host.contrib["id"] == cid and host.meta()["contrib"]["id"] == cid
+    assert said(host) == contrib_said and host.status == "off"      # its conversation, the agent not started by itself
+    back = items(host, "contrib")[-1]
+    assert back["stage"] == "ready" and back["resumed"] and back["branch"] == host.contrib["branch"]
+    host.connect()
+    until(lambda: idle(host), what="the contribution's agent after the restart")
+    assert host.cwd == wt and host.session_id == sid                # its worktree, its own session loaded
+
+    host.contrib_leave()
+    host = restart(host)
+    assert host.contrib is None and said(host) == project_said      # left: the project's conversation
+
+    host.prompt("/contribute")
+    until(lambda: host.contrib and idle(host), what="the contribution again")
+    host.project_closing()
+    git(Path(host.ws.repo), "worktree", "remove", "--force", wt)
+    host = restart(host)
+    assert host.contrib is None and said(host) == project_said      # its worktree is gone: said, and forgotten
+    gone = [i for i in items(host, "notice") if "isn't there any more" in i["text"]]
+    assert len(gone) == 1
+    host = restart(host)                                            # said once: the next start doesn't say it again
+    assert host.contrib is None and len([i for i in items(host, "notice") if "isn't there any more" in i["text"]]) == 1
+    host.disconnect()
+
+
 def test_contribute_asks_for_a_github_sign_in(app, github):
     (github / "signed_in").unlink()
     host = app.agent

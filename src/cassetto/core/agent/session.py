@@ -312,7 +312,60 @@ class AgentHost:
                 self.save()
             self.disconnect(quiet=True)
             self.project_id, self.contrib, self._notes = pid, None, []
-            self._load_conversation(pid)
+            if not self._resume_contrib():
+                self._load_conversation(pid)
+
+    # --- which contribution is on, per project: a restart (or coming back to the project) goes back to it ---
+    def _on_path(self) -> Path:
+        return config_dir() / "agent" / "contrib-on.json"
+
+    def _contribs_on(self) -> dict[str, str]:
+        try:
+            d = json.loads(self._on_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        on = d.get("projects") if isinstance(d, dict) else None
+        return {k: v for k, v in on.items() if isinstance(k, str) and isinstance(v, str) and v} if isinstance(on, dict) else {}
+
+    def _mark_on(self, cid: str) -> None:
+        """Remembers (or, with "", forgets) the contribution on in this project's panel."""
+        if not self.project_id:
+            return
+        on = self._contribs_on()
+        if on.get(self.project_id, "") == cid:
+            return
+        if cid:
+            on[self.project_id] = cid
+        else:
+            on.pop(self.project_id, None)
+        try:
+            _write_json(self._on_path(), {"format": "cassetto.contrib-on", "version": 1, "projects": on})
+        except OSError:
+            pass
+
+    def _resume_contrib(self) -> bool:
+        """The project's panel had a contribution on: show its conversation again (the agent, when it starts, works
+        in its worktree and loads its session). False if there was none; one that is gone is said, then forgotten."""
+        cid = self._contribs_on().get(self.project_id, "") if self.project_id else ""
+        if not cid:
+            return False
+        try:
+            c = self.ws.get(cid)
+        except (ContribError, OSError, ValueError):
+            c = None
+        if c is None or c.get("status") == "closed" or not c.get("worktree") or not Path(c["worktree"]).is_dir():
+            self._mark_on("")
+            self._load_conversation(self.project_id)
+            what = f"on {c['branch']}" if c and c.get("branch") else cid
+            self._notice(f"The contribution {what} isn't there any more (closed, or its copy of the code was removed), "
+                         "so this is the project's conversation. /contribute starts a new one.", "warn")
+            return True
+        self.contrib = {k: c.get(k, "") for k in ("id", "branch", "worktree", "pr", "scope")}
+        self._load_conversation(self._key())
+        self._add("contrib", stage="ready", resumed=True, branch=c["branch"], worktree=c["worktree"],
+                  text=f"Back to your contribution on {c['branch']}, where you left it. Leave goes back to the "
+                       "project's conversation. Nothing reaches GitHub until you press Open the pull request and confirm.")
+        return True
 
     def _read_store(self, pid: str) -> dict:
         try:
@@ -769,6 +822,7 @@ class AgentHost:
             self.disconnect(quiet=True)
             self.contrib = {k: c.get(k, "") for k in ("id", "branch", "worktree", "pr", "scope")}
             self._notes = []
+            self._mark_on(c["id"])
             self._load_conversation(self._key())
             self._add("contrib", stage="ready", resumed=resumed, branch=c["branch"], worktree=c["worktree"],
                       text=(f"Back to your contribution on {c['branch']}." if resumed else
@@ -836,6 +890,7 @@ class AgentHost:
                 return
             self.save()
             self.disconnect(quiet=True)
+            self._mark_on("")
             self.contrib, self._notes = None, []
             self._load_conversation(self._key())
 
