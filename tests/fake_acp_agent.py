@@ -7,6 +7,9 @@ What it does with a message:
   "plan"      sends a plan of three steps
   "slow"      keeps working until it is cancelled
   "tools"     lists the MCP tools it got, in its answer
+  "where"     says its working folder, and whether the contribute skill and rules came with the first message
+  "make <n>"  contributes, as the contribute skill says: contrib_start, a new docs/<n>.md, contrib_commit, contrib_check
+  "open the pull request"   contrib_prepare_pr (what Cassetto sends when the person presses the button)
   anything else: says it back
 Set FAKE_AGENT_AUTH=1 to make it ask for a sign-in first, FAKE_AGENT_LOAD=1 to let it load sessions.
 """
@@ -79,6 +82,8 @@ def prompt(mid, p):
     last = [b.get("text", "") for b in p["prompt"]][-1].strip().lower()
     s = sessions[sid]
     s["turns"] += 1
+    if s["turns"] == 1:
+        s["first"] = text
     msg = f"m{s['turns']}"
     stop = "end_turn"
     if last.startswith("hello"):
@@ -121,6 +126,30 @@ def prompt(mid, p):
     elif last == "tools":
         names = [t["name"] for t in s["mcp"]["cassetto"].rpc("tools/list", {})["tools"]]
         say(sid, "Tools: " + ", ".join(names), msg)
+    elif last == "where":
+        say(sid, f"cwd={s['cwd']} skill={'contrib_prepare_pr' in s['first']} rules={'agent-rules' not in s['first'] and 'One pull request, one change' in s['first']}", msg)
+    elif last.startswith("make "):
+        # a contribution, as the contribute skill says: agree the scope, change a file, commit, check
+        name = last[5:].strip()
+        mcp = s["mcp"]["cassetto"]
+        res, err = mcp.call("contrib_start", {"kind": "docs", "name": name, "scope": f"Add a short note called {name}."})
+        if not err:
+            os.makedirs(os.path.join(s["cwd"], "docs"), exist_ok=True)
+            with open(os.path.join(s["cwd"], "docs", f"{name}.md"), "w", encoding="utf-8") as f:
+                f.write(f"# {name}\n\nA note.\n")
+            res, err = mcp.call("contrib_commit", {"message": f"docs: add the {name} note"})
+        while not err:
+            res, err = mcp.call("contrib_check", {"wait": 30})
+            if '"running": true' not in res:
+                break
+        say(sid, ("Done: " if not err else "It failed: ") + res[:300], msg)
+    elif last == "open the pull request":
+        st, err = s["mcp"]["cassetto"].call("contrib_status", {})
+        name = json.loads(st)["branch"].rsplit("/", 1)[-1] if not err else "x"
+        res, err = s["mcp"]["cassetto"].call("contrib_prepare_pr", {
+            "title": f"docs: add the {name} note", "what": f"A new note, docs/{name}.md.",
+            "why": "The tests need a reason that is long enough.", "how_to_try": "Open docs/ and read the note."})
+        say(sid, ("Shown." if not err else "It failed: ") + res[:300], msg)
     else:
         say(sid, "You said: " + last + (" (with context)" if "[Cassetto:" in text else ""), msg)
     send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": stop}})
@@ -131,7 +160,7 @@ def new_session(mid, p, sid=None):
         send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "Sign in first."}})
         return
     sid = sid or f"s{len(sessions) + 1}"
-    sessions[sid] = {"turns": 0, "mcp": {m["name"]: Mcp(m) for m in p.get("mcpServers") or []}}
+    sessions[sid] = {"turns": 0, "mcp": {m["name"]: Mcp(m) for m in p.get("mcpServers") or []}, "cwd": p.get("cwd", ""), "first": ""}
     res = {"modes": {"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "auto", "name": "Accept edits"}]}}
     if "sessionId" not in p:
         res["sessionId"] = sid

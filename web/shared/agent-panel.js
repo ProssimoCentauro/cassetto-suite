@@ -207,7 +207,8 @@
   /* ------------------------------------------------------------------ the panel */
   function build() {
     const head = el('header', 'ag-head'); A.head = head;
-    A.root.append(head);
+    A.cbar = el('div', 'ag-cbar'); A.cbar.hidden = true;     // a contribution to Cassetto is on (/contribute)
+    A.root.append(head, A.cbar);
     A.list = el('div', 'ag-list'); A.list.setAttribute('role', 'log'); A.list.setAttribute('aria-live', 'polite');
     A.list.addEventListener('scroll', () => { A.stick = A.list.scrollHeight - A.list.scrollTop - A.list.clientHeight < 40; });
     A.root.append(A.list);
@@ -252,7 +253,9 @@
     else if (e.key === 'Escape') { if (!A.slash.hidden) { A.slash.hidden = true; e.preventDefault(); e.stopPropagation(); } }
   }
   function renderSlash() {
-    const cmds = (A.meta && A.meta.commands) || [];
+    // Cassetto's own commands (/contribute) first, then the agent's
+    const own = (A.meta && A.meta.own_commands) || [];
+    const cmds = [...own, ...((A.meta && A.meta.commands) || []).filter((c) => !own.some((o) => o.name === c.name))];
     const m = A.input.value.match(/^\/(\S*)$/);
     if (!m || !cmds.length) { A.slash.hidden = true; return; }
     const hits = cmds.filter((c) => c.name.toLowerCase().startsWith(m[1].toLowerCase())).slice(0, 8);
@@ -318,6 +321,27 @@
     A.sendBtn.title = busy() ? 'Stop (Esc)' : 'Send (Enter)'; A.sendBtn.setAttribute('aria-label', A.sendBtn.title);
     A.sendBtn.classList.toggle('stop', busy());
     renderPills(m);
+    renderContribBar(m);
+  }
+  // the strip under the header while a contribution to Cassetto is on
+  function renderContribBar(m) {
+    const c = m && m.contrib;
+    const key = JSON.stringify(c);
+    if (A.cbar._key === key) return;
+    A.cbar._key = key;
+    A.cbar.hidden = !c;
+    A.root.classList.toggle('contributing', !!c);
+    A.input.placeholder = c ? 'Say what to change, or ask about the code…' : 'Ask, or tell it what to change…';
+    A.cbar.replaceChildren();
+    if (!c) return;
+    const t = el('div', 'ag-cbar-txt');
+    t.append(el('b', '', 'Contributing to Cassetto'));
+    const sub = el('span', 'ag-sub', c.branch.startsWith('contrib/wip/') ? 'Scope not agreed yet' : c.branch); sub.title = c.scope || '';
+    t.append(sub);
+    if (c.pr) { const a = el('a', 'ag-cbar-pr', 'Pull request'); a.href = c.pr; a.target = '_blank'; a.rel = 'noopener noreferrer'; t.append(a); }
+    A.cbar.append(t,
+      button('New', 'ag-btn small ghost', () => call('contrib/new', {}), 'Start another contribution (this one stays, with its branch)'),
+      button('Leave', 'ag-btn small', () => call('contrib/leave', {}), 'Back to the project’s conversation: /contribute picks this up again'));
   }
   // the agent's own choices (its modes, its model, how hard it thinks), as small menus under the text
   function renderPills(m) {
@@ -433,8 +457,28 @@
       A.nodes.set(it.id, node);
     }
     renderStatusCard();
+    renderNext();
     renderWorking();
     if (keep) scrollDown();
+  }
+  // in a contribution, under the agent's latest answer: go on changing, or open the pull request
+  function renderNext() {
+    let n = A.list.querySelector('.ag-next');
+    const m = A.meta || {};
+    const items = [...A.items.values()].filter((x) => !(x.type === 'tool' && x.hidden));
+    const last = items[items.length - 1];
+    const pending = items.some((x) => x.type === 'publish' && (x.state === 'pending' || x.state === 'publishing'));
+    const show = !!m.contrib && m.status === 'ready' && !m.queued && last && last.type === 'agent' && !pending;
+    if (!show) { if (n) n.remove(); return; }
+    const anchor = A.nodes.get(last.id);
+    if (!n) {
+      n = el('div', 'ag-next');
+      n.append(
+        button('Keep changing', 'ag-btn', () => { A.input.focus(); }, 'Write what else to change'),
+        button('', 'ag-btn primary ag-next-pr', () => { n.remove(); call('contrib/pr', {}).then(() => poll()); }));
+    }
+    n.querySelector('.ag-next-pr').textContent = m.contrib.pr ? 'Update the pull request' : 'Open the pull request';
+    if (anchor && anchor.nextSibling !== n) anchor.after(n);
   }
   function renderWorking() {
     let w = A.list.querySelector('.ag-working');
@@ -506,6 +550,8 @@
         n.append(ul); return n;
       }
       case 'permission': return drawPermission(it);
+      case 'contrib': return drawContrib(it);
+      case 'publish': return drawPublish(it);
       case 'notice': return el('div', `ag-item ag-notice ${it.level || ''}`, it.text);
       default: return el('div', 'ag-item');
     }
@@ -603,6 +649,82 @@
     return n;
   }
 
+  /* ------------------------------------------------------------------ contributing to Cassetto (/contribute) */
+  function drawContrib(it) {
+    const n = el('div', `ag-item ag-contrib ${it.stage}`);
+    if (it.stage === 'ready' || it.stage === 'gone') { n.append(el('p', 'ag-sub', it.text)); return n; }
+    const head = el('div', 'ag-contrib-head');
+    if (it.stage === 'checking' || it.stage === 'preparing') head.append(el('span', 'ag-spin small'));
+    head.append(el('span', '', it.text));
+    n.append(head);
+    const row = el('div', 'ag-btns');
+    if (it.stage === 'missing') {
+      const ul = el('ul', 'ag-contrib-list');
+      for (const p of it.problems || []) { const li = el('li'); inline(p.fix, li); ul.append(li); }
+      n.append(ul);
+      row.append(button('Try again', 'ag-btn primary', () => call('contrib/retry', {})));
+    } else if (it.stage === 'login') {
+      if (it.code) {
+        const code = el('div', 'ag-code');
+        code.append(el('b', '', it.code), button('Copy', 'ag-btn small', () => navigator.clipboard && navigator.clipboard.writeText(it.code)));
+        const a = el('a', '', it.url || 'https://github.com/login/device'); a.href = it.url || 'https://github.com/login/device'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        n.append(code, a, el('p', 'ag-sub', 'Waiting for GitHub… This panel goes on by itself once you are signed in.'));
+      } else {
+        row.append(button('Sign in to GitHub', 'ag-btn primary', (e) => { e.target.disabled = true; call('contrib/login', {}); }));
+      }
+      n.append(el('p', 'ag-sub', 'Cassetto uses the GitHub CLI’s sign-in: it never asks you for a token or a password.'));
+    } else if (it.stage === 'error') {
+      n.classList.add('bad');
+      row.append(button('Try again', 'ag-btn primary', () => call('contrib/retry', {})));
+    }
+    if (row.childNodes.length) n.append(row);
+    return n;
+  }
+
+  function drawPublish(it) {
+    const n = el('div', `ag-item ag-publish ${it.state}`);
+    const head = el('div', 'ag-perm-head');
+    head.append(svg(I.goto), el('span', '', it.update ? `New commits for the pull request to ${it.repo}` : `A pull request to ${it.repo}`));
+    n.append(head);
+    n.append(el('div', 'ag-pub-title', it.title));
+    n.append(el('div', 'ag-sub', `${it.fork}:${it.branch} → ${it.base}`));
+    const facts = el('ul', 'ag-contrib-list');
+    facts.append(el('li', '', `${(it.commits || []).length} commit${(it.commits || []).length === 1 ? '' : 's'}, ${(it.files || []).length} file${(it.files || []).length === 1 ? '' : 's'} changed`));
+    const ck = it.checks || [];
+    facts.append(el('li', ck.every((c) => c.ok) ? 'ok' : 'bad', `Checks: ${ck.map((c) => `${c.name} ${c.ok ? 'passed' : 'failed'}`).join(', ') || 'none'}`));
+    if (it.behind) facts.append(el('li', 'warn', `The official ${it.base} has ${it.behind} newer commit${it.behind === 1 ? '' : 's'}: a reviewer may ask to bring the branch up to date.`));
+    for (const p of it.protected || []) facts.append(el('li', 'warn', `${p.path}: ${p.why}. This needs a maintainer’s OK.`));
+    n.append(facts);
+    const ch = el('details', 'ag-perm-more'); ch.append(el('summary', '', 'The changes'));
+    ch.append(el('pre', 'ag-pre', [...(it.commits || []), '', it.stat || ''].join('\n')));
+    const desc = el('details', 'ag-perm-more'); desc.append(el('summary', '', 'The description'));
+    desc.append(markdown(it.body));
+    n.append(ch, desc);
+    if (it.state === 'pending') {
+      const draft = el('label', 'ag-check small'); const cb = el('input'); cb.type = 'checkbox';
+      draft.append(cb, el('span', '', 'Open it as a draft (not ready for review yet)'));
+      if (!it.update) n.append(draft);
+      const row = el('div', 'ag-btns');
+      row.append(
+        button(it.update ? 'Push the new commits' : 'Push and open the pull request', 'ag-btn primary', (e) => {
+          e.target.disabled = true; call('contrib/publish', { item: it.id, draft: cb.checked });
+        }, 'Pushes the branch to your fork and opens the pull request on GitHub, with your account'),
+        button('Not yet', 'ag-btn ghost', () => { call('contrib/decline', { item: it.id }); focusInput(); }));
+      n.append(row);
+    } else if (it.state === 'publishing') {
+      const w = el('div', 'ag-contrib-head'); w.append(el('span', 'ag-spin small'), el('span', '', 'Pushing to your fork and opening the pull request…')); n.append(w);
+    } else if (it.state === 'done') {
+      const p = el('p', 'ag-strong ok'); p.append(document.createTextNode(it.opened ? (it.draft ? 'Opened as a draft: ' : 'Opened: ') : 'Updated: '));
+      const a = el('a', '', it.url); a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; p.append(a); n.append(p);
+      n.append(el('p', 'ag-sub', 'A maintainer will review it. If they ask for changes, tell the agent here, then press the button again.'));
+    } else if (it.state === 'failed') {
+      n.append(el('pre', 'ag-err', it.error || ''), el('p', 'ag-sub', 'Nothing else was changed. Ask the agent about it, or press Open the pull request again.'));
+    } else {
+      n.append(el('div', 'ag-sub', it.state === 'declined' ? 'Not yet: nothing was pushed.' : 'Not confirmed: a newer one replaces it.'));
+    }
+    return n;
+  }
+
   /* ------------------------------------------------------------------ following the server */
   async function poll() {
     if (A.polling) { A.again = true; return; }
@@ -635,7 +757,7 @@
     renderHead();
     if (statusBefore !== A.meta.status) { renderStatusCard(); renderWorking(); }
     autoConnect();
-    const pending = r.items.find((i) => i.type === 'permission' && i.state === 'pending');
+    const pending = r.items.find((i) => (i.type === 'permission' || i.type === 'publish') && i.state === 'pending');
     if (pending && ui().open !== true) setOpen(true);
     renderSlash();
   }

@@ -220,3 +220,26 @@
 .ag-modal-foot{display:flex;justify-content:flex-end;gap:6px;position:sticky;bottom:-16px;background:var(--surface);padding:10px 0 2px;margin-top:-6px;border-top:1px solid var(--line-2)}
 
 @media (prefers-reduced-motion:reduce){.ag-spin,.ag-mark svg,.ag-dots{animation:none}}
+
+/* contributing to Cassetto (/contribute) */
+.ag-cbar{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line-2);background:color-mix(in srgb,var(--ag-accent) 7%,var(--surface));flex:none}
+.ag-cbar[hidden]{display:none}
+.ag-cbar-txt{display:flex;flex-direction:column;min-width:0;flex:1;font-size:12.5px;line-height:1.3}
+.ag-cbar-txt .ag-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--f-mono,monospace);font-size:11.5px}
+.ag-cbar-pr{font-size:12px}
+.ag-next{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}
+.ag-contrib{border:1px dashed var(--line);border-radius:9px;padding:9px 10px;display:flex;flex-direction:column;gap:7px;font-size:13px}
+.ag-contrib p{margin:0}
+.ag-contrib.ready,.ag-contrib.gone{border:0;padding:2px 2px;border-left:2px solid var(--ag-accent);padding-left:8px}
+.ag-contrib.gone{opacity:.6;border-left-color:var(--line)}
+.ag-contrib.bad{border:1px solid color-mix(in srgb,var(--danger) 45%,var(--line));background:var(--danger-bg)}
+.ag-contrib-head{display:flex;gap:7px;align-items:flex-start}
+.ag-contrib-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:12.5px}
+.ag-contrib-list .bad{color:var(--danger)}
+.ag-contrib-list .warn{color:var(--ag-warn)}
+.ag-code{display:flex;align-items:center;gap:10px}
+.ag-code b{font:600 20px/1 var(--f-mono,monospace);letter-spacing:.08em}
+.ag-publish{border:1.5px solid var(--ag-accent);border-radius:9px;padding:9px 10px;background:color-mix(in srgb,var(--ag-accent) 6%,var(--surface));display:flex;flex-direction:column;gap:7px}
+.ag-publish:not(.pending){border:1px solid var(--line-2);background:none}
+.ag-pub-title{font:600 13.5px/1.35 var(--f-ui)}
+.ag-strong.ok{color:var(--ag-ok)}

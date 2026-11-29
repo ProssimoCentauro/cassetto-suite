@@ -31,6 +31,7 @@ from .agent import AgentHost
 from .agent import registry as agents
 from .agent.acp import RpcError
 from .modules import Core, MissingInterface, NoProject
+from ..contrib.tools import contrib_tools
 from .tools import core_tools
 
 PORT = 8767
@@ -46,8 +47,8 @@ class Server(ThreadingHTTPServer):
         self.core = core
         self.last_beat = 0.0
         self.beats = 0
-        core.extra_tools = core_tools(core)
         self.agent = AgentHost(core, lambda: self.server_address[1])
+        core.extra_tools = core_tools(core) + contrib_tools(self.agent)
         core.closing_hooks.append(self.agent.project_closing)
 
     @property
@@ -370,6 +371,20 @@ class Handler(BaseHTTPRequestHandler):
             host.answer(str(b.get("item") or ""), str(b.get("option") or ""))
         elif parts == ["auth"]:
             host.authenticate(str(b.get("method") or ""))
+        elif parts == ["contrib", "login"]:
+            return self._json({"ok": True, "login": host.contrib_login(), "meta": host.meta()})
+        elif parts == ["contrib", "retry"]:
+            host.contrib_retry()
+        elif parts == ["contrib", "new"]:
+            host.contrib_new()
+        elif parts == ["contrib", "leave"]:
+            host.contrib_leave()
+        elif parts == ["contrib", "pr"]:
+            host.contrib_pr()
+        elif parts == ["contrib", "publish"]:
+            host.contrib_publish(str(b.get("item") or ""), draft=b.get("draft") is True)
+        elif parts == ["contrib", "decline"]:
+            host.contrib_decline(str(b.get("item") or ""))
         else:
             return self._err(404, "no such API")
         return self._json({"ok": True, "meta": host.meta()})
