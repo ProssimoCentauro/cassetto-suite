@@ -5,4 +5,5 @@ from __future__ import annotations
 def all_modules():
     from .plastico import PlasticoModule
     from .puzzles import PuzzlesModule
-    return [PlasticoModule(), PuzzlesModule()]
+    from .characters import CharactersModule
+    return [PlasticoModule(), PuzzlesModule(), CharactersModule()]

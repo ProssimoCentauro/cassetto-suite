@@ -3,7 +3,8 @@
     /                      the shell (web/shell/)
     /shared/...            what every page shares: the bridge to the shell, the theme, the keys, fonts
     /m/<module>/...        a module's page and files, as the module serves them
-    /api/core/...          the project, the events, the interfaces (this file)
+    /api/core/...          the project, the events, the interfaces, the tools for agents (this file)
+    /api/agent/...         the agent panel: the agent working with the project (core/agent/)
     /api/<prefix>/...      a module's own API (the prefixes it claims)
 
 Listens on 127.0.0.1 only. Requests that change anything carry an X-Cassetto header (X-Plastico for
@@ -26,7 +27,11 @@ from ..integrations import godot as godot_link
 from ..paths import BASE, SHELL_WEB, default_projects_dir
 from . import project as projects
 from . import settings
+from .agent import AgentHost
+from .agent import registry as agents
+from .agent.acp import RpcError
 from .modules import Core, MissingInterface, NoProject
+from .tools import core_tools
 
 PORT = 8767
 MAX_BODY = 40 * 1024 * 1024
@@ -41,6 +46,9 @@ class Server(ThreadingHTTPServer):
         self.core = core
         self.last_beat = 0.0
         self.beats = 0
+        core.extra_tools = core_tools(core)
+        self.agent = AgentHost(core, lambda: self.server_address[1])
+        core.closing_hooks.append(self.agent.project_closing)
 
     @property
     def url(self) -> str:
@@ -126,6 +134,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.startswith("/api/core/"):
                 return self._core_api(method, [p for p in path[10:].split("/") if p], q)
+            if path.startswith("/api/agent/"):
+                return self._agent_api(method, [p for p in path[11:].split("/") if p], q)
             if path.startswith("/api/"):
                 return self._module_api(method, [p for p in path[5:].split("/") if p], q)
             if method != "GET":
@@ -137,6 +147,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(409, str(e), code="no_project")
         except MissingInterface as e:
             return self._err(404, str(e), code="missing_interface")
+        except RpcError as e:
+            return self._err(502, str(e), code="agent")
         except (ValueError, KeyError) as e:
             return self._err(400, str(e))
         except BrokenPipeError:
@@ -284,6 +296,24 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(args, list):
                 raise ValueError("args must be a list")
             return self._json({"result": core.call(parts[1], *args, caller=str(b.get("caller") or "page"))})
+        if parts == ["tools"]:         # what `cassetto mcp` offers agents
+            return self._json({"tools": [t.info() for t in core.tools()]})
+        if len(parts) == 2 and parts[0] == "tools" and method == "POST":
+            args = self._jbody().get("arguments") or {}
+            if not isinstance(args, dict):
+                raise ValueError("arguments must be an object")
+            try:
+                return self._json({"result": core.call_tool(parts[1], args)})
+            except KeyError as e:
+                return self._err(404, e.args[0] if e.args else str(e))
+        if parts == ["screen"] and method == "POST":      # the shell says what is on screen, for the agent
+            b = self._jbody()
+            core.on_screen = {"module": str(b.get("module") or "")[:40], "act": str(b.get("act") or "")[:8],
+                              "states": {str(k)[:64]: str(v)[:64] for k, v in (b.get("states") or {}).items()}
+                              if isinstance(b.get("states"), dict) else {},
+                              "selected": {str(k)[:40]: str(v)[:200] for k, v in (b.get("selected") or {}).items()
+                                           if isinstance(v, (str, int))} if isinstance(b.get("selected"), dict) else {}}
+            return self._json({"ok": True})
         if parts == ["fs"]:
             return self._json(_list_dir(one("path") or str(Path.home())))
         if parts == ["godot-games"]:
@@ -291,6 +321,54 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["plastico-worlds"]:
             return self._json({"worlds": _old_worlds(one("path"))})
         return self._err(404, "no such API")
+
+
+    # --- the agent panel ---
+    def _agent_api(self, method: str, parts: list[str], q: dict):
+        host: AgentHost = self.server.agent  # type: ignore[attr-defined]
+        one = lambda k, d="": (q.get(k) or [d])[0]  # noqa: E731
+        post = method == "POST"
+        if parts == ["events"]:
+            wait = min(25.0, max(0.0, float(one("wait", "20") or 0)))
+            return self._json(host.wait(int(one("after", "0") or 0), one("epoch"), wait))
+        if parts == ["settings"]:
+            if method == "PUT":
+                agents.save(self._jbody())
+            st = agents.load()
+            g = (self.core.optional("world.catalog") or {}).get("godot", "")
+            dirs = [d for d in (g, str(self.core.project.path) if self.core.project else "") if d]
+            return self._json({"settings": st, "agents": agents.agents(st), "file": str(agents.path()),
+                               "found_mcp": agents.import_mcp(dirs), "suggested_mcp": agents.presets_mcp(g),
+                               "cassetto_mcp": agents.cassetto_server(self.server.server_address[1])})  # type: ignore[attr-defined]
+        if parts == ["registry"] and post:
+            n = agents.fetch_registry()
+            return self._json({"agents": n, "list": agents.agents()})
+        if parts == ["log"]:
+            return self._json({"log": host.log()})
+        if not post:
+            return self._err(404, "no such API")
+        b = self._jbody()
+        if parts == ["connect"]:
+            host.connect(str(b.get("agent") or ""), auto=b.get("auto") is True)
+        elif parts == ["disconnect"]:
+            host.disconnect()
+        elif parts == ["prompt"]:
+            host.prompt(str(b.get("text") or ""), b.get("context", True) is not False)
+        elif parts == ["cancel"]:
+            host.cancel()
+        elif parts == ["new"]:
+            host.new_conversation()
+        elif parts == ["mode"]:
+            host.set_mode(str(b.get("mode") or ""))
+        elif parts == ["config"]:
+            host.set_config(str(b.get("id") or ""), b.get("value"))
+        elif parts == ["permission"]:
+            host.answer(str(b.get("item") or ""), str(b.get("option") or ""))
+        elif parts == ["auth"]:
+            host.authenticate(str(b.get("method") or ""))
+        else:
+            return self._err(404, "no such API")
+        return self._json({"ok": True, "meta": host.meta()})
 
 
 def _downloads_dir() -> Path:

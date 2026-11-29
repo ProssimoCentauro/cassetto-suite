@@ -620,8 +620,8 @@ function renderSide() {
   }
 }
 function renderKey() {
-  const k = $('#key'); k.textContent = '';
-  const row = (svg, b, t) => { const li = el('li'); li.innerHTML = svg; const d = el('div'); d.append(el('b', '', b), document.createTextNode(' ' + t)); li.append(d); k.append(li); };
+  const ks = [$('#key'), $('#key-pop')]; for (const k of ks) k.textContent = '';
+  const row = (svg, b, t) => { for (const k of ks) { const li = el('li'); li.innerHTML = svg; const d = el('div'); d.append(el('b', '', b), document.createTextNode(' ' + t)); li.append(d); k.append(li); } };
   row('<svg viewBox="0 0 26 14"><rect x="3" y="2" width="20" height="10" rx="1" fill="none" stroke="var(--ink)" stroke-width="1.5"/></svg>', 'In the game', 'solid outline');
   row('<svg viewBox="0 0 26 14"><rect x="3" y="2" width="20" height="10" rx="1" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="3 2"/></svg>', 'Planned', 'dashed: ready to build, or an idea');
   row('<svg viewBox="0 0 26 14"><rect x="3" y="2" width="20" height="10" rx="1" fill="none" stroke="var(--danger)" stroke-width="1.5" stroke-dasharray="3 2"/></svg>', 'To delete', 'goes when you build');
@@ -775,7 +775,7 @@ function worldInspector(box) {
           if (s.away && s.away[ph]) s.away[ph] = s.away[ph].filter((q) => q !== who);
           if (!s.people[ph].includes(who)) s.people[ph].push(who);
         }
-      }), when ? `Adds ${nmw} to People here in ${sc ? sc.name : scene} in ${whenNm}` : `Adds ${nmw} to People here in ${sc ? sc.name : scene} in every state`);
+      }), when ? `Adds ${nmw} to Characters here in ${sc ? sc.name : scene} in ${whenNm}` : `Adds ${nmw} to Characters here in ${sc ? sc.name : scene} in every state`);
       fixes.append(f);
       const refs = it.fix.steps || [];
       if (CS && refs.length) {
@@ -1261,9 +1261,17 @@ function chipsToggle(all, on, change, label = cap) {
   return c;
 }
 
+// A character's name on a chip: in Cassetto it opens their sheet in Characters.
+function whoLabel(id, name) {
+  if (!CS) return document.createTextNode(name);
+  const b = el('button', 'who', name); b.type = 'button'; b.title = `Open ${name}’s sheet in Characters`;
+  b.addEventListener('click', (e) => { e.stopPropagation(); flushSave(); CS.navigate('characters', { character: id }); });
+  return b;
+}
+
 function peopleSection(s, ws) {
   const M = S.M;
-  const sec = section('People here');
+  const sec = section('Characters here');
   // rows: "Always", then each group of the act with its states (someone in a state of a group is here when
   // that state is on, whatever the other groups are; in states of two groups, when both are on)
   const sts = model.statesOf(M, s.act);
@@ -1288,7 +1296,7 @@ function peopleSection(s, ws) {
     });
     for (const id of game) {
       const name = firstName((M.people.get(id) || {}).name) || id;
-      const c = el('span', 'chip game' + (away.has(id) ? ' away' : ''), name);
+      const c = el('span', 'chip game' + (away.has(id) ? ' away' : '')); c.append(whoLabel(id, name));
       if (away.has(id)) {
         c.title = 'In the game here, but the plan takes them out: change it in Godot';
         c.append(btn('↺', 'x', () => setAway(id, false), `Keep ${name} here`));
@@ -1301,18 +1309,23 @@ function peopleSection(s, ws) {
     const plan = (s.people && s.people[ph || 'any']) || [];
     for (const id of plan) {
       if (game.has(id)) continue;
-      const c = el('span', 'chip', firstName((M.people.get(id) || {}).name) || id); c.title = 'Planned';
+      const c = el('span', 'chip'); c.append(whoLabel(id, firstName((M.people.get(id) || {}).name) || id)); c.title = 'Planned';
       const x = btn('×', 'x', () => edit((w) => { const sc = ws(); sc.people[ph || 'any'] = (sc.people[ph || 'any'] || []).filter((q) => q !== id); }), 'Take them out of here');
       c.append(x); row.append(c);
     }
     const add = el('select', 'add-person');
-    { const o = el('option', '', '+ person'); o.value = ''; add.append(o); }
+    { const o = el('option', '', '+ character'); o.value = ''; add.append(o); }
     for (const p of S.world.people) { if (game.has(p.id) || plan.includes(p.id)) continue; const o = el('option', '', firstName(p.name)); o.value = p.id; add.append(o); }
-    { const o = el('option', '', 'Someone new…'); o.value = '__new'; add.append(o); }
+    { const o = el('option', '', 'A new character…'); o.value = '__new'; add.append(o); }
     add.addEventListener('change', () => {
       let id = add.value; if (!id) return;
       edit((w) => {
-        if (id === '__new') { id = 'person_' + Math.random().toString(36).slice(2, 6); w.people.push({ id, name: 'New person' }); toast('Added “New person”: name them in World settings.', { label: 'Open settings', run: openSettings }); }
+        if (id === '__new') {
+          id = 'person_' + Math.random().toString(36).slice(2, 6); w.people.push({ id, name: 'New character' });
+          const made = id;
+          if (CS) toast('Added “New character”: give them a name and a sheet in Characters.', { label: 'Open Characters', run: () => { flushSave(); CS.navigate('characters', { character: made }); } });
+          else toast('Added “New character”: name them in World settings.', { label: 'Open settings', run: openSettings });
+        }
         const sc = w.scenes.find((q) => q.id === s.id);
         const k = ph || 'any';
         sc.people[k] = [...new Set([...(sc.people[k] || []), id])];
@@ -1322,7 +1335,7 @@ function peopleSection(s, ws) {
     grid.append(row);
   }
   sec.append(grid);
-  sec.append(el('span', 'none', s.inGame ? 'Grey chips come from the game (talk hotspots and characters drawn in the scene); add the ones you plan. × takes someone out; for a grey chip that is a plan to change in Godot, and ↺ undoes it.' : sts.length ? 'Who you plan to put here: always, or in some states (in states of two groups: when both are on). × takes someone out.' : 'Who you plan to put here. × takes someone out. Give the act groups of states (World settings) to say who is here when.'));
+  sec.append(el('span', 'none', (s.inGame ? 'Grey chips come from the game (talk hotspots and characters drawn in the scene); add the ones you plan. × takes someone out; for a grey chip that is a plan to change in Godot, and ↺ undoes it.' : sts.length ? 'Who you plan to put here: always, or in some states (in states of two groups: when both are on). × takes someone out.' : 'Who you plan to put here. × takes someone out. Give the act groups of states (World settings) to say who is here when.') + (CS ? ' A name opens their sheet in Characters.' : '')));
   return sec;
 }
 
@@ -1609,7 +1622,7 @@ async function openSettings() {
     };
     drawActs(); body.append(actsF);
     // groups of states: what changes over time, for one act or several ("Weather" on acts 1 and 2: it rains on both)
-    const groups = el('div', 'listed'); const groupsF = field('States', groups, 'Groups of states: what changes over time. A group has one state on at a time (Weather: sun or rain; Story: before or after the fallout), and holds for the acts you tick: the same state is on in all of them. People, ways, scenes and puzzle charts can differ from one state to the next.');
+    const groups = el('div', 'listed'); const groupsF = field('States', groups, 'Groups of states: what changes over time. A group has one state on at a time (Weather: sun or rain; Story: before or after the fallout), and holds for the acts you tick: the same state is on in all of them. Characters, ways, scenes and puzzle charts can differ from one state to the next.');
     const allIds = () => new Set(w.groups.flatMap((g) => [g.id, ...g.states.map((s) => s.id)]));
     const drawGroups = () => {
       groups.textContent = '';
@@ -1674,7 +1687,7 @@ async function openSettings() {
     };
     drawAreas(); body.append(areasF);
     // people
-    const ppl = el('div', 'listed'); const pplF = field('People', ppl, 'Who can be placed in scenes. Ids match the game’s characters/<id>/ folders.');
+    const ppl = el('div', 'listed'); const pplF = field('Characters', ppl, CS ? 'Who can be placed in scenes. Ids match the game’s characters/<id>/ folders. Their sheets (who they are, their looks, arcs and relations) are in Characters.' : 'Who can be placed in scenes. Ids match the game’s characters/<id>/ folders.');
     const drawPeople = () => {
       ppl.textContent = '';
       w.people.forEach((p, i) => {
@@ -1682,14 +1695,17 @@ async function openSettings() {
         const id = el('input', 'mono'); id.value = p.id; id.addEventListener('change', () => {
           const v = id.value.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_'); if (!v || w.people.some((q) => q !== p && q.id === v)) { id.value = p.id; return; }
           for (const s of w.scenes) for (const g of [s.people, s.away]) for (const k of Object.keys(g || {})) g[k] = g[k].map((q) => (q === p.id ? v : q));
+          const from = [...idMoves.entries()].find(([, now]) => now === p.id); idMoves.set(from ? from[0] : p.id, v);
           p.id = v;
         });
         const n = el('input'); n.value = p.name; n.addEventListener('input', () => { p.name = n.value; });
         const x = btn('×', 'btn icon small', () => { for (const s of w.scenes) for (const g of [s.people, s.away]) for (const k of Object.keys(g || {})) g[k] = g[k].filter((q) => q !== p.id); w.people.splice(i, 1); drawPeople(); }, 'Remove');
         row.append(id, n, x); ppl.append(row);
       });
-      ppl.append(btn('Add a person', 'btn small', () => { w.people.push({ id: 'person_' + Math.random().toString(36).slice(2, 6), name: '' }); drawPeople(); }));
+      ppl.append(btn('Add a character', 'btn small', () => { w.people.push({ id: 'person_' + Math.random().toString(36).slice(2, 6), name: '' }); drawPeople(); }));
+      if (CS) ppl.append(btn('Open Characters', 'btn small', () => { closeModal(); CS.navigate('characters'); }, 'The cast with their sheets'));
     };
+    const idMoves = new Map();     // a character's id changed here: first id -> the id now (the puzzle steps and sheets follow on Save)
     drawPeople(); body.append(pplF);
     const foot = el('div', 'modal-foot'); const l = el('div', 'l'), r = el('div', 'r');
     if (!CS) l.append(armed('Delete this world', 'Click again: it goes to Plastico’s trash', async () => {
@@ -1705,6 +1721,14 @@ async function openSettings() {
         for (const l of x.links) { const wl = w.links.find((q) => q.id === l.id); if (wl) l.open = wl.open; }
       });
       closeModal();
+      const moves = [...idMoves].filter(([a, b]) => a !== b && w.people.some((p) => p.id === b));
+      if (moves.length && CS) {        // the steps with them and their sheets follow the new ids
+        await flushSave();
+        for (const [a, b] of moves) {
+          try { await CS.call('puzzles.rename_person', a, b); } catch (e) { /* no Puzzle Charts */ }
+          try { await CS.call('characters.rename_person', a, b); } catch (e) { /* no Characters */ }
+        }
+      }
       if (relink) { await flushSave(); await loadWorld(S.wid, { keepView: false }); }
       S.worlds = (await api('GET', '/api/worlds')).worlds; renderSide();
     }));
@@ -1842,6 +1866,11 @@ $('#z-in').addEventListener('click', () => view.zoom(0.75));
 $('#z-out').addEventListener('click', () => view.zoom(1.33));
 $('#z-fit').addEventListener('click', () => view.fit());
 $('#z-top').addEventListener('click', () => toggleTop());
+// the key, from the corner of the stage (inside Cassetto, where there is no side column)
+function keyOn(on) { $('#keycard').hidden = !on; $('#z-key').setAttribute('aria-pressed', String(on)); }
+$('#z-key').addEventListener('click', (e) => { e.stopPropagation(); keyOn($('#keycard').hidden); });
+document.addEventListener('pointerdown', (e) => { if (!$('#keycard').hidden && !(e.target.closest && e.target.closest('#z-key, #keycard'))) keyOn(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#keycard').hidden) keyOn(false); });
 $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') closeModal(); });
 function toggleTop() { S.ui.top = !S.ui.top; $('#z-top').setAttribute('aria-pressed', S.ui.top); view.setTop(S.ui.top); }
 
@@ -1903,7 +1932,7 @@ window.addEventListener('focus', () => { if ($('#modal').hidden && !S.dirty && !
 if (CS) {
   const quiet = () => $('#modal').hidden && !S.dirty && !S.saving;
   CS.on('puzzles.changed', () => { if (quiet()) refresh(false); });
-  CS.on('world.changed', (ev) => { if ((ev.source !== 'plastico' || (ev.data && ev.data.by === 'suite')) && quiet()) refresh(false); });
+  CS.on('world.changed', (ev) => { if ((ev.source !== 'plastico' || (ev.data && (ev.data.by === 'suite' || ev.data.by === 'agent'))) && quiet()) refresh(false); });
   CS.on('activate', () => {
     if (S.fitOnShow) { S.fitOnShow = false; requestAnimationFrame(() => view.fit()); }
     if (quiet()) refresh(false);
@@ -1935,7 +1964,21 @@ if (CS) {
     navigate: async (t) => {
       if (!t) return;
       for (let i = 0; i < 50 && !S.world; i++) await new Promise((r) => setTimeout(r, 100));
-      if (t.act && S.world && !t.scene) {
+      if (!S.world) return;
+      // from the project tree: the World settings, an area picked out, a new scene in an act
+      if (t.settings) { if ($('#modal').hidden) openSettings(); return; }
+      if (t.area != null) {
+        S.ui.area = S.world.areas.some((a) => a.id === t.area) ? t.area : '';
+        if (S.sel) select(null);
+        renderSide(); refreshHighlight(); renderInspector(); return;
+      }
+      if (t.add) {
+        const a = t.add.act;
+        if (a && a !== S.ui.act && S.world.acts.some((x) => x.id === a)) { showAct(a); select(null); renderSide(); renderView(); view.fit(); }
+        if ($('#modal').hidden) openAddScene();
+        return;
+      }
+      if (t.act && !t.scene) {
         showAct(t.act); select(null); renderSide(); renderView(); view.fit(); return;
       }
       if (!t.scene) return;

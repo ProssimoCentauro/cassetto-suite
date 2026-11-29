@@ -251,6 +251,8 @@ h2,h3{margin:0;text-wrap:balance}
 .chip.game{cursor:default;border-style:solid;background:var(--surface-2)}
 .chip .x{display:inline-grid;place-items:center;width:20px;height:20px;margin-right:-6px;border:0;border-radius:10px;background:none;padding:0;cursor:pointer;color:inherit;font-size:15px;line-height:1;opacity:.75}
 .chip .x:hover{opacity:1;background:var(--line)}
+.chip .who{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
+.chip .who:hover{text-decoration-color:currentColor}
 .chip.away{opacity:.6;text-decoration:line-through;border-style:dashed}
 .chip.away .x{text-decoration:none}
 .chip small{font-size:10px;color:var(--muted)}
@@ -385,6 +387,18 @@ h2,h3{margin:0;text-wrap:balance}
 /* inside Cassetto: the shell owns the project (one world per project), and steps open in Puzzle Charts */
 .in-cassetto .side-head,.in-cassetto #world-list{display:none}
 .in-cassetto .app{padding-top:2px}
+/* inside Cassetto the project tree is the way around (acts, areas, scenes): no column of its own, and the key
+   opens from the corner of the stage */
+.only-cassetto{display:none}
+.in-cassetto .only-cassetto{display:inline-flex}
+.in-cassetto .side,.in-cassetto #btn-drawer,.in-cassetto #scrim{display:none!important}
+.in-cassetto .app{grid-template-columns:minmax(0,1fr) 330px;grid-template-areas:"head head" "stage insp"}
+@media (max-width:1180px){.in-cassetto .app{grid-template-columns:minmax(0,1fr) 300px}}
+@media (max-width:719px){.in-cassetto .app{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "stage"}}
+.keycard{right:12px;bottom:56px;width:min(290px,calc(100% - 24px));max-height:calc(100% - 120px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:12px 14px}
+.keycard h3{font:600 10px/1.2 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
+.keycard p{margin:11px 0 0;padding-top:10px;border-top:1px solid var(--line-2);font-size:12px;line-height:1.45;color:var(--muted)}
+.zoom #z-key[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
 .steps li.link{cursor:pointer;border-radius:5px}
 .steps li.link:hover,.steps li.link:focus-visible{background:var(--surface-2)}
 .steps + .btn{margin-top:8px}

@@ -1,0 +1,855 @@
+"""The agent working with the open project: one ACP session at a time, its conversation, and what the panel asks.
+
+The conversation lives here, not in a page: every module's panel draws the same one, so moving from Plastico to
+Characters keeps it. Pages follow it by long polling (`wait`), like the project's events: each item of the
+conversation carries the sequence number of its last change, so a page asks for what changed after the last one it
+saw. A new conversation starts a new `epoch`, and pages that saw an older one draw it all again.
+
+The agent is started when the person first writes (or presses Connect), in the linked Godot game's folder if the
+project has one, else the project's; it gets Cassetto's MCP server and the ones set in the panel. It stops when the
+project closes or Cassetto quits. The conversation of each project is kept in the config folder
+(agent/<project id>.json), so it is there again next time; an agent that can load sessions picks it up where it was.
+"""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from ... import __version__
+from ...paths import config_dir
+from ..project import _write_json
+from . import registry
+from .acp import Closed, Connection, RpcError
+
+PROTOCOL = 1
+KEEP_ITEMS = 400
+TEXT_MAX = 60_000
+INIT_TIMEOUT = 300.0        # npx may download the agent first
+
+PREAMBLE = (
+    "You are working inside Cassetto, a desktop suite for designing games (Plastico: the world as a 3D model of "
+    "scenes and ways; Puzzle Charts: puzzle dependency charts; Characters: the cast). The person is looking at it "
+    "now, and your messages show in a panel beside their work. Cassetto's MCP server (\"cassetto\") reads and "
+    "changes their project: call cassetto_project first, change the project through its tools rather than its "
+    "files (they see every change at once), and use cassetto_show to point them at something. "
+    "{godot}Keep answers short: the panel is narrow.")
+
+
+# Tools agents use to find their other tools or keep their own lists: nothing for the person to see
+PLUMBING = {"ToolSearch", "TodoWrite", "TodoRead"}
+# what each module's tools work on, to show it
+SHOWS = {"plastico": "scene", "puzzles": "chart", "characters": "character"}
+_PREAMBLE_RE = re.compile(r"You are working inside Cassetto,.*?Keep answers short: the panel is narrow\.\s*", re.S)
+_CONTEXT_RE = re.compile(r"\[Cassetto: [^\]\n]*\]\s*")
+
+
+def _split_user(raw: str) -> tuple[str, str]:
+    """A message of the person's as the agent tells it back (loading a conversation): what they wrote, and the
+    context that went with it, without Cassetto's words to the agent."""
+    raw = _PREAMBLE_RE.sub("", raw)
+    m = _CONTEXT_RE.search(raw)
+    ctx = m.group(0).strip() if m else ""
+    return _CONTEXT_RE.sub("", raw).strip(), ctx
+
+
+def _label_of(ctx: str) -> str:
+    """The context sent with a message ("[Cassetto: project "P"; looking at Puzzle Charts; act 1; states game:
+    midnight; chart act1 (Act 1)]"), in the words the panel shows: "Puzzle Charts · Act 1 · Midnight · Act 1"."""
+    out = []
+    for b in ctx.strip()[len("[Cassetto: "):].rstrip("]").split(";"):
+        b = b.strip()
+        if not b or b.startswith("project "):
+            continue
+        if b.startswith("looking at "):
+            out.append(b[len("looking at "):])
+        elif b.startswith("act "):
+            out.append("Act " + b[4:])
+        elif b.startswith("states "):
+            out += [x.split(":", 1)[-1].strip().replace("_", " ").capitalize() for x in b[7:].split(",") if x.strip()]
+        else:
+            m = re.match(r"^\w+ \S+ \((.+)\)$", b)
+            out.append(m.group(1).strip() if m else b.split(" ", 1)[-1])
+    return " · ".join(out)
+
+
+def _which_tool(title: str) -> tuple[str, str]:
+    """(server, tool) of an MCP tool call, from its title as agents write it: "mcp__cassetto__chart_get" (Claude),
+    "cassetto: chart_get" (Claude's ACP adapter), "chart_get (cassetto MCP Server)" (Gemini)…; ("", "") if not one."""
+    t = (title or "").strip()
+    for pat in (r"^mcp__(.+?)__(\w+)$", r"^([\w.-]+): ?(\w+)$", r"^(\w+) \(([\w.-]+) MCP Server\)$"):
+        m = re.match(pat, t, re.I)
+        if m:
+            a, b = m.group(1), m.group(2)
+            return (b, a) if "MCP Server" in pat else (a, b)
+    return "", ""
+
+
+def _result_text(raw) -> str:
+    """A tool's result for people: MCP's [{type: text, text}] joined, JSON laid out."""
+    if isinstance(raw, list) and all(isinstance(b, dict) for b in raw):
+        texts = [str(b.get("text") or "") for b in raw if b.get("type") == "text"]
+        raw = "\n".join(texts) if texts else raw
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return _trim(raw, 6000)
+    return _trim(raw, 6000)
+
+
+def _parsed(raw):
+    if isinstance(raw, list):
+        raw = "\n".join(str(b.get("text") or "") for b in raw if isinstance(b, dict) and b.get("type") == "text")
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _now() -> int:
+    return int(time.time() * 1000)
+
+
+def _text_of(block) -> str:
+    """The text of an ACP content block, or a short stand-in for what isn't text."""
+    if not isinstance(block, dict):
+        return ""
+    t = block.get("type")
+    if t == "text":
+        return str(block.get("text") or "")
+    if t == "resource_link":
+        return f"[{block.get('name') or block.get('uri') or 'link'}]"
+    if t == "resource":
+        r = block.get("resource") or {}
+        return str(r.get("text") or f"[{r.get('uri') or 'resource'}]")
+    if t in ("image", "audio"):
+        return f"[{t}]"
+    return ""
+
+
+def _trim(v, n=8000):
+    """A value cut to a size the panel can carry."""
+    if v is None:
+        return None
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=1)
+    return s if len(s) <= n else s[:n] + f"\n… ({len(s) - n} more characters)"
+
+
+def _tool_content(lst) -> list[dict]:
+    out = []
+    for c in lst or []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("type") == "content":
+            t = _text_of(c.get("content"))
+            if t:
+                out.append({"type": "text", "text": _trim(t)})
+        elif c.get("type") == "diff":
+            out.append({"type": "diff", "path": str(c.get("path") or ""), "old": _trim(c.get("oldText"), 20000),
+                        "new": _trim(c.get("newText"), 20000)})
+        elif c.get("type") == "terminal":
+            out.append({"type": "terminal", "id": str(c.get("terminalId") or "")})
+    return out
+
+
+class AgentHost:
+    def __init__(self, core, port_fn):
+        self.core = core
+        self.port_fn = port_fn
+        self._cond = threading.Condition(threading.RLock())
+        self.seq = 0
+        self.epoch = secrets.token_hex(4)
+        self.items: list[dict] = []
+        self._by_id: dict[str, dict] = {}
+        self._tool_items: dict[str, dict] = {}
+        self._perm_rpc: dict[str, tuple] = {}     # permission item id -> (connection, request id)
+        self.conn: Connection | None = None
+        self.status = "off"          # off | starting | ready | busy | auth | error
+        self.error = ""
+        self.agent: dict | None = None
+        self.agent_info: dict = {}
+        self.caps: dict = {}
+        self.session_id = ""
+        self.cwd = ""
+        self.modes: dict | None = None
+        self.config_options: list = []
+        self.commands: list = []
+        self.auth_methods: list = []
+        self.title = ""
+        self.usage: dict | None = None
+        self.mcp: list[str] = []
+        self.project_id = ""
+        self._queued: list[tuple[str, bool, str]] = []   # messages written before the agent was ready
+        self._fresh = True            # the next prompt is the session's first: it gets the preamble
+        self._last_msg: dict[str, str] = {}   # update kind -> the id of the item its chunks go to
+        self._chosen_cache: tuple = (None, None)
+        self._auto_for = None          # the project the agent was started for by itself (once)
+        self._raw_user: dict[str, str] = {}   # replayed messages as the agent tells them (see _split_user)
+        self._tools_by_name: dict = {}
+        self._loading = False
+
+    # --- what the panel reads ---
+    def _bump(self, item: dict | None = None) -> None:
+        self.seq += 1
+        if item is not None:
+            item["seq"] = self.seq
+        self._cond.notify_all()
+
+    def _chosen(self) -> dict | None:
+        """The agent picked in the settings (what the panel names before it is started)."""
+        try:
+            f = registry.path()
+            stamp = f.stat().st_mtime if f.exists() else 0
+        except OSError:
+            stamp = 0
+        if self._chosen_cache[0] != stamp:
+            st = registry.load()
+            a = registry.find(st["agent"], st) if st["agent"] else None
+            self._chosen_cache = (stamp, {"id": a["id"], "name": a["name"], "how": ""} if a else None)
+        return self._chosen_cache[1]
+
+    def meta(self) -> dict:
+        return {"status": self.status, "error": self.error, "agent": self.agent or self._chosen(), "agent_info": self.agent_info,
+                "session": self.session_id, "cwd": self.cwd, "modes": self.modes, "config": self.config_options,
+                "commands": self.commands, "auth": self.auth_methods, "title": self.title, "usage": self.usage,
+                "mcp": self.mcp, "queued": len(self._queued), "project": self.project_id,
+                "can_load": bool((self.caps or {}).get("loadSession"))}
+
+    def wait(self, after: int, epoch: str, timeout: float) -> dict:
+        self._follow_project()
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            while self.seq <= after and epoch == self.epoch:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._cond.wait(left)
+            reset = epoch != self.epoch
+            items = self.items if reset else [i for i in self.items if i.get("seq", 0) > after]
+            return {"seq": self.seq, "epoch": self.epoch, "reset": reset, "meta": self.meta(),
+                    "items": json.loads(json.dumps(items))}
+
+    # --- items ---
+    def _add(self, item_type: str, **fields) -> dict:
+        it = {"id": "i" + secrets.token_hex(5), "type": item_type, "time": _now(), **fields}
+        self.items.append(it)
+        self._by_id[it["id"]] = it
+        if len(self.items) > KEEP_ITEMS:
+            for old in self.items[: len(self.items) - KEEP_ITEMS]:
+                self._by_id.pop(old["id"], None)
+            self.items = self.items[-KEEP_ITEMS:]
+        self._bump(it)
+        return it
+
+    def _notice(self, text: str, level: str = "info") -> None:
+        self._add("notice", level=level, text=text)
+
+    def _clear(self) -> None:
+        self.items, self._by_id, self._tool_items, self._last_msg, self._raw_user = [], {}, {}, {}, {}
+        self.epoch = secrets.token_hex(4)
+        self._bump()
+
+    # --- the project ---
+    def _store(self, pid: str) -> Path:
+        return config_dir() / "agent" / f"{pid}.json"
+
+    def _follow_project(self) -> None:
+        """When the project changes: stop the agent and show that project's own conversation."""
+        p = self.core.project
+        pid = p.id if p else ""
+        if pid == self.project_id:
+            return
+        with self._cond:
+            if pid == self.project_id:
+                return
+            self.disconnect(quiet=True)
+            self.project_id = pid
+            self._clear()
+            saved = self._read_store(pid) if pid else {}
+            for it in saved.get("items") or []:
+                if isinstance(it, dict) and it.get("type") in ("user", "agent", "thought", "tool", "plan", "notice"):
+                    it = {**it}
+                    self.items.append(it)
+                    self._by_id[it["id"]] = it
+            self.title = saved.get("title", "")
+            self._bump()
+
+    def _read_store(self, pid: str) -> dict:
+        try:
+            d = json.loads(self._store(pid).read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save(self) -> None:
+        with self._cond:
+            if not self.project_id:
+                return
+            keep = [i for i in self.items if i["type"] != "permission"][-KEEP_ITEMS:]
+            data = {"format": "cassetto.conversation", "version": 1, "agent": (self.agent or {}).get("id", ""),
+                    "session": self.session_id, "cwd": self.cwd, "title": self.title, "saved": _now(), "items": keep}
+        try:
+            _write_json(self._store(self.project_id), data)
+        except OSError:
+            pass
+
+    def project_closing(self) -> None:
+        self.save()
+        self.disconnect(quiet=True)
+
+    # --- starting ---
+    def connect(self, agent_id: str = "", auto: bool = False) -> None:
+        """Starts the agent. `auto`: the panel is on screen and an agent was picked before: start it so it is ready
+        (once per project while Cassetto runs; never after it stopped or failed)."""
+        self._follow_project()
+        if self.core.project is None:
+            raise ValueError("Open a project first.")
+        settings = registry.load()
+        if auto:
+            with self._cond:
+                if self.status != "off" or self._auto_for == self.project_id or not settings["agent"]:
+                    return
+                self._auto_for = self.project_id
+        agent_id = agent_id or settings["agent"] or next((a["id"] for a in registry.agents(settings) if a["ready"]), "")
+        if not agent_id:
+            raise ValueError("No agent can start on this computer yet: install one (the panel's settings list them).")
+        a = registry.find(agent_id, settings)
+        if a is None:
+            raise ValueError(f"Cassetto doesn't know the agent {agent_id}.")
+        with self._cond:
+            if self.status in ("starting", "ready", "busy", "auth") and self.agent and self.agent["id"] == agent_id:
+                return
+            self.disconnect(quiet=True, keep_queue=True)
+            if settings["agent"] != agent_id:
+                registry.save({**settings, "agent": agent_id})
+            how = registry.launch(a)
+            self.agent = {"id": a["id"], "name": a["name"], "how": how["how"]}
+            if not how["argv"]:
+                self.status, self.error = "error", how["how"]
+                self._bump()
+                return
+            self.status, self.error = "starting", ""
+            self._bump()
+        threading.Thread(target=self._start, args=(how, settings), name="acp-start", daemon=True).start()
+
+    def _start(self, how: dict, settings: dict) -> None:
+        p = self.core.project
+        if p is None:
+            return
+        g = (self.core.optional("world.catalog") or {}).get("godot", "")
+        cwd = g if g and Path(g).is_dir() else str(p.path)
+        holder: dict = {}
+        try:
+            conn = Connection(how["argv"], cwd, {"PATH": registry.env_path(), **how["env"]},
+                              on_notify=lambda m, prm: self._on_notify(holder.get("c"), m, prm),
+                              on_request=lambda mid, m, prm: self._on_request(holder.get("c"), mid, m, prm),
+                              on_exit=lambda code: self._on_exit(holder.get("c"), code))
+        except OSError as e:
+            self._fail(f"Couldn't start {self.agent['name']}: {e}")
+            return
+        holder["c"] = conn
+        with self._cond:
+            if self.status != "starting" or self.conn is not None:     # disconnected meanwhile
+                threading.Thread(target=conn.close, daemon=True).start()
+                return
+            self.conn, self.cwd = conn, cwd
+        try:
+            init = conn.request("initialize", {
+                "protocolVersion": PROTOCOL,
+                "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
+                "clientInfo": {"name": "cassetto", "title": "Cassetto", "version": __version__}}, timeout=INIT_TIMEOUT)
+            if init.get("protocolVersion") != PROTOCOL:
+                raise RpcError(-32600, f"{self.agent['name']} speaks ACP version {init.get('protocolVersion')}; "
+                                       f"Cassetto speaks version {PROTOCOL}.")
+            with self._cond:
+                self.caps = init.get("agentCapabilities") or {}
+                self.agent_info = init.get("agentInfo") or {}
+                self.auth_methods = [m for m in init.get("authMethods") or [] if isinstance(m, dict) and m.get("id")]
+            self._open_session(settings)
+        except RpcError as e:
+            if e.code == -32000:
+                with self._cond:
+                    self.status, self.error = "auth", str(e) or "The agent needs you to sign in."
+                    self._bump()
+                return
+            self._fail(self._why(e))
+
+    def _why(self, e: Exception) -> str:
+        tail = [l for l in list(self.conn.log)[-6:] if l.strip()] if self.conn else []
+        return str(e) + (("\n" + "\n".join(tail)) if tail and isinstance(e, Closed) else "")
+
+    def _open_session(self, settings: dict | None = None) -> None:
+        settings = settings or registry.load()
+        conn = self.conn
+        if conn is None:
+            return
+        servers, skipped = registry.mcp_servers(settings, self.port_fn())
+        with self._cond:
+            self.mcp = [s["name"] for s in servers]
+        for s in skipped:
+            self._notice(f"Not connected: {s}.", "warn")
+        saved = self._read_store(self.project_id)
+        res = None
+        if saved.get("session") and saved.get("agent") == (self.agent or {}).get("id") and (self.caps or {}).get("loadSession"):
+            with self._cond:
+                self._clear()           # the agent tells the conversation again as it loads it
+                self._loading = True
+            try:
+                res = conn.request("session/load", {"sessionId": saved["session"], "cwd": self.cwd, "mcpServers": servers})
+                sid = saved["session"]
+            except RpcError as e:
+                if e.code == -32000:
+                    raise
+                res = None
+            finally:
+                self._loading = False
+        if res is None:
+            res = conn.request("session/new", {"cwd": self.cwd, "mcpServers": servers})
+            sid = str(res.get("sessionId") or "")
+            if not sid:
+                raise RpcError(-32603, "The agent gave no session.")
+            with self._cond:
+                if self.items and saved.get("session"):
+                    self._notice(f"A new conversation with {self.agent['name']}: it doesn't remember the one above.")
+        with self._cond:
+            if self.conn is not conn:
+                return
+            self.session_id = sid
+            self.modes = res.get("modes") if isinstance(res.get("modes"), dict) else None
+            self.config_options = res.get("configOptions") if isinstance(res.get("configOptions"), list) else []
+            self.status, self.error, self._fresh = "ready", "", res is not None and "sessionId" in res
+            self._bump()
+        self.save()
+        self._drain()
+
+    def authenticate(self, method_id: str) -> None:
+        conn = self.conn
+        if conn is None or self.status != "auth":
+            raise ValueError("The agent isn't waiting for a sign-in.")
+        with self._cond:
+            self.status, self.error = "starting", ""
+            self._bump()
+
+        def run():
+            try:
+                conn.request("authenticate", {"methodId": method_id}, timeout=600)
+                self._open_session()
+            except RpcError as e:
+                with self._cond:
+                    self.status, self.error = ("auth", str(e)) if e.code == -32000 else ("error", self._why(e))
+                    self._bump()
+        threading.Thread(target=run, daemon=True).start()
+
+    def _fail(self, why: str) -> None:
+        with self._cond:
+            self.status, self.error = "error", why
+            conn, self.conn = self.conn, None
+            self._bump()
+        if conn:
+            threading.Thread(target=conn.close, daemon=True).start()
+
+    def disconnect(self, quiet: bool = False, keep_queue: bool = False) -> None:
+        with self._cond:
+            conn, self.conn = self.conn, None
+            for iid in list(self._perm_rpc):
+                self._settle_permission(iid, None)
+            self.status, self.error, self.session_id = "off", "", ""
+            self.modes, self.config_options, self.commands, self.auth_methods, self.usage = None, [], [], [], None
+            if not keep_queue:
+                self._queued = []
+            self._bump()
+        if conn:
+            threading.Thread(target=conn.close, daemon=True).start()
+
+    def _on_exit(self, c, code) -> None:
+        with self._cond:
+            if c is None or c is not self.conn:
+                return          # one we stopped
+            log = [l for l in list(c.log)[-8:] if l.strip()]
+            self.conn = None
+            for iid in list(self._perm_rpc):
+                self._settle_permission(iid, None)
+            self.status = "error"
+            self.error = f"{(self.agent or {}).get('name', 'The agent')} stopped" + (f" (exit code {code})" if code else "") + \
+                (":\n" + "\n".join(log) if log else ".")
+            self._bump()
+        self.save()
+
+    # --- talking ---
+    def context_text(self) -> str:
+        p = self.core.project
+        if p is None:
+            return ""
+        s = self.core.on_screen or {}
+        names = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters"}
+        bits = [f"project \"{p.name}\""]
+        if s.get("module"):
+            bits.append(f"looking at {names.get(s['module'], s['module'])}")
+        if s.get("act") and s["act"] != "all":
+            bits.append(f"act {s['act']}")
+        if s.get("states"):
+            bits.append("states " + ", ".join(f"{g}: {st}" for g, st in s["states"].items() if st))
+        sel = s.get("selected") or {}
+        for k in ("scene", "chart", "step", "character"):
+            if sel.get(k):
+                bits.append(f"{k} {sel[k]}" + (f" ({sel.get(k + '_name')})" if sel.get(k + "_name") else ""))
+        return "[Cassetto: " + "; ".join(bits) + "]"
+
+    def context_label(self) -> str:
+        """What went with a message, for the person: "Puzzle Charts · Act 1 · Midnight · Act 1 (chart)"."""
+        s = self.core.on_screen or {}
+        names = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters"}
+        bits = [names.get(s.get("module") or "", s.get("module") or "")]
+        if s.get("act") and s["act"] != "all":
+            bits.append(f"Act {s['act']}")
+        bits += [str(st).replace("_", " ").capitalize() for st in (s.get("states") or {}).values() if st]
+        sel = s.get("selected") or {}
+        for k in ("scene", "chart", "character"):
+            if sel.get(k):
+                bits.append(str(sel.get(k + "_name") or sel[k]).strip())
+        return " · ".join(b for b in bits if b)
+
+    def prompt(self, text: str, context: bool = True) -> None:
+        text = str(text or "").strip()[:TEXT_MAX]
+        if not text:
+            raise ValueError("Nothing to send.")
+        self._follow_project()
+        with self._cond:
+            ctx = self.context_text() if context else ""
+            self._add("user", text=text, context=ctx, label=self.context_label() if context else "")
+            if self.status == "busy" or self.status in ("starting", "auth"):
+                self._queued.append((text, context, ctx))
+                self._bump()
+                return
+            if self.status in ("off", "error") or self.conn is None:
+                self._queued.append((text, context, ctx))
+                self._bump()
+                start = True
+            else:
+                start = False
+        if start:
+            try:
+                self.connect()
+            except ValueError as e:
+                with self._cond:
+                    self._queued = []
+                    self.status, self.error = "error", str(e)
+                    self._bump()
+            return
+        self._send(text, ctx)
+
+    def _drain(self) -> None:
+        with self._cond:
+            if self.status != "ready" or not self._queued:
+                return
+            text, _ctx_on, ctx = self._queued.pop(0)
+        self._send(text, ctx)
+
+    def _send(self, text: str, ctx: str) -> None:
+        with self._cond:
+            conn = self.conn
+            if conn is None or not self.session_id:
+                return
+            blocks = []
+            if self._fresh:
+                g = (self.core.optional("world.catalog") or {}).get("godot", "")
+                blocks.append({"type": "text", "text": PREAMBLE.format(
+                    godot=f"The project is linked to the Godot game in {g} (your working folder). " if g else "")})
+                self._fresh = False
+            if ctx:
+                blocks.append({"type": "text", "text": ctx})
+            blocks.append({"type": "text", "text": text})
+            self.status = "busy"
+            self._last_msg = {}
+            self._bump()
+            sid = self.session_id
+
+        def done(res, err):
+            with self._cond:
+                if self.session_id != sid:
+                    return
+                if err is not None:
+                    if not isinstance(err, Closed):
+                        self._notice(f"The agent couldn't answer: {err}", "error")
+                elif (res or {}).get("stopReason") not in (None, "end_turn"):
+                    why = {"cancelled": "Stopped.", "max_tokens": "The agent ran out of room for its answer.",
+                           "max_turn_requests": "The agent stopped: it took too many steps for one message.",
+                           "refusal": "The agent declined to go on."}.get(res["stopReason"], f"Stopped ({res['stopReason']}).")
+                    self._notice(why, "info" if res["stopReason"] == "cancelled" else "warn")
+                for it in self._tool_items.values():
+                    if it.get("status") in ("pending", "in_progress"):
+                        it["status"] = "cancelled" if (res or {}).get("stopReason") == "cancelled" else "completed"
+                        self._bump(it)
+                if self.conn is not None and self.status == "busy":
+                    self.status = "ready"
+                self._bump()
+            self.save()
+            self._drain()
+        conn.call("session/prompt", {"sessionId": sid, "prompt": blocks}, done)
+
+    def cancel(self) -> None:
+        with self._cond:
+            self._queued = []
+            for iid in list(self._perm_rpc):
+                self._settle_permission(iid, None)
+            conn, sid = self.conn, self.session_id
+            self._bump()
+        if conn and sid:
+            try:
+                conn.notify("session/cancel", {"sessionId": sid})
+            except Closed:
+                pass
+
+    def new_conversation(self) -> None:
+        self.cancel()
+        with self._cond:
+            self._clear()
+            self.title = ""
+            self.usage = None
+            conn = self.conn
+            if conn is not None and self.status in ("ready", "busy"):
+                self.status = "starting"
+                self._bump()
+            else:
+                conn = None
+        try:
+            self._store(self.project_id).unlink(missing_ok=True) if self.project_id else None
+        except OSError:
+            pass
+        if conn is not None:
+            def run():
+                try:
+                    servers, _ = registry.mcp_servers(registry.load(), self.port_fn())
+                    res = conn.request("session/new", {"cwd": self.cwd, "mcpServers": servers})
+                    with self._cond:
+                        if self.conn is not conn:      # disconnected (or another agent) meanwhile
+                            return
+                        self.session_id = str(res.get("sessionId") or "")
+                        self.modes = res.get("modes") if isinstance(res.get("modes"), dict) else self.modes
+                        self.config_options = res.get("configOptions") if isinstance(res.get("configOptions"), list) else []
+                        self.status, self._fresh = "ready", True
+                        self._bump()
+                except RpcError as e:
+                    if self.conn is conn:
+                        self._fail(self._why(e))
+            threading.Thread(target=run, daemon=True).start()
+
+    def set_mode(self, mode_id: str) -> None:
+        conn, sid = self.conn, self.session_id
+        if conn is None or not sid or not self.modes:
+            raise ValueError("The agent has no modes to pick from.")
+        if not any(m.get("id") == mode_id for m in self.modes.get("availableModes") or []):
+            raise ValueError(f"The agent has no mode {mode_id}.")
+        conn.request("session/set_mode", {"sessionId": sid, "modeId": mode_id}, timeout=30)
+        with self._cond:
+            self.modes = {**self.modes, "currentModeId": mode_id}
+            self._bump()
+
+    def set_config(self, config_id: str, value) -> None:
+        conn, sid = self.conn, self.session_id
+        if conn is None or not sid:
+            raise ValueError("The agent isn't connected.")
+        res = conn.request("session/set_config_option", {"sessionId": sid, "configId": config_id, "value": value}, timeout=30)
+        with self._cond:
+            if isinstance(res.get("configOptions"), list):
+                self.config_options = res["configOptions"]
+            self._bump()
+
+    # --- permissions ---
+    def answer(self, item_id: str, option_id: str) -> None:
+        with self._cond:
+            it = self._by_id.get(item_id)
+            if it is None or it.get("type") != "permission" or it.get("state") != "pending":
+                raise ValueError("That question was answered already.")
+            if option_id and not any(o["optionId"] == option_id for o in it["options"]):
+                raise ValueError("Not one of the choices.")
+            self._settle_permission(item_id, option_id or None)
+
+    def _settle_permission(self, item_id: str, option_id: str | None) -> None:
+        conn, mid = self._perm_rpc.pop(item_id, (None, None))
+        it = self._by_id.get(item_id)
+        if it is not None:
+            it["state"] = "chosen" if option_id else "cancelled"
+            it["chosen"] = option_id or ""
+            self._bump(it)
+        if conn is not None:
+            outcome = {"outcome": "selected", "optionId": option_id} if option_id else {"outcome": "cancelled"}
+            conn.respond(mid, {"outcome": outcome})
+
+    def _on_request(self, conn, mid, method: str, params: dict) -> None:
+        if method == "session/request_permission":
+            tc = params.get("toolCall") or {}
+            opts = [{"optionId": str(o.get("optionId")), "name": str(o.get("name") or o.get("optionId")),
+                     "kind": str(o.get("kind") or "")} for o in params.get("options") or [] if isinstance(o, dict) and o.get("optionId")]
+            with self._cond:
+                tool = self._tool_items.get(str(tc.get("toolCallId") or ""))
+                if tool is not None:
+                    self._update_tool(tool, tc)
+                title = tc.get("title") or (tool or {}).get("title") or "The agent wants to go on"
+                it = self._add("permission", title=str(title)[:500], kind=str(tc.get("kind") or (tool or {}).get("kind") or ""),
+                               toolCallId=str(tc.get("toolCallId") or ""), options=opts, state="pending", chosen="",
+                               content=_tool_content(tc.get("content")), input=_trim(tc.get("rawInput"), 4000))
+                if conn is None or conn is not self.conn:
+                    self._settle_permission(it["id"], None)
+                    conn.respond(mid, {"outcome": {"outcome": "cancelled"}}) if conn else None
+                else:
+                    self._perm_rpc[it["id"]] = (conn, mid)
+            return
+        raise RpcError(-32601, f"Cassetto doesn't offer {method}.")
+
+    # --- what the agent tells ---
+    def _on_notify(self, conn, method: str, params: dict) -> None:
+        if method != "session/update":
+            return
+        u = params.get("update") or {}
+        kind = u.get("sessionUpdate")
+        with self._cond:
+            if conn is not None and conn is not self.conn:
+                return
+            if params.get("sessionId") and self.session_id and params["sessionId"] != self.session_id and not self._loading:
+                return
+            if kind in ("agent_message_chunk", "agent_thought_chunk", "user_message_chunk"):
+                t = _text_of(u.get("content"))
+                if not t:
+                    return
+                typ = {"agent_message_chunk": "agent", "agent_thought_chunk": "thought", "user_message_chunk": "user"}[kind]
+                mid = str(u.get("messageId") or "")
+                last = self.items[-1] if self.items else None
+                key = self._last_msg.get(typ)
+                it = self._by_id.get(key) if key else None
+                same = it is not None and (it.get("mid") == mid if mid else last is it)
+                if not same:
+                    if typ == "user" and not self._loading:
+                        return      # our own message, told back
+                    it = self._add(typ, text="", mid=mid)
+                    self._last_msg[typ] = it["id"]
+                if typ == "user":
+                    raw = (self._raw_user.get(it["id"], "") + t)[-200_000:]
+                    self._raw_user[it["id"]] = raw
+                    it["text"], ctx = _split_user(raw)
+                    if ctx:
+                        it["context"], it["label"] = ctx, _label_of(ctx)
+                else:
+                    it["text"] = (it["text"] + t)[-200_000:]
+                self._bump(it)
+            elif kind == "tool_call":
+                tid = str(u.get("toolCallId") or "")
+                it = self._tool_items.get(tid)
+                if it is None:
+                    it = self._add("tool", toolCallId=tid, title="", kind="other", status="pending", content=[], locations=[])
+                    self._tool_items[tid] = it
+                self._update_tool(it, u)
+                self._last_msg = {}
+            elif kind == "tool_call_update":
+                tid = str(u.get("toolCallId") or "")
+                it = self._tool_items.get(tid)
+                if it is None:
+                    it = self._add("tool", toolCallId=tid, title=str(u.get("title") or "A tool"), kind="other", status="pending",
+                                   content=[], locations=[])
+                    self._tool_items[tid] = it
+                self._update_tool(it, u)
+            elif kind == "plan":
+                entries = [{"content": str(e.get("content") or "")[:500], "status": str(e.get("status") or "pending"),
+                            "priority": str(e.get("priority") or "")} for e in u.get("entries") or [] if isinstance(e, dict)]
+                plan = next((i for i in reversed(self.items) if i["type"] == "plan"), None)
+                since_user = plan is not None and not any(i["type"] == "user" for i in self.items[self.items.index(plan):])
+                if since_user:
+                    plan["entries"] = entries
+                    self._bump(plan)
+                else:
+                    self._add("plan", entries=entries)
+            elif kind == "current_mode_update":
+                mode = u.get("currentModeId") or u.get("modeId")
+                if self.modes and mode:
+                    self.modes = {**self.modes, "currentModeId": mode}
+                    self._bump()
+            elif kind == "available_commands_update":
+                self.commands = [{"name": str(c.get("name")), "description": str(c.get("description") or "")[:300]}
+                                 for c in u.get("availableCommands") or [] if isinstance(c, dict) and c.get("name")][:80]
+                self._bump()
+            elif kind == "config_option_update":
+                if isinstance(u.get("configOptions"), list):
+                    self.config_options = u["configOptions"]
+                    self._bump()
+            elif kind == "session_info_update":
+                if u.get("title"):
+                    self.title = str(u["title"])[:200]
+                    self._bump()
+            elif kind == "usage_update":
+                self.usage = {"used": u.get("used"), "size": u.get("size"), "cost": u.get("cost")}
+                self._bump()
+            elif kind == "notice":
+                self._notice(str(u.get("title") or "") + (f": {u['description']}" if u.get("description") else ""),
+                             {"error": "error", "warning": "warn"}.get(u.get("severity"), "info"))
+
+    def _update_tool(self, it: dict, u: dict) -> None:
+        for k in ("title", "kind", "status"):
+            if u.get(k):
+                it[k] = str(u[k])[:500]
+        if isinstance(u.get("content"), list):
+            it["content"] = _tool_content(u["content"])
+        if isinstance(u.get("locations"), list):
+            it["locations"] = [{"path": str(l.get("path") or ""), "line": l.get("line")} for l in u["locations"] if isinstance(l, dict)][:20]
+        if "rawInput" in u and u["rawInput"] is not None:
+            it["input"] = _trim(u["rawInput"], 4000)
+        if "rawOutput" in u and u["rawOutput"] is not None:
+            it["output"] = _trim(u["rawOutput"], 8000)
+            it["result"] = _result_text(u["rawOutput"])
+            out = _parsed(u["rawOutput"])
+            if isinstance(out, dict):       # only what says which thing it was ({id, name}, or {scene: {id, name}…})
+                if not isinstance(out.get("id"), str):
+                    out = next((v for v in out.values() if isinstance(v, dict) and isinstance(v.get("id"), str)), out)
+                it["_out"] = {k: out[k] for k in ("id", "name") if isinstance(out.get(k), str)}
+        if "rawInput" in u and isinstance(u["rawInput"], dict):
+            raw = u["rawInput"]
+            it["_in"] = {k: v for k, v in raw.items() if isinstance(v, (str, int, float, bool))}
+            if isinstance(raw.get("fields"), dict) and isinstance(raw["fields"].get("name"), str):
+                it["_in"]["fields"] = {"name": raw["fields"]["name"]}
+        self._describe_tool(it)
+        self._bump(it)
+
+    def _describe_tool(self, it: dict) -> None:
+        """What a tool call means for the person: a label, whether it read or changed the project, and what it was
+        about (to show it)."""
+        title = it.get("title") or ""
+        it["hidden"] = title in PLUMBING
+        server, name = it.get("server", ""), it.get("tool", "")     # known already: a later title may say less
+        if not server:
+            server, name = _which_tool(title)
+            if not server or (server != "cassetto" and server not in self.mcp):
+                return
+        it["server"], it["tool"] = server, name
+        if not self._tools_by_name or name not in self._tools_by_name:
+            self._tools_by_name = {t.name: t for t in self.core.tools()}
+        t = self._tools_by_name.get(name) if server == "cassetto" else None
+        if t is None:
+            it["label"] = name.replace("_", " ").capitalize()
+            return
+        it["label"] = t.title or name
+        it["effect"] = "read" if t.read_only else "delete" if t.destructive else "change"
+        it["kind"] = {"read": "read", "change": "edit", "delete": "delete"}[it["effect"]]
+        args, out = it.get("_in") or {}, it.get("_out") if isinstance(it.get("_out"), dict) else {}
+        thing = SHOWS.get(t.owner)
+        tid = str(args.get(t.about) or "") if t.about else ""
+        if not tid and t.about and isinstance(out.get("id"), str):
+            tid = out["id"]
+        fields = args.get("fields") if isinstance(args.get("fields"), dict) else {}
+        named = out.get("name") if out.get("id") in (tid, None) else None
+        if t.about == "id" and tid:
+            it["target"] = str(named or fields.get("name") or tid).strip()
+        elif t.about and tid:
+            it["target"] = tid
+        if name == "cassetto_show" and args.get("module"):
+            it["label"] = "Showed you, in"
+            it["target"] = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters"}.get(args["module"], args["module"])
+        if thing and tid and it["effect"] != "delete":
+            it["show"] = {"module": t.owner, "target": {thing: tid}}
+
+    def log(self) -> list[str]:
+        return list(self.conn.log) if self.conn else []

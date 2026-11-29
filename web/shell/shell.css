@@ -20,6 +20,9 @@
 :root[data-theme="oled"]{--paper:#000;--surface:#0A0A0A;--surface-2:#151515;--ink:#E6E6E6;--ink-2:#BDBDBD;--muted:#8A8A8A;
   --line:#262626;--line-2:#1A1A1A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#2A0F0C;--ok:#58C4B2;--warn:#E0B060;
   --scrim:rgba(0,0,0,.7);--shadow:0 0 0 1px #1F1F1F,0 8px 24px rgba(0,0,0,.6);color-scheme:dark}
+:root{--a0:#2A6F97;--a1:#B5651D;--a2:#7A4E9E;--a3:#2E8B57;--a4:#0F7C8C;--a5:#9C3D54;--a6:#7A7F2A;--a7:#5C6770}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0}}
+:root[data-theme="dark"],:root[data-theme="oled"]{--a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0}
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--paper);color:var(--ink);font:400 14px/1.45 var(--f-ui);overflow:hidden}
@@ -118,6 +121,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 .tn.group.charts .nm{font-style:normal;color:var(--ink-2);font-weight:500}
 .tn.group.charts .ic{color:var(--ok)}
 .tn.group.states .nm{font-style:normal;color:var(--ink-2);font-weight:500}
+.tn.group.cast .nm{font-style:normal;color:var(--ink);font-weight:600}
+.tn.group.cast .ic{color:var(--ink-2)}
+.tn.person .nm{color:var(--ink-2)}
+.tn.person.outside .nm{font-style:italic;color:var(--muted)}
 .tn.state .nm{color:var(--ink-2)}
 .tn.state.cur .nm{color:var(--ink);font-weight:600}
 .tn.state.cur .ic{color:var(--accent);fill:currentColor}
@@ -136,6 +143,40 @@ button,input,select,textarea{font:inherit;color:inherit}
 .tn.dragging{opacity:.45}
 .tn.drop-in{background:color-mix(in srgb,var(--accent) 14%,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent)}
 .tree-empty{padding:10px 12px;color:var(--muted);font-size:12.5px}
+/* Find in the tree */
+.tree-find{position:relative;display:block;padding:7px 8px 6px;border-bottom:1px solid var(--line-2)}
+.tree-find svg{position:absolute;left:16px;top:15px;width:13px;height:13px;color:var(--muted);pointer-events:none}
+.tree-find input{width:100%;height:28px;padding:0 8px 0 26px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:12.5px;color:var(--ink)}
+.tree-find input::placeholder{color:var(--muted)}
+.tree-find input:focus{outline:none;border-color:var(--ink);background:var(--surface);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 12%,transparent)}
+.finding .tn:not(.hit) .nm{color:var(--muted)}
+.finding .tn.hit .nm{color:var(--ink);font-weight:500}
+/* what a row can add (+), or how it groups (the cast): on the row under the pointer or in focus */
+.tn-tools{display:none;align-items:center;gap:1px;margin-left:auto;padding-left:4px}
+.tn .ct + .tn-tools{margin-left:0}
+.tn:hover .tn-tools,.tn:focus-within .tn-tools,.tn-tools:has([aria-expanded="true"]),.tn-tools:has(.on){display:flex}
+.tn:hover .ct,.tn:focus-within .ct{display:none}
+.tn:hover .tn-tools,.tn:focus-within .tn-tools{margin-left:auto}
+.tn-tool{width:20px;height:20px;display:grid;place-items:center;border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;padding:0}
+.tn-tool:hover,.tn-tool[aria-expanded="true"]{background:color-mix(in srgb,var(--ink) 10%,var(--surface));color:var(--ink)}
+.tn-tool.on{color:var(--ink)}
+.tn-tool .ic{width:13px;height:13px;color:inherit}
+.menu.pop{position:fixed;top:0;left:0;z-index:60;min-width:240px;max-width:320px}
+.menu.pop.checks .mi{position:relative;padding-left:28px}
+.menu.pop.checks .mi.on::before{content:"";position:absolute;left:11px;top:11px;width:8px;height:4px;border-left:1.7px solid var(--ink);border-bottom:1.7px solid var(--ink);transform:rotate(-45deg)}
+/* a chart with a deadlock, the act rows' "every act", the areas and the cast's groups */
+.tn .mk{width:7px;height:7px;border-radius:50%;flex:none;margin-left:6px}
+.tn .mk.bad{background:var(--danger)}
+.tn.chart:has(.mk.bad) .nm{color:var(--ink)}
+.tn.act.every .nm{font-weight:500}
+.tn.area .ic{fill:currentColor}
+.tn.area .ic path{fill:currentColor;fill-opacity:.85}
+.tn.area .nm{color:var(--ink-2)}
+.tn.area.cur{background:color-mix(in srgb,var(--ink) 7%,var(--surface))}
+.tn.area.cur .nm{color:var(--ink);font-weight:600}
+.tn.group.areas .nm{font-style:normal;color:var(--ink);font-weight:600}
+.tn.group.areas .ic{color:var(--ink-2)}
+.tn.group.castgroup .nm{font-style:normal;color:var(--ink-2);font-weight:500}
 .frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--paper)}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);background:var(--paper)}
 

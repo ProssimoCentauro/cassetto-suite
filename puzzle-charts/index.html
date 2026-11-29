@@ -1,4 +1,5 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script>/* inside Cassetto from the first paint: no side column (the project tree has it) */try{if(window.parent!==window&&window.parent.Cassetto&&window.parent.Cassetto.isShell)document.documentElement.classList.add('in-cassetto')}catch(e){}</script>
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Puzzle Charts</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -355,6 +356,23 @@ h2,h3{margin:0;text-wrap:balance}
   .sheet-open .zoom{display:none}
 }
 @media (prefers-reduced-motion: reduce){.side{transition:none}}
+/* inside Cassetto the project tree is the way to the charts: no column of charts, and the key opens from the
+   corner of the chart */
+.only-cassetto{display:none}
+.in-cassetto .only-cassetto{display:inline-flex}
+.in-cassetto .side,.in-cassetto #btn-drawer,.in-cassetto #scrim{display:none!important}
+.in-cassetto .app{grid-template-columns:minmax(0,1fr) 320px;grid-template-areas:"head head" "stage insp"}
+@media (max-width: 1180px){ .in-cassetto .app{grid-template-columns:minmax(0,1fr) 296px} }
+@media (max-width: 719px){ .in-cassetto .app{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "stage"} }
+.keycard{right:12px;bottom:56px;width:min(300px,calc(100% - 24px));max-height:calc(100% - 120px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:12px 14px}
+.keycard h3{font:600 10px/1.2 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
+.keycard ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.keycard li{display:grid;grid-template-columns:14px 1fr;gap:7px;align-items:start;font-size:12px;line-height:1.35;color:var(--muted)}
+.keycard li b{display:block;color:var(--ink);font-weight:600;font-size:12.5px}
+.keycard .g{margin-top:2px}
+.keycard p{margin:11px 0 0;padding-top:10px;border-top:1px solid var(--line-2);font-size:12px;line-height:1.45;color:var(--muted)}
+.zoom #z-key{border:0;height:28px;padding:0 9px}
+.zoom #z-key[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
 </style>
 
 <div class="app" id="app">
@@ -437,6 +455,11 @@ h2,h3{margin:0;text-wrap:balance}
       <span id="z-level">100%</span>
       <button class="btn icon" id="z-in" data-keys="puzzles.zoomIn" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
       <button class="btn icon" id="z-fit" data-keys="puzzles.fit" type="button" aria-label="Fit chart to screen" title="Fit chart to screen (F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+      <button class="btn small only-cassetto" id="z-key" type="button" aria-pressed="false" aria-controls="keycard" title="The kinds of step, and what the arrows mean">Key</button>
+    </div>
+    <div class="stage-ui keycard" id="keycard" role="dialog" aria-label="Key" hidden>
+      <h3>Kinds of step</h3><ul class="legend-list" id="legend-pop"></ul>
+      <p id="key-note"></p>
     </div>
   </main>
 
@@ -672,7 +695,7 @@ const S = {
   view: { x: 0, y: 0, k: 1 }, views: new Map(),
   play: null, an: null, hl: null, focus: null,
   db: null, dbState: 'loading', loaded: false, readOnly: false, saveErr: '',
-  dirty: new Set(), inflight: new Set(), timers: new Map(), localOnly: new Set(),
+  dirty: new Set(), inflight: new Set(), timers: new Map(), localOnly: new Set(), savedAt: new Map(),
   undo: new Map(), redo: new Map(), lastEdit: null,
   drawer: false, sheet: false, gesture: null,
   routes: new Map(), routesChart: null, layoutPos: null, layoutSeq: 0, layoutTimer: 0, layoutOpts: null, animFrame: 0, animating: false,
@@ -816,7 +839,7 @@ function analyze(c) {
     const away = c.nodes.filter((n) => n.scene && !SCENE_NAME[n.scene]);
     if (away.length) issues.push({ level: 'warn', head: 'Place not in the world', text: `${listNames(away.map((n) => nodeTitle(n)))} ${away.length > 1 ? 'are' : 'is'} placed in ${listNames([...new Set(away.map((n) => n.scene))])}, which the world doesn't have. Pick a scene it has, or add the scene in Plastico.`, nodes: away.map((n) => n.id) });
     const nobody = c.nodes.filter((n) => n.who && !PERSON_NAME[n.who]);
-    if (nobody.length) issues.push({ level: 'warn', head: 'Person not in the world', text: `${listNames(nobody.map((n) => nodeTitle(n)))} ${nobody.length > 1 ? 'involve' : 'involves'} ${listNames([...new Set(nobody.map((n) => n.who))])}, who isn't among the world's people.`, nodes: nobody.map((n) => n.id) });
+    if (nobody.length) issues.push({ level: 'warn', head: 'Character not in the world', text: `${listNames(nobody.map((n) => nodeTitle(n)))} ${nobody.length > 1 ? 'involve' : 'involves'} ${listNames([...new Set(nobody.map((n) => n.who))])}, who isn't among the world's characters.`, nodes: nobody.map((n) => n.id) });
     // a step in a scene of another act than the chart's
     const other = new Map();
     for (const n of c.nodes) { const a = sceneAct(n.scene); if (a && a !== String(c.act)) { if (!other.has(n.scene)) other.set(n.scene, []); other.get(n.scene).push(n); } }
@@ -1092,8 +1115,9 @@ function renderSide() {
   $('#btn-new').disabled = S.readOnly;
 }
 function renderLegend() {
-  const ul = $('#legend');
-  for (const k of KIND_LIST) { const li = el('li'); const t = el('span'); t.append(el('b', '', KINDS[k].label), document.createTextNode(KINDS[k].hint)); li.append(glyph(k), t); ul.append(li); }
+  for (const ul of [$('#legend'), $('#legend-pop')]) {
+    for (const k of KIND_LIST) { const li = el('li'); const t = el('span'); t.append(el('b', '', KINDS[k].label), document.createTextNode(KINDS[k].hint)); li.append(glyph(k), t); ul.append(li); }
+  }
   const am = $('#menu-add');
   for (const k of KIND_LIST) {
     const b = el('button', 'mi'); b.type = 'button'; b.dataset.kind = k;
@@ -1211,7 +1235,7 @@ function chartPanel(box, c) {
         }
         if (CS) {
           const p = el('button', 'btn small fix', `Put ${personName(who)} in ${sceneName(scene)}${when ? ` (${phaseName(when)})` : ''}`); p.type = 'button';
-          p.title = `Adds ${personName(who)} to People here in ${sceneName(scene)} in Plastico${when ? ` in ${phaseName(when)}` : ', in every state'}`;
+          p.title = `Adds ${personName(who)} to Characters here in ${sceneName(scene)} in Plastico${when ? ` in ${phaseName(when)}` : ', in every state'}`;
           p.onclick = async () => { p.disabled = true; try { await placePerson(who, scene, when); render(); } catch (e) { p.disabled = false; toast(`Couldn’t put ${personName(who)} there: ${e.message}`); } };
           fx.append(p);
         }
@@ -1265,10 +1289,10 @@ function worldSection(box, c) {
   }
   sec.append(row);
   const ppl = [...who.entries()].filter(([id]) => id !== 'player').map(([id, k]) => [id, personName(id), k]).sort((a, b) => b[2] - a[2] || a[1].localeCompare(b[1]));
-  sec.append(head('People', ppl.length));
-  if (!ppl.length) sec.append(el('p', 'help', 'Nobody yet. A step’s Who picks from the world’s people.'));
+  sec.append(head('Characters', ppl.length));
+  if (!ppl.length) sec.append(el('p', 'help', 'Nobody yet. A step’s Who picks from the world’s characters.'));
   const prow = el('div', 'linkrow scenes');
-  for (const [id, nm, k] of ppl) prow.append(chip(`${nm} · ${k}`, isOn('who', id), PERSON_NAME[id] ? `Show the ${plural(k, 'step')} with ${nm} on the chart` : `Nobody called “${id}” in the world yet`, () => setFocus('who', id), !PERSON_NAME[id]));
+  for (const [id, nm, k] of ppl) prow.append(chip(`${nm} · ${k}`, isOn('who', id), PERSON_NAME[id] ? `Show the ${plural(k, 'step')} with ${nm} on the chart` : `No character “${id}” in the world yet`, () => setFocus('who', id), !PERSON_NAME[id]));
   sec.append(prow);
   // the act's scenes no step of this chart is in yet (every room should have a purpose)
   const unused = SCENE_ORDER.map(([id]) => id).filter((id) => sceneAct(id) === String(c.act) && !per.has(id));
@@ -1295,6 +1319,7 @@ function renderFocus() {
   bar.textContent = '';
   const name = f.kind === 'scene' ? sceneName(f.id) : personName(f.id);
   bar.append(el('span', '', k ? `${plural(k, 'step')} ${f.kind === 'scene' ? 'in' : 'with'} ${name}` : `No steps ${f.kind === 'scene' ? 'in' : 'with'} ${name} in this chart`));
+  if (f.kind === 'who' && CS && (f.id === 'player' || PERSON_NAME[f.id])) { const b = el('button', 'btn small', `${name}’s sheet`); b.type = 'button'; b.title = `Open ${name} in Characters`; b.onclick = () => { flushNow(c.id); CS.navigate('characters', { character: f.id }); }; bar.append(b); }
   if (f.kind === 'scene' && CS && SCENE_NAME[f.id]) { const b = el('button', 'btn small', `Show ${name} in Plastico`); b.type = 'button'; b.onclick = () => { flushNow(c.id); CS.navigate('plastico', { scene: f.id }); }; bar.append(b); }
   const x = el('button', 'btn small icon'); x.type = 'button'; x.setAttribute('aria-label', 'Show every step'); x.title = 'Show every step';
   x.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>';
@@ -1436,7 +1461,7 @@ function whoGroups(c, n) {
       return item(id, ts.length && ts.length < PHASES.length ? ts.map(phaseName).join(', ') : '');
     }) });
   }
-  groups.push({ head: here.size ? 'Everyone else' : 'People', items: others.filter((id) => !here.has(id)).map((id) => {
+  groups.push({ head: here.size ? 'Everyone else' : 'Characters', items: others.filter((id) => !here.has(id)).map((id) => {
     if (!PEOPLE_AT) return item(id, '');
     const w = whereIs(id, wn);
     return item(id, w.length ? `${wn ? `${phaseName(wn)}: ` : ''}${sceneName(w[0])}${w.length > 1 ? ` +${w.length - 1}` : ''}` : 'in no scene yet');
@@ -1470,9 +1495,9 @@ function nodePanel(box, c, n) {
     sc = picker({ id: 'f-scene', value: n.scene, label: n.scene ? sceneName(n.scene) : '', placeholder: 'Any scene', search: 'Search the scenes, or type a new one',
       disabled: ro || !!S.play, groups: () => whereGroups(c, n), pick: setScene,
       add: ro ? null : CS ? (v) => ({ label: `Add the scene “${niceNew(v)}” to act ${c.act}`, run: () => addNew('scene', v) }) : (v) => ({ label: `Use “${v}” (not in the world)`, run: () => setScene(v) }) });
-    wh = picker({ id: 'f-who', value: n.who, label: n.who ? personName(n.who) : '', placeholder: 'Nobody', search: 'Search the people, or type a new one',
+    wh = picker({ id: 'f-who', value: n.who, label: n.who ? personName(n.who) : '', placeholder: 'Nobody', search: 'Search the characters, or type a new one',
       disabled: ro || !!S.play, groups: () => whoGroups(c, n), pick: setWho,
-      add: ro ? null : CS ? (v) => ({ label: `Add “${niceNew(v)}” to the people${SCENE_NAME[n.scene] ? `, in ${sceneName(n.scene)}` : ''}`, run: () => addNew('person', v) }) : (v) => ({ label: `Use “${v}” (not in the world)`, run: () => setWho(v) }) });
+      add: ro ? null : CS ? (v) => ({ label: `Add “${niceNew(v)}” to the characters${SCENE_NAME[n.scene] ? `, in ${sceneName(n.scene)}` : ''}`, run: () => addNew('person', v) }) : (v) => ({ label: `Use “${v}” (not in the world)`, run: () => setWho(v) }) });
   } else {
     sc = input('f-scene', pickLabel(SCENES, n.scene), 'Any', (v) => { beginEdit('scene:' + n.id); n.scene = pickId(SCENES, v); scheduleSave(); refreshNode(n); drawLink(); }); sc.setAttribute('list', 'dl-scenes');
     wh = input('f-who', pickLabel(PEOPLE, n.who), 'Nobody', (v) => { beginEdit('who:' + n.id); n.who = pickId(PEOPLE, v); scheduleSave(); refreshNode(n); drawLink(); }); wh.setAttribute('list', 'dl-people');
@@ -1518,10 +1543,16 @@ function nodePanel(box, c, n) {
       fillLists(); scheduleSave(); render();
     } catch (e) { toast(`Couldn’t add ${name} to the world: ${e.message}`); }
   }
-  // the step's scene and person in the world (Plastico): a way there, or what the world is missing
+  // the step's scene and character in the world (Plastico): a way there, or what the world is missing; and the
+  // character's sheet (Characters)
   function drawLink() {
     linkRow.textContent = '';
     const known = SCENES.length > 0;
+    if (CS && n.who && (n.who === 'player' || PERSON_NAME[n.who])) {
+      const b = el('button', 'btn small', n.who === 'player' ? 'The player’s sheet' : `${personName(n.who)}’s sheet`); b.type = 'button'; b.id = 'f-sheet';
+      b.title = `Open ${n.who === 'player' ? 'the player' : personName(n.who)} in Characters: who they are, where they are, their other steps`;
+      b.onclick = () => { flushNow(c.id); CS.navigate('characters', { character: n.who }); }; linkRow.append(b);
+    }
     if (n.scene && known) {
       if (SCENE_NAME[n.scene]) {
         if (CS) { const b = el('button', 'btn small', `Show ${sceneName(n.scene)} in Plastico`); b.type = 'button'; b.onclick = () => { flushNow(c.id); CS.navigate('plastico', { scene: n.scene }); }; linkRow.append(b); }
@@ -1531,8 +1562,8 @@ function nodePanel(box, c, n) {
       }
     }
     if (n.who && known && n.who !== 'player' && !PERSON_NAME[n.who]) {
-      linkRow.append(el('span', 'warn', `Nobody called “${n.who}” in the world yet.`));
-      if (CS && !S.readOnly) { const b = el('button', 'btn small', `Add “${niceNew(n.who)}” to the people`); b.type = 'button'; b.id = 'f-add-person'; b.onclick = () => addToWorld('person', n.who); linkRow.append(b); }
+      linkRow.append(el('span', 'warn', `No character “${n.who}” in the world yet.`));
+      if (CS && !S.readOnly) { const b = el('button', 'btn small', `Add “${niceNew(n.who)}” to the characters`); b.type = 'button'; b.id = 'f-add-person'; b.onclick = () => addToWorld('person', n.who); linkRow.append(b); }
     } else if (n.who && n.who !== 'player' && PERSON_NAME[n.who] && SCENE_NAME[n.scene] && PEOPLE_AT && isStep(n)) {
       const who = personName(n.who), when = PHASES.includes(n.when) ? n.when : '';
       if (!peopleIn(n.scene, when).has(n.who)) {
@@ -1545,7 +1576,7 @@ function nodePanel(box, c, n) {
         });
         if (CS && !S.readOnly) {
           const b = el('button', 'btn small', `Put ${who} in ${sceneName(n.scene)}${when ? ` (${phaseName(when)})` : ''}`); b.type = 'button'; b.id = 'f-put-there';
-          b.title = `Adds ${who} to People here in ${sceneName(n.scene)} in Plastico${when ? ` in ${phaseName(when)}` : ', in every state'}`;
+          b.title = `Adds ${who} to Characters here in ${sceneName(n.scene)} in Plastico${when ? ` in ${phaseName(when)}` : ', in every state'}`;
           b.onclick = async () => { b.disabled = true; try { await placePerson(n.who, n.scene, when); render(); } catch (e) { b.disabled = false; toast(`Couldn’t put ${who} there: ${e.message}`); } };
           linkRow.append(b);
         }
@@ -2389,7 +2420,7 @@ async function flush(id, retried) {
     }
   }
   S.inflight.delete(id);
-  if (!err) S.saveErr = '';
+  if (!err) { S.saveErr = ''; S.savedAt.set(id, Date.now()); }
   else {
     const code = err.code || 'unavailable';
     if (code === 'invalid_argument') { S.readOnly = true; S.saveErr = 'You can look at these charts but not change them.'; render(); }
@@ -2426,7 +2457,9 @@ function onCharts(snap) {
   }
   if (!fromCache) {
     for (const id of [...S.charts.keys()]) {
-      if (!seen.has(id) && !S.dirty.has(id) && !S.inflight.has(id) && !S.localOnly.has(id) && S.charts.get(id).updatedAt) {
+      // a list read before this page saved a chart can come after: a chart it just saved isn't gone
+      const justSaved = Date.now() - (S.savedAt.get(id) || 0) < 10000;
+      if (!seen.has(id) && !justSaved && !S.dirty.has(id) && !S.inflight.has(id) && !S.localOnly.has(id) && S.charts.get(id).updatedAt) {
         S.charts.delete(id); changed = true; if (id === S.currentId) S.currentId = null;
       }
     }
@@ -2483,7 +2516,14 @@ async function init() {
 window.addEventListener('resize', () => { if (cur() && !cur().nodes.length) fitView(); });
 if (CS) {
   document.documentElement.classList.add('in-cassetto');   // the shell shows the save status
-  $('#side-note').textContent = 'Arrows run from what a step needs to what it opens, through the sub goals, down to the end goal. Charts are saved in this Cassetto project; the scenes and people come from its world in Plastico.';
+  $('#side-note').textContent = 'Arrows run from what a step needs to what it opens, through the sub goals, down to the end goal. Charts are saved in this Cassetto project; the scenes and characters come from its world in Plastico, their sheets are in Characters.';
+  // no column of charts here (the project tree has them): New chart goes in the header, the key in the corner
+  { const nb = $('#btn-new'); nb.className = 'btn'; const hl = el('span', 'lbl', 'New chart'); nb.lastChild.remove(); nb.append(hl); $('.head-tools').prepend(nb); }
+  $('#key-note').textContent = 'Arrows run from what a step needs to what it opens, through the sub goals, down to the end goal. Pick a chart, or start one for an act, in the project tree.';
+  const keyOn = (on) => { $('#keycard').hidden = !on; $('#z-key').setAttribute('aria-pressed', String(on)); };
+  $('#z-key').addEventListener('click', (e) => { e.stopPropagation(); keyOn($('#keycard').hidden); });
+  document.addEventListener('pointerdown', (e) => { if (!$('#keycard').hidden && !(e.target.closest && e.target.closest('#z-key, #keycard'))) keyOn(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#keycard').hidden) keyOn(false); });
   const loaded = async () => { for (let i = 0; i < 100 && !S.loaded; i++) await new Promise((r) => setTimeout(r, 100)); };
   // Plastico (or the tree) shows another act: open that act's chart when this page is on screen
   let wantAct = null;
@@ -2497,9 +2537,11 @@ if (CS) {
       for (let i = 0; i < 50 && S.inflight.size; i++) await new Promise((r) => setTimeout(r, 60));
     },
     navigate: async (t) => {
-      if (t && (t.chart || t.step)) wantAct = null;   // a chart asked for by name comes before the act on screen
+      // a chart asked for by name (or a new one) comes before the act on screen
+      if (t && (t.chart || t.step || t.newChart != null)) wantAct = null;
       await loaded();
       if (!t) return;
+      if (t.newChart != null) { wantAct = null; const a = Number(t.newChart); newChart(Number.isInteger(a) && a >= 1 && a <= 99 ? a : undefined); return; }
       if (t.chart && !S.charts.has(t.chart)) {
         // just made (from a scene in Plastico): read the charts again rather than wait for the news
         if (window.cassettoDb) { try { await window.cassettoDb.refresh('charts'); } catch (e) { /* the wait below */ } }
@@ -2508,6 +2550,7 @@ if (CS) {
       }
       if (t.chart && t.chart !== S.currentId) openChart(t.chart, { announce: true });
       if (t.scene && !t.step && cur() && cur().nodes.some((n) => n.scene === t.scene)) { S.focus = null; setFocus('scene', t.scene); }
+      if (t.who && !t.step && cur() && cur().nodes.some((n) => n.who === t.who)) { S.focus = null; setFocus('who', t.who); }
       if (t.step) {
         const c = cur();
         if (c && c.nodes.some((n) => n.id === t.step)) { S.sel = { type: 'node', id: t.step }; S.play = null; render(); requestAnimationFrame(() => centerOn(t.step)); }

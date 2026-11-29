@@ -6,7 +6,9 @@ A module is one tool of the suite (Plastico, Puzzle Charts). It:
   - answers HTTP requests under the paths it claims (``api_prefixes`` and ``handle``);
   - serves a page from ``web_dir``, which the shell shows in its own frame;
   - offers named interfaces to the other modules (``provides``) and uses theirs through
-    ``ctx.require`` / ``ctx.optional``, never by importing them.
+    ``ctx.require`` / ``ctx.optional``, never by importing them;
+  - offers tools to AI agents (``tools``): what an agent may read and change in the module's data, served
+    over MCP by ``cassetto mcp`` (see cassetto/mcp.py and the agent panel in core/agent/).
 
 The core never reads a module's files. It knows only the manifest, the interfaces and the events.
 """
@@ -26,6 +28,55 @@ from .events import EventLog
 def _empty(folder: Path) -> None:
     for c in folder.iterdir():
         shutil.rmtree(c, ignore_errors=True) if c.is_dir() else c.unlink(missing_ok=True)
+
+
+@dataclass
+class Tool:
+    """One thing an AI agent may do with a module's data, served over MCP. `fn` takes the arguments as a dict
+    (checked against `schema`, a JSON Schema object) and returns something JSON can carry. `read_only`: it
+    changes nothing (agents may run it without asking). `destructive`: it can't simply be taken back."""
+    name: str
+    description: str
+    schema: dict
+    fn: Callable
+    read_only: bool = False
+    destructive: bool = False
+    owner: str = ""
+    title: str = ""     # what it does, for people: "Read a scene" (the agent panel and MCP clients show it)
+    about: str = ""     # the argument naming the thing it works on (a scene, a chart, a character): "id", "scene"…
+
+    def info(self) -> dict:
+        return {"name": self.name, "title": self.title or self.name.replace("_", " ").capitalize(),
+                "description": self.description, "inputSchema": self.schema,
+                "annotations": {"readOnlyHint": self.read_only, "destructiveHint": self.destructive,
+                                "openWorldHint": False}, "owner": self.owner}
+
+
+def titled(tools: list[Tool], titles: dict[str, tuple[str, str]]) -> list[Tool]:
+    """Gives each tool its title for people and the argument naming what it works on: {name: (title, about)}."""
+    for t in tools:
+        if t.name in titles:
+            t.title, t.about = titles[t.name]
+    return tools
+
+
+def schema(props: dict | None = None, required: tuple[str, ...] = ()) -> dict:
+    """A JSON Schema object for a tool's arguments."""
+    out = {"type": "object", "properties": props or {}, "additionalProperties": False}
+    if required:
+        out["required"] = list(required)
+    return out
+
+
+def with_agent_panel(html: str) -> str:
+    """A module page with the agent panel (web/shared/agent-panel.*): it puts itself where the page has room, and
+    only inside Cassetto (a page on its own, or Puzzle Charts as an artifact, never gets it)."""
+    css = '<link rel="stylesheet" href="/shared/agent-panel.css">\n'
+    js = '<script src="/shared/agent-panel.js" defer></script>\n'
+    i = html.find("</head>")
+    html = html[:i] + css + html[i:] if i >= 0 else css + html
+    i = html.rfind("</body>")
+    return html[:i] + js + html[i:] if i >= 0 else html + js
 
 
 class MissingInterface(Exception):
@@ -91,6 +142,10 @@ class Module:
     def provides(self) -> list[Interface]:
         return []
 
+    def tools(self) -> list[Tool]:
+        """What an AI agent may do with this module's data (see Tool). Called while a project is open."""
+        return []
+
     def handle(self, h, method: str, parts: list[str], q: dict):
         return h._err(404, "no such API")
 
@@ -131,6 +186,42 @@ class Core:
         self._watcher: threading.Thread | None = None
         self.last_error = ""
         self.on_quit = None      # set by the app: closes its window (POST /api/core/quit)
+        self.on_screen: dict = {}   # what the person has on screen (module, act, states, selection), from the shell
+        self.extra_tools: list[Tool] = []   # the core's own tools (the project, what is on screen), set by the server
+        self.closing_hooks: list[Callable[[], None]] = []   # run before a project closes (the agent panel stops its agent)
+
+    # --- tools for AI agents (served over MCP by `cassetto mcp`) ---
+    def tools(self) -> list[Tool]:
+        out: list[Tool] = []
+        for t in self.extra_tools:
+            t.owner = t.owner or "core"
+            out.append(t)
+        for m in self.modules.values():     # listed with no project too: an agent's list of tools stays the same
+            try:
+                ts = m.tools()
+            except Exception:  # noqa: BLE001 - one module's tools broken: the others still work
+                traceback.print_exc()
+                continue
+            for t in ts:
+                t.owner = m.id
+                out.append(t)
+        return out
+
+    def call_tool(self, name: str, args: dict | None = None):
+        """Runs an agent's tool. A change it made to a module's data is announced like a page's own, so every
+        page reloads it."""
+        t = next((t for t in self.tools() if t.name == name), None)
+        if t is None:
+            raise KeyError(f"No tool called {name!r}.")
+        if t.owner in self.modules and (self.project is None or self.modules[t.owner].ctx is None):
+            raise NoProject()
+        args = args if isinstance(args, dict) else {}
+        check_args(t.schema, args)
+        try:
+            return t.fn(args)
+        finally:
+            if t.owner in self.modules:
+                self.settle(t.owner, by="agent", reason="agent", tool=name)
 
     # --- interfaces ---
     def interfaces(self) -> list[dict]:
@@ -224,6 +315,11 @@ class Core:
         with self._lock:
             if self.project is None:
                 return
+            for hook in self.closing_hooks:
+                try:
+                    hook()
+                except Exception:  # noqa: BLE001
+                    traceback.print_exc()
             self._stop_watch()
             for m in reversed(list(self.modules.values())):
                 try:
@@ -335,3 +431,30 @@ class Core:
             self._watcher.join(timeout=3)
         self._watcher = None
 
+
+
+_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
+
+
+def check_args(sch: dict, args: dict) -> None:
+    """The arguments against a tool's schema: the names it knows, the ones it needs and their types (one level
+    deep; the tool checks the rest itself, as it would a page's request)."""
+    props = sch.get("properties") or {}
+    for k in sch.get("required") or []:
+        if k not in args or args[k] is None:
+            raise ValueError(f"{k} is needed.")
+    for k, v in args.items():
+        if k not in props:
+            if sch.get("additionalProperties") is False:
+                raise ValueError(f"Unknown argument {k!r} (this tool takes: {', '.join(props) or 'nothing'}).")
+            continue
+        want = props[k].get("type")
+        kinds = want if isinstance(want, list) else [want] if want else []
+        if v is None and "null" in kinds:
+            continue
+        ok = not kinds or any(isinstance(v, _TYPES[t]) and not (t in ("integer", "number") and isinstance(v, bool))
+                              for t in kinds if t in _TYPES)
+        if not ok:
+            raise ValueError(f"{k} should be {' or '.join(kinds)}.")
+        if "enum" in props[k] and v not in props[k]["enum"]:
+            raise ValueError(f"{k} should be one of: {', '.join(map(str, props[k]['enum']))}.")
