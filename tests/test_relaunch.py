@@ -166,12 +166,14 @@ def test_a_version_that_doesn_t_start_brings_the_normal_one_back(tmp_path):
 
 def test_a_version_that_starts_is_left_running(tmp_path):
     port = free_port()
-    serve = ("import http.server, json, sys\n"
+    # a plain TCPServer: http.server.HTTPServer looks up its own name (getfqdn) before it listens, and on macOS
+    # runners that alone can take longer than the launcher waits
+    serve = ("import http.server, json, socketserver\n"
              "class H(http.server.BaseHTTPRequestHandler):\n"
              "    def do_GET(self):\n"
              "        b = json.dumps({'app': {}}).encode(); self.send_response(200); self.end_headers(); self.wfile.write(b)\n"
              "    def log_message(self, *a): pass\n"
-             f"s = http.server.HTTPServer(('127.0.0.1', {port}), H); s.timeout = 1\n"
+             f"s = socketserver.TCPServer(('127.0.0.1', {port}), H); s.timeout = 1\n"
              "import time\nend = time.monotonic() + 60\n"
              "while time.monotonic() < end: s.handle_request()\n")         # answers every probe, for a minute
     out = tmp_path / "back.txt"
