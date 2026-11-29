@@ -59,6 +59,13 @@ def main(args):
             out["parent"] = {"full_name": UPSTREAM}
         print(json.dumps(out))
         return 0
+    if args[:2] == ["repo", "fork"] and any(a == "--remote" or a.startswith("--remote=") for a in args):
+        # as the real gh: the error, then the usage
+        print("\n".join(["the `--remote` flag is unsupported when a repository argument is provided", "",
+                         "Create a fork of a repository.", "", "USAGE", "  gh repo fork [<repository>] [flags]", "",
+                         "FLAGS", "  --clone   Clone the fork", "  --remote  Add a git remote for the fork"]),
+              file=sys.stderr)
+        return 1
     if args[:2] == ["repo", "fork"]:
         src, dst = bare(args[2]), bare(f"{LOGIN}/{args[2].split('/')[1]}")
         if not dst.exists():

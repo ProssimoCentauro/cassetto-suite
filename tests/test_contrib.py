@@ -405,3 +405,12 @@ def test_the_agent_works_without_github_credentials(tmp_path, github):
     assert creds[:2] == ["-c", "credential.helper="] and creds[3].endswith(" auth git-credential")
     assert ws.url("alice", "cassetto-suite") == str(github / "remotes" / "alice" / "cassetto-suite.git")
     assert Workspace(root=tmp_path / "x").url("alice", "cassetto-suite") == "https://github.com/alice/cassetto-suite.git"
+
+
+def test_a_failed_command_says_its_error_not_its_usage():
+    from cassetto.contrib.workspace import _what_went_wrong
+    out = "\n".join(["the `--remote` flag is unsupported when a repository argument is provided", "", "Create a fork.",
+                     "", "USAGE", "  gh repo fork [flags]", "", "FLAGS", "  --clone  Clone the fork", ""])
+    assert _what_went_wrong(out) == ["the `--remote` flag is unsupported when a repository argument is provided",
+                                     "Create a fork."]
+    assert _what_went_wrong("\n".join(["fatal: x", "hint: do y"])) == ["fatal: x"]

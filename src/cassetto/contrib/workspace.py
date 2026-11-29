@@ -89,6 +89,17 @@ def _now() -> int:
     return int(time.time() * 1000)
 
 
+def _what_went_wrong(text: str) -> list[str]:
+    """A failed command's own words: its error, not the usage text a CLI prints after it, nor git's hints."""
+    lines = [l.rstrip() for l in text.splitlines()]
+    for i, l in enumerate(lines):
+        if l.strip().upper() in ("USAGE", "USAGE:", "FLAGS", "FLAGS:") or l.startswith("Usage:"):
+            lines = lines[:i]
+            break
+    lines = [l for l in lines if l.strip() and not l.startswith("hint:")]
+    return (lines[:3] + ["…"] + lines[-3:]) if len(lines) > 6 else lines or [text.strip()[:300]]
+
+
 class Workspace:
     """Every contribution of this person. `gh` is the GitHub CLI's argv (tests give a fake one); `url_for(owner,
     repo)` the git URL of a GitHub repository (tests point it at local bare repositories)."""
@@ -134,7 +145,7 @@ class Workspace:
         except subprocess.TimeoutExpired as e:
             raise ContribError(f"{Path(argv[0]).name} {' '.join(argv[1:3])} took too long and was stopped.") from e
         if check and p.returncode != 0:
-            said = (p.stderr.strip() or p.stdout.strip() or f"exit code {p.returncode}").splitlines()[-6:]
+            said = _what_went_wrong(p.stderr.strip() or p.stdout.strip() or f"exit code {p.returncode}")
             raise ContribError(f"{Path(argv[0]).name} {' '.join(a for a in argv[1:3] if not a.startswith('-'))} failed: "
                                + "\n".join(said))
         return p
@@ -305,7 +316,7 @@ class Workspace:
                 raise ContribError(f"You own {self.upstream}: contributions come from forks, and your own repository "
                                    "can't be forked into itself. Work on a branch in a checkout instead.")
             say(f"Making sure you have a fork of {self.upstream}…")
-            self.gh("repo", "fork", self.upstream, "--clone=false", "--remote=false", timeout=120)
+            self.gh("repo", "fork", self.upstream, "--clone=false", timeout=120)   # (--remote isn't allowed with a repo)
             fork = f"{login}/{name}"
             for _ in range(10):                         # a new fork takes a moment to appear
                 p = self._run([*self.gh_argv(), "api", f"repos/{fork}"], check=False, timeout=60)
