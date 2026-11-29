@@ -1183,6 +1183,70 @@ def test_contribute_from_the_panel_in_a_browser(server, browser, home, monkeypat
     assert not [e for e in errors if "favicon" not in e], errors
 
 
+def test_the_game_files_sit_under_the_tree(server, browser, home, monkeypatch):
+    """The left column holds the project tree and, under it, the linked game's folder: folders open one at a time,
+    a file is found by name and opened with the computer's program (recorded here, never started), a bar shares the
+    column and either part folds. Nothing in the game is written."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plastico" / "tests"))
+    from game_fixtures import files_of, make_generic_2d
+
+    from cassetto.integrations import game_files
+    started = []
+    monkeypatch.setattr(game_files, "_launch", lambda cmd, path: started.append(path))
+    game = make_generic_2d(home / "game")
+    (game / "art").mkdir()
+    (game / "art" / "héros.png").write_bytes(b"\x89PNG")
+    (game / "art" / "Ёлка.ogg").write_bytes(b"OggS")
+    before = files_of(game)
+    core, srv = server()
+    core.create_project(home / "files", "Files", {"plastico": {"godot": str(game)}})
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#tree-body .tn.act")
+    page.wait_for_selector("#files-body .tn.gf-folder >> text=art")
+    top = page.eval_on_selector_all("#files-body > ul > li > .tn .nm", "ns => ns.map(n => n.textContent)")
+    assert top[:2] == ["addons", "art"] and top[-1] == "project.godot", top
+    # the tree's own rows stay the tree's
+    assert page.eval_on_selector_all("#tree-body .tn.gf", "rs => rs.length") == 0
+
+    page.click("#files-body .tn.gf-folder >> text=art")
+    page.wait_for_selector("#files-body .tn.gf-image >> text=héros.png")
+    assert page.is_visible("#files-body .tn.gf-audio >> text=Ёлка.ogg")
+    page.dblclick("#files-body .tn.gf-image >> text=héros.png")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('Opened')")
+    assert started == [(game / "art" / "héros.png").resolve()]
+
+    # find by name, anywhere in the game
+    page.fill("#files-q", "ЁЛКА")
+    page.wait_for_selector("#files-body .tn.gf-audio .in >> text=art")
+    assert page.eval_on_selector_all("#files-body .tn", "rs => rs.length") == 1
+    page.press("#files-q", "Escape")
+    page.wait_for_selector("#files-body .tn.gf-folder >> text=levels")
+    shot(page, "game-files")
+
+    # the bar shares the column; each part folds, the other takes the room
+    tree_h = lambda: page.eval_on_selector("#tree-part", "e => e.getBoundingClientRect().height")  # noqa: E731
+    h0 = tree_h()
+    bar = page.locator("#side-split").bounding_box()
+    page.mouse.move(bar["x"] + 50, bar["y"] + 3)
+    page.mouse.down()
+    page.mouse.move(bar["x"] + 50, bar["y"] - 200, steps=5)
+    page.mouse.up()
+    assert tree_h() < h0 - 150
+    page.click("#fold-files")
+    assert page.is_hidden("#files-q") and page.is_hidden("#side-split") and tree_h() > h0
+    page.reload()
+    page.wait_for_selector("#tree-body .tn.act")
+    assert page.is_hidden("#files-q")                     # remembered
+    page.click("#fold-files")
+    page.wait_for_selector("#files-body .tn.gf-image >> text=héros.png")   # and the folder it had open
+    page.click("#fold-tree")
+    assert page.is_hidden("#tree-q") and page.is_visible("#files-q")
+    page.click("#fold-tree")
+    assert files_of(game) == before
+    assert errors == [], errors
+
+
 def test_try_the_contribution_s_version_in_a_browser(server, browser, home, monkeypatch, tmp_path, github):  # noqa: F811
     """Trying a contribution's version as a person meets it: the agent's offer under its answer, Restart on this version,
     then (in the contribution's version) the strip at the top with Back to the normal version. Nothing really restarts:

@@ -58,11 +58,24 @@
   <div class="trybar" id="trybar" role="status" hidden></div>
 
   <main class="stage" id="stage">
-    <aside class="tree" id="tree" aria-label="Project tree" hidden>
-      <div class="tree-head"><span>Project</span><button class="tree-btn" id="tree-collapse" type="button" title="Collapse everything">Collapse all</button></div>
-      <label class="tree-find"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Z M10.2 10.2l3.3 3.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-        <input id="tree-q" type="search" placeholder="Find a scene, chart, character…" aria-label="Find in the project" autocomplete="off" spellcheck="false" data-keys="suite.find"></label>
-      <div class="tree-body" id="tree-body" role="tree"></div>
+    <aside class="tree" id="tree" aria-label="Project and game files" hidden>
+      <section class="side-part" id="tree-part" aria-label="Project tree">
+        <div class="tree-head"><button class="side-fold" id="fold-tree" type="button" aria-expanded="true" aria-controls="tree-part-body" title="Fold or unfold the project tree"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Project</span></button><button class="tree-btn" id="tree-collapse" type="button" title="Collapse everything">Collapse all</button></div>
+        <div class="side-part-body" id="tree-part-body">
+          <label class="tree-find"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Z M10.2 10.2l3.3 3.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <input id="tree-q" type="search" placeholder="Find a scene, chart, character…" aria-label="Find in the project" autocomplete="off" spellcheck="false" data-keys="suite.find"></label>
+          <div class="tree-body" id="tree-body" role="tree"></div>
+        </div>
+      </section>
+      <div class="side-split" id="side-split" role="separator" aria-orientation="horizontal" aria-controls="tree-part files-part" aria-label="Share the column between the project and the game's files" tabindex="0" title="Drag to share the column between the project and the game's files"></div>
+      <section class="side-part" id="files-part" aria-label="Game files">
+        <div class="tree-head"><button class="side-fold" id="fold-files" type="button" aria-expanded="true" aria-controls="files-part-body" title="Fold or unfold the game's files"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Game files</span></button><button class="tree-btn" id="files-refresh" type="button" title="Read the game's folders again">Refresh</button></div>
+        <div class="side-part-body" id="files-part-body">
+          <label class="tree-find"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Z M10.2 10.2l3.3 3.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <input id="files-q" type="search" placeholder="Find a file by name…" aria-label="Find a file of the game" autocomplete="off" spellcheck="false"></label>
+          <div class="tree-body files-body" id="files-body" role="tree" aria-label="The game's folder"></div>
+        </div>
+      </section>
     </aside>
     <div class="work" id="work">
     <section class="welcome" id="welcome" hidden>
