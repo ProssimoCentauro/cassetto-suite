@@ -28,6 +28,7 @@ home-made framework. The Going Boat (one user's Godot game) is a test case, neve
 src/cassetto/core/        project folder + manifest, Module/Core/interfaces, events, server, settings, tools, agent/
 src/cassetto/modules/     plastico.py, puzzles.py, characters.py: each module's data, interfaces, HTTP API, agent tools
 src/cassetto/integrations/game.py   the suite's one place to ask about the linked game (status, capabilities, game search)
+src/cassetto/contrib/     /contribute: the contribution workspace (fork, worktrees, hooks), its guards, the contrib_* tools
 plastico/                 Plastico (still runs on its own: `uv run plastico app`), see plastico/CLAUDE.md
   src/plastico/store.py   the world on disk (versions, migrations, history), ids, free_spot, reconcile with a game
   src/plastico/connectors/ the game connectors (see below); apply.py the shared build layer (Backup, undo)
@@ -48,6 +49,9 @@ cd plastico && node --test tests/model.test.mjs   # Plastico's page model
 ```
 
 ## Rules for working here
+
+- Contributions follow `CONTRIBUTING.md` (branches, Conventional Commits, one change per pull request); `AGENTS.md`
+  points agents at it. The checks are `uv run --group dev python -m cassetto.contrib.checks`, as the CI runs them.
 
 - Back up before changing things (`VERSIONS.md`, "Safe copies"), and don't commit until the user approves.
 - Never open the user's real project (`~/Cassetto/...`) or build into a real game while testing. Use
