@@ -248,6 +248,9 @@ def run(project: str | None = None, window: str = "auto", port: int = PORT, reop
         open_window(url, window, None)
         return 0
 
+    from .contrib import relaunch
+    relaunch.LAUNCH.update(window=window, port=port)
+    relaunch.arrived(os.environ.pop(relaunch.ENV, "") == "1")     # restarted on a contribution's version, or back
     core = Core(all_modules())
     srv = serve_in_thread(core, port)
 

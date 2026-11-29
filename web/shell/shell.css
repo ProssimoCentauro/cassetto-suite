@@ -30,7 +30,15 @@ button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 [hidden]{display:none!important}
 
-.suite{height:100%;display:grid;grid-template-rows:44px minmax(0,1fr)}
+.suite{height:100%;display:grid;grid-template-rows:44px auto minmax(0,1fr)}
+.suite>.bar{grid-row:1}.suite>.stage{grid-row:3}
+/* a contribution's version being tried (cassetto.contrib.relaunch): the way back, always in sight */
+.trybar{grid-row:2;display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:13px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--warn,#b45309) 12%,var(--surface))}
+.trybar[hidden]{display:none}
+.trybar .trybar-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trybar code{font:12px/1 var(--f-mono)}
+.trybar button{font:inherit;font-weight:600;padding:4px 10px;border-radius:6px;border:1px solid var(--line-2,var(--line));background:var(--surface);color:inherit;cursor:pointer}
+.trybar button:disabled{opacity:.6;cursor:default}
 .bar{display:grid;grid-template-columns:minmax(min-content,1fr) auto minmax(min-content,1fr);align-items:center;gap:10px;padding:0 12px 0 14px;background:var(--surface);border-bottom:1px solid var(--line);min-width:0}
 .bar-left{display:flex;align-items:center;gap:8px;min-width:0}
 .brand-test{font:600 11px/1 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--warn,#b45309);border:1px solid currentColor;border-radius:4px;padding:2px 4px}

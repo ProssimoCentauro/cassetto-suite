@@ -18,13 +18,16 @@ and "Open the pull request"; publishing happens here, on the person's click, nev
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import subprocess
 import threading
 import time
 from pathlib import Path
 
 from ... import __version__
+from ...contrib import relaunch
 from ...contrib import rules as contrib_rules
 from ...contrib.workspace import ContribError, Workspace
 from ...paths import config_dir
@@ -240,6 +243,7 @@ class AgentHost:
                 "mcp": self.mcp, "queued": len(self._queued), "project": self.project_id,
                 "can_load": bool((self.caps or {}).get("loadSession")),
                 "contrib": {k: self.contrib.get(k, "") for k in ("id", "branch", "pr", "scope")} if self.contrib else None,
+                "trying": relaunch.trying(),
                 "own_commands": OWN_COMMANDS}
 
     def wait(self, after: int, epoch: str, timeout: float) -> dict:
@@ -288,10 +292,13 @@ class AgentHost:
         self._clear()
         saved = self._read_store(key) if key else {}
         for it in saved.get("items") or []:
-            if isinstance(it, dict) and it.get("type") in ("user", "agent", "thought", "tool", "plan", "notice", "contrib", "publish"):
+            if isinstance(it, dict) and it.get("type") in ("user", "agent", "thought", "tool", "plan", "notice", "contrib",
+                                                            "publish", "try"):
                 it = {**it}
                 if it["type"] == "publish" and it.get("state") in ("pending", "publishing"):
                     it["state"] = "expired"
+                if it["type"] == "try" and it.get("state") in ("offer", "preparing", "restarting"):
+                    it["state"] = "done" if it["state"] == "restarting" else "expired"
                 if it["type"] == "contrib" and it.get("stage") != "ready":
                     continue
                 self.items.append(it)
@@ -312,8 +319,11 @@ class AgentHost:
                 self.save()
             self.disconnect(quiet=True)
             self.project_id, self.contrib, self._notes = pid, None, []
+            if relaunch.TRYING.get("contrib") and self._same_project(relaunch.TRYING.get("project", "")):
+                self._mark_on(relaunch.TRYING["contrib"])      # this is the contribution's version being tried
             if not self._resume_contrib():
                 self._load_conversation(pid)
+            self._arrive()
 
     # --- which contribution is on, per project: a restart (or coming back to the project) goes back to it ---
     def _on_path(self) -> Path:
@@ -966,6 +976,134 @@ class AgentHost:
             self._bump(it)
             self._notes.append("[Cassetto: the person pressed Not yet on the pull request: nothing was pushed. Ask "
                                "what they would like to change.]")
+
+    # --- trying the contribution's version in Cassetto itself (cassetto.contrib.relaunch) ---
+    def contrib_offer_try(self, dirty: bool, formats: list[str]) -> dict:
+        """contrib_try's answer: the panel shows Restart on this version (older offers can't be taken any more)."""
+        if not self.contrib:
+            raise ContribError("No contribution is on.")
+        with self._cond:
+            for i in self.items:
+                if i["type"] == "try" and i.get("state") == "offer":
+                    i["state"] = "expired"
+                    self._bump(i)
+            return self._add("try", state="offer", cid=self.contrib["id"], branch=self.contrib["branch"], dirty=dirty,
+                             formats=formats, trying=bool(relaunch.TRYING), text="")
+
+    def _try_item(self, item_id: str) -> dict:
+        it = self._by_id.get(item_id)
+        if it is None or it.get("type") != "try" or it.get("state") != "offer":
+            raise ValueError("That offer to try the contribution isn't open any more: ask the agent again.")
+        if not self.contrib or it.get("cid") != self.contrib["id"]:
+            raise ValueError("That offer is for another contribution.")
+        return it
+
+    def contrib_try_decline(self, item_id: str) -> None:
+        with self._cond:
+            it = self._try_item(item_id)
+            it["state"] = "declined"
+            self._bump(it)
+            self._notes.append("[Cassetto: the person pressed Not now on trying the contribution's version.]")
+
+    def contrib_try(self, item_id: str) -> None:
+        """The person's click on Restart on this version: the worktree's environment is made, then Cassetto closes
+        and the launcher starts the contribution's version (and the normal one again if that doesn't start)."""
+        if self.core.project is None:
+            raise ValueError("Open a project first.")
+        with self._cond:
+            it = self._try_item(item_id)
+            uv_exe = relaunch.uv()
+            if not uv_exe:
+                it.update(state="error", text="Trying a contribution's version needs uv, the program that runs "
+                          "Cassetto from its code: install it (https://docs.astral.sh/uv/), then ask again.")
+                self._bump(it)
+                return
+            it.update(state="preparing", text="Getting the contribution's version ready (uv sync)…")
+            self._bump(it)
+        threading.Thread(target=self._try_go, args=(it, uv_exe), daemon=True, name="contrib-try").start()
+
+    def _try_go(self, it: dict, uv_exe: str) -> None:
+        wrote = False
+        try:
+            c, wt = relaunch.worktree_of(self.ws, it["cid"])
+            desktop = relaunch.has_desktop()
+            p = subprocess.run(relaunch.sync_argv(uv_exe, wt, desktop), cwd=str(wt), env=relaunch.clean_env(),
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=relaunch.SYNC_TIMEOUT,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if p.returncode != 0:
+                tail = [l for l in (p.stderr or p.stdout or "").splitlines() if l.strip()][-6:]
+                raise ContribError("The contribution's version couldn't be made ready (uv sync):\n" + "\n".join(tail))
+            dirty = bool(self.ws.git("status", "--porcelain", cwd=wt).strip())
+            project = str(self.core.project.path) if self.core.project else ""
+            if not project:
+                raise ContribError("No project is open.")
+            window, port = relaunch.LAUNCH.get("window") or "auto", int(self.port_fn())
+            back = relaunch.TRYING.get("back") or {"argv": relaunch.this_command(), "cwd": os.getcwd()}
+            log = relaunch.new_log()
+            relaunch.write_handoff({
+                "mode": "contrib", "contrib": c["id"], "branch": c["branch"], "dirty": dirty, "project": project,
+                "window": window, "port": port, "parent_pid": os.getpid(), "at": int(time.time()), "log": str(log),
+                "target": {"argv": [*relaunch.contrib_argv(uv_exe, wt, desktop), *relaunch.app_args(project, window, port)],
+                           "cwd": str(wt)},
+                "back": {"argv": list(back["argv"]), "cwd": str(back.get("cwd") or "")}})
+            wrote = True
+            self.save()
+            relaunch.spawn([*back["argv"], "relaunch-watch"], str(back.get("cwd") or os.getcwd()), relaunch.clean_env(), log)
+        except (ContribError, OSError, ValueError, subprocess.SubprocessError) as e:
+            if wrote:
+                relaunch.clear_handoff()
+            self._contrib_say(it, state="error", text=str(e))
+            return
+        self._contrib_say(it, state="restarting", text="Cassetto is closing and starting again on the contribution's version…")
+        self._quit()
+
+    def contrib_back(self) -> None:
+        """The strip's Back to the normal version (in the contribution's version): the same restart, the other way."""
+        h = relaunch.read_handoff()
+        if not relaunch.TRYING or h is None or h.get("mode") != "contrib":
+            raise ValueError("This is Cassetto's normal version: there is nothing to go back to.")
+        b = h["back"]
+        project = str(self.core.project.path) if self.core.project else str(h.get("project") or "")
+        window, port = str(h.get("window") or "auto"), int(self.port_fn())
+        log = relaunch.new_log()
+        relaunch.write_handoff({**{k: v for k, v in h.items() if k not in ("format", "version")}, "mode": "back",
+                                "failed": "", "project": project, "parent_pid": os.getpid(), "at": int(time.time()),
+                                "log": str(log), "target": {"argv": [*b["argv"], *relaunch.app_args(project, window, port)],
+                                                            "cwd": b.get("cwd", "")}})
+        self.save()
+        try:
+            relaunch.spawn([*b["argv"], "relaunch-watch"], str(b.get("cwd") or os.getcwd()), relaunch.clean_env(), log)
+        except OSError as e:
+            relaunch.write_handoff({k: v for k, v in h.items() if k not in ("format", "version")})
+            raise ValueError(f"The normal version couldn't be started ({e}): Cassetto stays on this one.") from e
+        self._quit()
+
+    def _quit(self) -> None:
+        """Closes Cassetto as its window's close button does (the pages save first)."""
+        quit_ = getattr(self.core, "on_quit", None)
+        if quit_ is not None:
+            threading.Thread(target=quit_, daemon=True, name="contrib-quit").start()
+
+    def _same_project(self, path: str) -> bool:
+        p = self.core.project
+        try:
+            return bool(path) and p is not None and Path(path).resolve() == Path(p.path).resolve()
+        except OSError:
+            return False
+
+    def _arrive(self) -> None:
+        """Once after a restart: says in the panel where Cassetto is now, and tells the agent with the next message."""
+        a = relaunch.ARRIVAL
+        p = self.core.project
+        if not a or p is None:
+            return
+        if a.get("project") and not self._same_project(a["project"]):
+            return
+        self._notice(a["text"], a.get("level", "info"))
+        if a.get("note"):
+            self._notes.append(a["note"])
+        a.clear()
 
     # --- permissions ---
     def answer(self, item_id: str, option_id: str) -> None:

@@ -289,11 +289,31 @@
   function appVersion() { return (S.state && S.state.app && S.state.app.version) || ''; }
   function isTest() { return /\.dev\d*$/.test(appVersion()); }
   function versionLabel() { const v = appVersion(); const m = /^(\d+\.\d+)(?:\.\d+)?\.dev\d*$/.exec(v); return m ? `${m[1]} test` : v; }
+  // the contribution's version being tried (cassetto.contrib.relaunch): what it is, and the way back
+  function renderTryBar() {
+    const t = S.state && S.state.app && S.state.app.trying, bar = $('#trybar');
+    const key = JSON.stringify(t || null);
+    if (bar._key === key) return;
+    bar._key = key; bar.hidden = !t; bar.replaceChildren();
+    if (!t) return;
+    const txt = el('span', 'trybar-txt');
+    txt.append(document.createTextNode('You’re trying the contribution on '), el('code', '', t.branch || ''),
+      document.createTextNode(t.dirty ? ', with changes not committed yet' : ''));
+    const back = el('button', '', 'Back to the normal version'); back.type = 'button';
+    back.title = 'Closes this version and starts Cassetto’s normal version again, on this project';
+    back.addEventListener('click', async () => {
+      back.disabled = true;
+      try { await api('POST', '/api/agent/contrib/back', {}); back.textContent = 'Going back…'; }
+      catch (e) { back.disabled = false; toast(e.message); }
+    });
+    bar.append(txt, back);
+  }
   function renderHead() {
     const p = project();
     $('#proj-name').textContent = p ? p.name : 'No project';
     const test = isTest();
     $('#brand-test').hidden = !test;
+    renderTryBar();
     document.title = (p ? `${p.name} · Cassetto` : 'Cassetto') + (test ? ' (test)' : '');
     const puz = modules().find((m) => m.id === 'puzzles');
     const missing = p && puz && puz.summary ? puz.summary.missing || 0 : 0;

@@ -27,6 +27,7 @@ from ..integrations import game as game_link
 from ..paths import BASE, SHELL_WEB, default_projects_dir
 from . import project as projects
 from . import settings
+from ..contrib import relaunch
 from .agent import AgentHost
 from .agent import registry as agents
 from .agent.acp import RpcError
@@ -229,7 +230,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({**core.state(), "app": {"version": __version__, "base": str(BASE),
                                                        "projects_dir": str(default_projects_dir()),
                                                        "downloads_dir": str(_downloads_dir()),
-                                                       "pages_seen": self.server.beats}})  # type: ignore[attr-defined]
+                                                       "pages_seen": self.server.beats,  # type: ignore[attr-defined]
+                                                       "trying": relaunch.trying()}})
         if parts == ["events"]:
             after = int(one("after", "0") or 0)
             wait = min(25.0, max(0.0, float(one("wait", "20") or 0)))
@@ -386,6 +388,12 @@ class Handler(BaseHTTPRequestHandler):
             host.contrib_publish(str(b.get("item") or ""), draft=b.get("draft") is True)
         elif parts == ["contrib", "decline"]:
             host.contrib_decline(str(b.get("item") or ""))
+        elif parts == ["contrib", "try"]:
+            host.contrib_try(str(b.get("item") or ""))
+        elif parts == ["contrib", "try-decline"]:
+            host.contrib_try_decline(str(b.get("item") or ""))
+        elif parts == ["contrib", "back"]:
+            host.contrib_back()
         else:
             return self._err(404, "no such API")
         return self._json({"ok": True, "meta": host.meta()})
