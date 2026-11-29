@@ -66,6 +66,28 @@ def test_one_app_per_project(core, home):
     assert core.open_project(p.path).name == "P"
 
 
+def test_a_pid_is_told_apart_without_proc(monkeypatch):
+    """Where there is no /proc (macOS), ps tells what runs: a lock's pid reused by another program isn't a Cassetto."""
+    import os
+    from cassetto.core import project
+    if os.name == "nt":
+        pytest.skip("Windows asks the process itself")
+    real = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(OSError("no /proc"))
+                        if str(self).startswith("/proc/") else real(self))
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "cassetto"])
+    plain = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert project._pid_alive(other.pid) is True
+        assert project._pid_alive(plain.pid) is False
+    finally:
+        for p in (other, plain):
+            p.kill()
+            p.wait()
+    monkeypatch.setattr(project, "_ps_command", lambda pid: None)
+    assert project._pid_alive(os.getpid()) is True       # ps can't say: the pid is trusted, as before
+
+
 def test_failed_start_leaves_nothing_behind(core, home):
     from cassetto.core.project import ProjectError
     with pytest.raises(ProjectError, match="There is no folder|isn't a game"):
