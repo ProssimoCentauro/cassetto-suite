@@ -104,7 +104,7 @@ def make_popochiu(root: Path) -> Path:
     _w(root, "game/popochiu_globals.gd", "extends Node\nvar door_open := false\nvar score := 0\n")
     for snake_, name, to, player in (("house", "House", "Garden", "true"), ("garden", "Garden", "House", "false")):
         _w(root, f"game/rooms/{snake_}/room_{snake_}.tscn",
-           f'[gd_scene format=3]\n\n' + ('[ext_resource type="PackedScene" path="res://game/characters/popsy/character_popsy.tscn" id="3_c"]\n\n' if snake_ == "house" else "")
+           '[gd_scene format=3]\n\n' + ('[ext_resource type="PackedScene" path="res://game/characters/popsy/character_popsy.tscn" id="3_c"]\n\n' if snake_ == "house" else "")
            + f'[node name="Room{name}" type="Node2D"]\nscript_name = "{name}"\nhas_player = {player}\n\n[node name="Hotspots" type="Node2D" parent="."]\n'
            + ('\n[node name="Characters" type="Node2D" parent="."]\n\n[node name="CharacterPopsy" parent="Characters" instance=ExtResource("3_c")]\n' if snake_ == "house" else ""))
         _w(root, f"game/rooms/{snake_}/room_{snake_}.gd", "@tool\nextends PopochiuRoom\n")
