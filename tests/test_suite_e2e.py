@@ -76,6 +76,22 @@ def frame(page, mid):
     raise AssertionError(f"no frame for {mid}")
 
 
+def tree_tool(page, row, last=False):
+    """Clicks a tool of a project tree row ("+", "…"), which shows while the mouse is on the row. The tree may draw
+    itself again just then (a chart was made, a module loaded), and Chromium doesn't count a row drawn again as hovered
+    until the mouse moves: so move off, back on, and click again until it takes."""
+    for _ in range(20):
+        page.mouse.move(1, 1)
+        row.first.hover()
+        tool = row.first.locator(".tn-tool")
+        try:
+            (tool.last if last else tool.first).click(timeout=1000)
+            return
+        except pw.Error:
+            continue
+    raise AssertionError("the tree row's tools never showed")
+
+
 def charts_on_disk(project: Path) -> list[dict]:
     return [json.loads(f.read_text()) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
 
@@ -947,9 +963,7 @@ def test_the_tree_is_the_way_around_the_modules(server, browser, home):
     assert page.is_visible("#tree-body .tn.scene >> text=Bank")
 
     # an act's "+": a new chart for act 2 opens in Puzzle Charts
-    act2 = page.locator("#tree-body .tn.act:not(.every) >> text=Act 2")
-    act2.hover()
-    page.locator("#tree-body .tn.act:not(.every)", has_text="Act 2").locator(".tn-tool").click()
+    tree_tool(page, page.locator("#tree-body .tn.act:not(.every)", has_text="Act 2"))
     page.click("#tree-pop .mi >> text=New puzzle chart for act 2")
     pz = frame(page, "puzzles")
     pz.wait_for_function("document.querySelector('#cur-name b') && document.querySelector('#cur-name b').textContent === 'Act 2'")   # a new chart, its end goal picked
@@ -959,14 +973,12 @@ def test_the_tree_is_the_way_around_the_modules(server, browser, home):
     page.keyboard.press("Escape")
 
     # the cast: grouped by role in the tree, a new character from its "+"
-    page.locator("#tree-body .tn.group.cast").hover()
-    page.locator("#tree-body .tn.group.cast .tn-tool").first.click()
+    tree_tool(page, page.locator("#tree-body .tn.group.cast"))
     page.click("#tree-pop .mi >> text=By role")
     page.wait_for_selector("#tree-body .tn.castgroup >> text=Informant")
     groups = page.eval_on_selector_all("#tree-body .tn.castgroup .nm", "rs => rs.map(r => r.textContent)")
     assert groups == ["Protagonist", "Informant"], groups
-    page.locator("#tree-body .tn.group.cast").hover()
-    page.locator("#tree-body .tn.group.cast .tn-tool").last.click()
+    tree_tool(page, page.locator("#tree-body .tn.group.cast"), last=True)
     ch = frame(page, "characters")
     ch.wait_for_selector("#modal:not([hidden]) input")
     ch.fill("#modal input", "Max, the night porter")
