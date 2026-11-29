@@ -1,0 +1,51 @@
+name: Bug
+description: Something in Cassetto doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. Please leave out anything private: tokens, your own paths, a game you don't want public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Open Plastico
+        2. Rename the state…
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Where
+      options: [Plastico, Puzzle Charts, Characters, The shell (project tree, settings), The agent panel, The MCP server, A game connector, Install or build, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Cassetto's version
+      description: In Settings, at the foot of the left column (e.g. 0.6.0.dev1).
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04…
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A screenshot, the agent's log, the engine and connector, if they matter.
