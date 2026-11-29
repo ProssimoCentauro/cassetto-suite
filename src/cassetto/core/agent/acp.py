@@ -39,7 +39,7 @@ class Connection:
         self._wlock = threading.Lock()
         self._lock = threading.Lock()
         self.closed = False
-        full_env = {**os.environ, **(env or {})}
+        full_env = {k: v for k, v in {**os.environ, **(env or {})}.items() if v is not None}   # None: taken out
         self.proc = subprocess.Popen(argv, cwd=cwd, env=full_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, bufsize=0, start_new_session=True)
         threading.Thread(target=self._read, name="acp-out", daemon=True).start()

@@ -316,7 +316,8 @@ def idle(host):
     return host.status == "ready" and not host._queued
 
 
-def test_contribute_from_the_panel_to_a_pull_request(app, github):
+def test_contribute_from_the_panel_to_a_pull_request(app, github, monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "a-token-the-agent-must-not-get")
     host = app.agent
     host.prompt("hello")
     until(lambda: idle(host) and said(host), what="the project's conversation")
@@ -330,7 +331,7 @@ def test_contribute_from_the_panel_to_a_pull_request(app, github):
     assert host.cwd == wt and any(i["stage"] == "ready" for i in items(host, "contrib"))
     host.prompt("where")
     until(lambda: idle(host) and len(said(host)) == 2, what="where")
-    assert said(host)[-1] == f"cwd={wt} skill=True rules=True"
+    assert said(host)[-1] == f"cwd={wt} skill=True rules=True credentials=none"
 
     host.prompt("make state-note")
     until(lambda: idle(host) and len(said(host)) == 3, timeout=60, what="the change")
@@ -385,3 +386,22 @@ def test_contrib_tools_only_work_inside_a_contribution(app):
     names = [t.name for t in app.core.tools()]
     assert {"contrib_status", "contrib_start", "contrib_check", "contrib_commit", "contrib_prepare_pr"} <= set(names)
     assert not any("push" in n or "publish" in n for n in names)        # the agent has no tool that publishes
+
+
+def test_the_agent_works_without_github_credentials(tmp_path, github):
+    """The agent's git has no credential helper and no SSH, its gh isn't signed in; Cassetto's push gets gh's."""
+    import os
+    ws = make_ws(tmp_path, github)
+    ws.prepare()
+    env = {k: v for k, v in {**os.environ, "GH_TOKEN": "t", **ws.agent_env()}.items() if v is not None}
+    assert "GH_TOKEN" not in env and env["GH_CONFIG_DIR"].endswith("agent-gh") and not os.listdir(env["GH_CONFIG_DIR"])
+    helpers = subprocess.run(["git", "config", "--get-all", "credential.helper"], cwd=ws.repo, capture_output=True,
+                             text=True, env=env).stdout.splitlines()
+    assert helpers and helpers[-1] == ""                       # the empty value takes every helper away
+    ssh = subprocess.run(["git", "ls-remote", "git@example.invalid:x/y.git"], cwd=ws.repo, capture_output=True,
+                         text=True, env=env, timeout=60)
+    assert ssh.returncode != 0 and "pushes go through the agent panel" in ssh.stderr
+    creds = ws._with_gh_credentials()
+    assert creds[:2] == ["-c", "credential.helper="] and creds[3].endswith(" auth git-credential")
+    assert ws.url("alice", "cassetto-suite") == str(github / "remotes" / "alice" / "cassetto-suite.git")
+    assert Workspace(root=tmp_path / "x").url("alice", "cassetto-suite") == "https://github.com/alice/cassetto-suite.git"

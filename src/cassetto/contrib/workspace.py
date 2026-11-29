@@ -9,6 +9,11 @@
 Remotes: `origin` is the fork (where pushes go), `upstream` the official repository (read only: its push URL is
 disabled). Only this module pushes, only to origin, only a contrib/ branch, never with --force; the hooks refuse
 anything else even when someone runs git by hand. Commands are argument lists (no shell): Windows, macOS, Linux.
+
+The agent works without the person's GitHub credentials (agent_env): its `gh` isn't signed in, and its git has no
+credential helper and no SSH. The remotes are https URLs, so fetching (a public repository) needs nothing, and a push
+gets the credentials from `gh` only here, when the person has pressed the button. An agent that meant to get round
+this could (it runs as the same user, on the same computer); none can do it by mistake.
 """
 from __future__ import annotations
 
@@ -144,14 +149,27 @@ class Workspace:
         return self._run([*self.gh_argv(), *args], **kw).stdout
 
     def url(self, owner: str, name: str) -> str:
+        """Always https, whatever the person's git protocol: fetching needs no credentials, pushing gets gh's."""
         if self._url_for:
             return self._url_for(owner, name)
-        proto = ""
-        try:
-            proto = self.gh("config", "get", "git_protocol", "-h", HOST, check=False).strip()
-        except ContribError:
-            pass
-        return f"git@{HOST}:{owner}/{name}.git" if proto == "ssh" else f"https://{HOST}/{owner}/{name}.git"
+        return f"https://{HOST}/{owner}/{name}.git"
+
+    def _with_gh_credentials(self) -> list[str]:
+        """git -c options: GitHub credentials from gh for this one command (and no other helper, no prompt)."""
+        helper = " ".join('"' + a.replace("\\", "/").replace('"', '') + '"' for a in self.gh_argv())
+        return ["-c", "credential.helper=", "-c", f"credential.helper=!{helper} auth git-credential"]
+
+    def agent_env(self) -> dict:
+        """What the agent's process gets instead of the person's GitHub credentials (None takes a variable out)."""
+        empty = self.root / "agent-gh"
+        empty.mkdir(parents=True, exist_ok=True)
+        refuse = "echo Cassetto: pushes go through the agent panel >&2; false"
+        return {"GH_CONFIG_DIR": str(empty), "GH_TOKEN": None, "GITHUB_TOKEN": None, "GH_ENTERPRISE_TOKEN": None,
+                "GITHUB_ENTERPRISE_TOKEN": None, "GH_HOST": None,
+                "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
+                "GIT_CONFIG_KEY_1": "core.sshCommand", "GIT_CONFIG_VALUE_1": refuse, "GIT_SSH_COMMAND": refuse,
+                "GIT_SSH": None, "SSH_AUTH_SOCK": None, "GIT_ASKPASS": None, "SSH_ASKPASS": None,
+                "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", PUSH_TOKEN: None}
 
     # --- the state on disk ---
     def _state_path(self) -> Path:
@@ -304,7 +322,8 @@ class Workspace:
             up_url, fork_url = self.url(owner, name), self.url(login, name)
             if not (self.repo / ".git").exists():
                 say("Downloading Cassetto's code (the first time only)…")
-                self.git("clone", "--origin", "upstream", up_url, str(self.repo), cwd=self.root, timeout=1800)
+                self.git(*self._with_gh_credentials(), "clone", "--origin", "upstream", up_url, str(self.repo),
+                         cwd=self.root, timeout=1800)
             remotes = self.git("remote").split()
             for rname, rurl in (("origin", fork_url), ("upstream", up_url)):
                 self.git("remote", "set-url" if rname in remotes else "add", rname, rurl)
@@ -313,8 +332,8 @@ class Workspace:
             self._hooks()
             self._identity(login)
             say("Bringing it up to date…")
-            self.git("fetch", "--prune", "upstream", timeout=1800)
-            self.git("fetch", "--prune", "origin", check=False, timeout=1800)
+            self.git(*self._with_gh_credentials(), "fetch", "--prune", "upstream", timeout=1800)
+            self.git(*self._with_gh_credentials(), "fetch", "--prune", "origin", check=False, timeout=1800)
             st = self.state()
             st.update(login=login, fork=fork, default=default)
             self._save(st)
@@ -443,7 +462,7 @@ class Workspace:
         problems = guard.check_branch(c["branch"]) + guard.check_title(title, c["kind"])
         if problems:
             raise ContribError(" ".join(problems))
-        self.git("fetch", "-q", "upstream", c["base"], check=False, timeout=600)
+        self.git(*self._with_gh_credentials(), "fetch", "-q", "upstream", c["base"], check=False, timeout=600)
         ch = self.changes(cid)
         if ch["uncommitted"]:
             raise ContribError("Some changes aren't committed yet: commit them (contrib_commit), or undo them.")
@@ -487,8 +506,10 @@ class Workspace:
             if guard.check_branch(c["branch"]) or c["branch"] == c["base"]:
                 raise ContribError(f"{c['branch']} isn't a contribution branch: nothing was pushed.")
             st = self.state()
-            self.git("fetch", "-q", "origin", check=False, timeout=600)
-            self.git("push", "origin", f"HEAD:refs/heads/{c['branch']}", cwd=wt, extra_env={PUSH_TOKEN: "1"}, timeout=1800)
+            creds = self._with_gh_credentials()
+            self.git(*creds, "fetch", "-q", "origin", check=False, timeout=600)
+            self.git(*creds, "push", "origin", f"HEAD:refs/heads/{c['branch']}", cwd=wt, extra_env={PUSH_TOKEN: "1"},
+                     timeout=1800)
             url = c.get("pr") or self._existing_pr(st, c)
             if not url:
                 with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as f:

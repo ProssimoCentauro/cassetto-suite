@@ -19,7 +19,8 @@ need to know git.
 
 Behind the scenes, Cassetto forks the repository to your account and works in `<Cassetto's settings folder>/contrib/`,
 one git worktree per contribution. Your fork is `origin` and the official repository is `upstream`, which is read-only
-there. Commits use your GitHub no-reply address. Write `/contribute` again later to pick up the contribution you left.
+there. Commits use your GitHub no-reply address. The agent works without your GitHub credentials: only Cassetto
+pushes, with them, when you press the button. Write `/contribute` again later to pick up the contribution you left.
 
 ## By hand
 

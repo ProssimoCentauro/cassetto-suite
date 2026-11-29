@@ -379,11 +379,13 @@ class AgentHost:
             return
         g = (self.core.optional("world.catalog") or {}).get("godot", "")
         cwd = g if g and Path(g).is_dir() else str(p.path)
+        env = {"PATH": registry.env_path(), **how["env"]}
         if self.contrib:
             cwd = self.contrib["worktree"]
+            env.update(self.ws.agent_env())     # no GitHub credentials: only the person's click publishes
         holder: dict = {}
         try:
-            conn = Connection(how["argv"], cwd, {"PATH": registry.env_path(), **how["env"]},
+            conn = Connection(how["argv"], cwd, env,
                               on_notify=lambda m, prm: self._on_notify(holder.get("c"), m, prm),
                               on_request=lambda mid, m, prm: self._on_request(holder.get("c"), mid, m, prm),
                               on_exit=lambda code: self._on_exit(holder.get("c"), code))

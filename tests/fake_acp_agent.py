@@ -127,7 +127,9 @@ def prompt(mid, p):
         names = [t["name"] for t in s["mcp"]["cassetto"].rpc("tools/list", {})["tools"]]
         say(sid, "Tools: " + ", ".join(names), msg)
     elif last == "where":
-        say(sid, f"cwd={s['cwd']} skill={'contrib_prepare_pr' in s['first']} rules={'agent-rules' not in s['first'] and 'One pull request, one change' in s['first']}", msg)
+        bare = os.environ.get("GH_CONFIG_DIR", "").endswith("agent-gh") and "GH_TOKEN" not in os.environ             and os.environ.get("GIT_CONFIG_VALUE_0") == "" and "CASSETTO_CONTRIB_PUSH" not in os.environ
+        say(sid, f"cwd={s['cwd']} skill={'contrib_prepare_pr' in s['first']} rules={'agent-rules' not in s['first'] and 'One pull request, one change' in s['first']} "
+                 f"credentials={'none' if bare else 'yes'}", msg)
     elif last.startswith("make "):
         # a contribution, as the contribute skill says: agree the scope, change a file, commit, check
         name = last[5:].strip()
