@@ -159,8 +159,16 @@ def test_a_conversation_is_kept_and_loaded_again(app, core, home):
     host.prompt("hello")
     until(lambda: ready(host) and "Hello!" in answer_text(host), what="the answer")
     sid = host.session_id
-    saved = json.loads((home / "config" / "agent" / f"{core.project.id}.json").read_text())
-    assert saved["session"] == sid and any(i["type"] == "agent" for i in saved["items"])
+    store = home / "config" / "agent" / f"{core.project.id}.json"
+
+    def saved_answer():      # the turn's end is saved just after it says ready: wait for it, don't race it
+        try:
+            d = json.loads(store.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return d if any(i["type"] == "agent" for i in d.get("items") or []) else None
+    saved = until(saved_answer, what="the conversation saved")
+    assert saved["session"] == sid
     host.disconnect()
     assert host.status == "off" and items(host, "agent")        # still shown
     host.connect()                         # the agent can load sessions: it tells the conversation again
