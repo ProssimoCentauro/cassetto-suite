@@ -23,7 +23,7 @@
     <div class="brand"><span class="eyebrow">Plastico</span><span class="brand-name">World model</span></div>
     <div class="cur-name" id="cur-name"></div>
     <div class="head-tools">
-      <button class="btn" id="btn-add" data-keys="plastico.add" type="button" title="Add a scene: in an act, or inside another scene (N)">
+      <button class="btn primary" id="btn-add" data-keys="plastico.add" type="button" title="Add a scene: in an act, or inside another scene (N)">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg><span class="lbl">Add scene</span>
         </button>
       <button class="btn" id="btn-route" data-keys="plastico.route" type="button" aria-pressed="false" title="Find the shortest way between two scenes (R)">
@@ -40,18 +40,18 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 3.5 3 3-3 3"/><path d="M13.5 6.5h-7a4 4 0 0 0 0 8H9"/></svg>
       </button>
       <span class="sep-v"></span>
-      <button class="btn" id="btn-godot" type="button" title="What differs between this plan and the game, and building it in Godot">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 5.5 8 2.5l5.5 3v5L8 13.5l-5.5-3z"/><path d="M2.5 5.5 8 8.5l5.5-3M8 8.5v5"/></svg><span class="lbl">Godot</span><span class="count" id="godot-count" hidden>0</span>
+      <button class="btn" id="btn-godot" type="button" title="What differs between this plan and the game, and building it there">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 5.5 8 2.5l5.5 3v5L8 13.5l-5.5-3z"/><path d="M2.5 5.5 8 8.5l5.5-3M8 8.5v5"/></svg><span class="lbl">Game</span><span class="count" id="godot-count" hidden>0</span>
       </button>
       <div class="menu-wrap">
         <button class="btn icon" id="btn-more" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false" title="More">
           <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
         </button>
         <div class="menu right" id="menu-more" hidden>
-          <button class="mi" type="button" data-act="settings">World settings<small>Name, Godot project, acts and their states, areas, characters</small></button>
+          <button class="mi" type="button" data-act="settings">World settings<small>Name, the game, acts and their states, areas, characters</small></button>
           <button class="mi" type="button" data-act="tidy">Tidy up the layout<small>Spread the scenes out along their ways (keeps floors)</small></button>
           <button class="mi" type="button" data-act="fit">Fit the world to the screen<small>Shortcut: F</small></button>
-          <button class="mi" type="button" data-act="refresh">Read the game again<small>Picks up scenes and exits changed in Godot</small></button>
+          <button class="mi" type="button" data-act="refresh">Read the game again<small>Picks up scenes and exits changed in the game</small></button>
           <div class="mi-sep"></div>
           <button class="mi" type="button" data-act="copy-json">Copy as JSON<small>The whole plan, for Claude or a backup</small></button>
           <button class="mi" type="button" data-act="screenshot">Save a picture of the view<small>A PNG of the model as you see it</small></button>
@@ -69,7 +69,7 @@
     <section class="side-sec" id="sec-acts"><h3><span>Acts</span><button type="button" data-act="settings">Edit</button></h3><div class="filters" id="acts"></div></section>
     <section class="side-sec" id="sec-areas"><h3><span>Areas</span><button type="button" data-act="settings">Edit</button></h3><div class="filters" id="areas"></div></section>
     <section class="side-sec"><h3><span>Key</span></h3><ul class="key" id="key"></ul></section>
-    <p class="side-note" id="side-note">The model is your plan. The game only changes when you build from the Godot button, and every build can be undone.</p>
+    <p class="side-note" id="side-note">The model is your plan. The game only changes when you build from the Game button, and every build can be undone.</p>
   </aside>
   <div class="scrim" id="scrim" hidden></div>
 
@@ -102,7 +102,7 @@
     </div>
     <div class="stage-ui keycard" id="keycard" role="dialog" aria-label="Key" hidden>
       <h3>Key</h3><ul class="key" id="key-pop"></ul>
-      <p>The model is your plan. The game only changes when you build from the Godot button, and every build can be undone.</p>
+      <p>The model is your plan. The game only changes when you build from the Game button, and every build can be undone.</p>
     </div>
   </main>
 

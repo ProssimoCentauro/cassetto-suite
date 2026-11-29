@@ -3,18 +3,20 @@ on screen, and showing them something in a module."""
 from __future__ import annotations
 
 from .. import __version__
-from ..integrations import godot as godot_link
+from ..integrations import game as game_link
 from .modules import Core, NoProject, Tool, schema, titled
 
 MODULE_IDS = ("plastico", "puzzles", "characters")
 
 GUIDE = (
     "Cassetto holds a game's design in one project: Plastico has the world (acts, scenes as blocks, ways between "
-    "them, groups of states such as times of day, who is where), Puzzle Charts the puzzle dependency charts (steps "
+    "them, groups of states such as the weather, or before and after an event, who is where), Puzzle Charts the puzzle dependency charts (steps "
     "that need other steps, down to an end goal), Characters the cast (a sheet each, relations). The modules share "
     "ids: a step's scene is a world scene id, its who a character id, its when a state id. Change the project through "
-    "these tools, not by editing its files: the pages show every change at once and keep their history. A linked Godot "
-    "game is changed by world_build (Plastico's plan into scenes and exits) or by other tools such as a Godot MCP server.")
+    "these tools, not by editing its files: the pages show every change at once and keep their history. A project can be "
+    "linked to a game: a connector reads it (cassetto_project says which, and what it can and can't do with it), "
+    "world_build writes the plan into it where the connector knows how, and other tools (an engine's own MCP server) "
+    "can change the rest.")
 
 
 def core_tools(core: Core) -> list[Tool]:
@@ -24,11 +26,11 @@ def core_tools(core: Core) -> list[Tool]:
             return {"open": False, "note": "No project is open in Cassetto: ask the person to open or make one.",
                     "version": __version__}
         st = core.state()
-        cat = core.optional("world.catalog") or {}
-        g = cat.get("godot", "")
+        g = game_link.status(core)
         return {"open": True, "version": __version__, "guide": GUIDE, "project": p.info(),
                 "modules": [{"id": m["id"], "title": m["title"], "summary": m["summary"]} for m in st["modules"]],
-                "godot": {"path": g, **(godot_link.status(g) if g else {})} if g else None,
+                "game": g if g.get("linked") else None,
+                "connectors": [{"id": c["id"], "name": c["name"], "builds": c["builds"]} for c in g["connectors"]],
                 "on_screen": core.on_screen}
 
     def on_screen(a: dict) -> dict:
@@ -37,23 +39,114 @@ def core_tools(core: Core) -> list[Tool]:
         return core.on_screen or {"module": "", "note": "The person hasn't looked at anything yet."}
 
     def show(a: dict) -> dict:
+        """Shows something, after checking it is there: nothing is said to be shown that isn't."""
         if core.project is None:
             raise NoProject()
         mod = a["module"]
-        target = {k: a[k] for k in ("scene", "chart", "step", "character", "who") if a.get(k)}
-        core.events.publish("agent.show", "agent", module=mod, target=target)
-        return {"shown": mod, "target": target}
+        if mod not in core.modules:
+            raise ValueError(f"No module {mod} in this project.")
+        cat = core.optional("world.catalog") or {}
+        scenes = {h["id"] for h in cat.get("hierarchy") or []}
+        target = {k: a[k] for k in ("scene", "chart", "step", "character", "who", "area") if a.get(k)}
+        if a.get("way"):
+            w = a["way"]
+            if not (isinstance(w, dict) and w.get("from") and w.get("to")):
+                raise ValueError("way is {from, to}.")
+            if not any(l["from"] == w["from"] and l["to"] == w["to"] for l in (core.optional("world.ways") or [])):
+                raise ValueError(f"There is no way {w['from']} → {w['to']} in the world.")
+            target["way"] = {"from": w["from"], "to": w["to"]}
+        if "scene" in target and target["scene"] not in scenes:
+            raise ValueError(f"No scene {target['scene']} in the world (world_overview lists them).")
+        if "area" in target and target["area"] not in {x["id"] for x in cat.get("areas") or []}:
+            raise ValueError(f"No area {target['area']} in the world.")
+        charts = {c["id"]: c for c in (core.optional("puzzles.charts") or {}).get("charts", [])}
+        if "chart" in target and target["chart"] not in charts:
+            raise ValueError(f"No chart {target['chart']} (charts_list lists them).")
+        if "step" in target:
+            if "chart" not in target:
+                raise ValueError("A step is shown in its chart: give chart too.")
+            if not any(n["id"] == target["step"] for n in charts[target["chart"]]["nodes"]):
+                raise ValueError(f"No step {target['step']} in chart {target['chart']}.")
+        people = {p for p, _ in cat.get("people") or []} | {c["id"] for c in (core.optional("characters.cast") or {}).get("characters", [])} | {"player"}
+        for k in ("character", "who"):
+            if k in target and target[k] not in people:
+                raise ValueError(f"No character {target[k]} (cast_list lists them).")
+        act, states = a.get("act"), a.get("states")
+        if act is not None:
+            act = str(act)
+            if act not in {x for x, _ in cat.get("acts") or []} | {"all"}:
+                raise ValueError(f"No act {act} (the acts: {', '.join(x for x, _ in cat.get('acts') or [])}, or all).")
+        if states is not None:
+            if not isinstance(states, dict):
+                raise ValueError("states is {group id: state id}.")
+            groups = {g["id"]: [s for s, _ in g["states"]] for g in cat.get("groups") or []}
+            for g, st in states.items():
+                if g not in groups:
+                    raise ValueError(f"No group of states {g} (the groups: {', '.join(groups) or 'none'}).")
+                if st not in groups[g]:
+                    raise ValueError(f"{st} isn't a state of {g} (its states: {', '.join(groups[g])}).")
+        unused = {"scene", "area", "way"} & set(target) if mod != "plastico" else set()
+        unused |= {"chart", "step", "who"} & set(target) if mod != "puzzles" else set()
+        unused |= {"character"} & set(target) if mod != "characters" else set()
+        if unused:
+            raise ValueError(f"{mod} doesn't show {', '.join(sorted(unused))}: scene, area and way are Plastico's, chart, "
+                             "step and who Puzzle Charts', character Characters'.")
+        core.events.publish("agent.show", "agent", module=mod, target=target,
+                            **({"act": act} if act is not None else {}), **({"states": states} if states else {}))
+        return {"shown": mod, "target": target, **({"act": act} if act is not None else {}), **({"states": states} if states else {})}
+
+    def search(a: dict) -> dict:
+        """Every scene, way, chart, step, character and state whose name, id or text has the words."""
+        if core.project is None:
+            raise NoProject()
+        q = " ".join(str(a.get("query") or "").lower().split())
+        if len(q) < 2:
+            raise ValueError("Search for at least two letters.")
+        words = q.split()
+        limit = max(1, min(500, int(a.get("limit") or 50)))
+        hits: list[dict] = []
+
+        def hit(kind, text, **ref):
+            low = text.lower()
+            if all(w in low for w in words):
+                i = low.find(words[0])
+                hits.append({"kind": kind, **ref, "text": text[max(0, i - 40):i + 80].strip()})
+        cat = core.optional("world.catalog") or {}
+        for h in cat.get("hierarchy") or []:
+            hit("scene", f"{h['name']} ({h['id']})", scene=h["id"], act=h["act"])
+        for s in core.optional("world.scene_notes") or []:
+            hit("scene notes", s["notes"], scene=s["id"])
+        for g in cat.get("groups") or []:
+            for sid, nm in g["states"]:
+                hit("state", f"{nm} ({sid}), {g['name']}", state=sid, group=g["id"])
+        for aid, nm in cat.get("acts") or []:
+            hit("act", f"Act {aid} {nm}", act=aid)
+        for c in (core.optional("puzzles.charts") or {}).get("charts", []):
+            hit("chart", f"{c['name']} ({c['id']})", chart=c["id"])
+            for n in c["nodes"]:
+                hit("step", " ".join(x for x in (n.get("title"), n.get("gid"), n.get("id")) if x), chart=c["id"], step=n["id"])
+        for c in (core.optional("characters.cast") or {}).get("characters", []):
+            hit("character", " ".join(x for x in (c["name"], c["id"], c.get("role"), c.get("logline"), " ".join(c.get("tags") or [])) if x),
+                character=c["id"])
+        return {"query": q, "hits": hits[:limit], "total": len(hits), **({"more": len(hits) - limit} if len(hits) > limit else {})}
 
     S = {"type": "string"}
     return titled([
         Tool("cassetto_project", "The open Cassetto project: its name and folder, what each module holds, the linked "
-             "Godot game, what the person has on screen, and how the project's parts fit together. Call it first.",
+             "game (the connector reading it, what it read and couldn't, whether it can build and run the game's test), "
+             "what the person has on screen, and how the project's parts fit together. Call it first.",
              schema(), project, read_only=True),
         Tool("cassetto_on_screen", "What the person is looking at now: the module, the act and states on screen, and the "
              "scene, chart or character picked.", schema(), on_screen, read_only=True),
-        Tool("cassetto_show", "Shows the person something in Cassetto: a scene in Plastico, a chart (and a step in it, or a "
-             "character's steps highlighted with `who`) in Puzzle Charts, a character's sheet in Characters.",
-             schema({"module": {"type": "string", "enum": list(MODULE_IDS)}, "scene": S, "chart": S, "step": S,
-                     "character": S, "who": S}, ("module",)), show, read_only=True),
+        Tool("cassetto_show", "Shows the person something in Cassetto: a scene, an area or a way ({from, to}) in Plastico, "
+             "a chart (and a step in it, or a character's steps highlighted with `who`) in Puzzle Charts, a character's "
+             "sheet in Characters; act and states ({group: state}) put every module in that act and those states. "
+             "What isn't in the project is refused, not shown.",
+             schema({"module": {"type": "string", "enum": list(MODULE_IDS)}, "scene": S, "area": S,
+                     "way": {"type": "object", "description": "{from: scene id, to: scene id}"}, "chart": S, "step": S,
+                     "character": S, "who": S, "act": S, "states": {"type": "object"}}, ("module",)), show, read_only=True),
+        Tool("cassetto_search", "Searches the whole project: scenes (names, ids, notes), acts, states, charts, puzzle steps "
+             "(titles, game ids), characters (names, roles, loglines, tags). Every word must be there.",
+             schema({"query": S, "limit": {"type": "integer"}}, ("query",)), search, read_only=True),
     ], {"cassetto_project": ("Read the project", ""), "cassetto_on_screen": ("Looked at your screen", ""),
-        "cassetto_show": ("Showed you", "")})
+        "cassetto_show": ("Showed you", ""), "cassetto_search": ("Searched the project", "query")})

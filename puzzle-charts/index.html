@@ -384,7 +384,7 @@ h2,h3{margin:0;text-wrap:balance}
     <div class="cur-name" id="cur-name"></div>
     <div class="head-tools">
       <div class="menu-wrap">
-        <button class="btn" id="btn-add" data-keys="puzzles.add" type="button" aria-haspopup="true" aria-expanded="false" title="Add a step to the chart">
+        <button class="btn primary" id="btn-add" data-keys="puzzles.add" type="button" aria-haspopup="true" aria-expanded="false" title="Add a step to the chart">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg><span class="lbl">Add step</span>
         </button>
         <div class="menu" id="menu-add" hidden></div>
@@ -1074,7 +1074,9 @@ function renderOverlays() {
     show(banner, true);
   } else show(banner, false);
   const hint = $('#hint');
-  if (c) hint.innerHTML = c.auto ? HINT_AUTO : HINT_FREE;
+  // inside Cassetto the hint is one line, and the key holds the whole of it
+  if (c) hint.innerHTML = CS ? 'Double-click to add a step · drag a step’s dot onto another to link them · Key for the rest' : c.auto ? HINT_AUTO : HINT_FREE;
+  if (c && CS) { const how = $('#key-how'); const h = c.auto ? HINT_AUTO : HINT_FREE; if (how && how.dataset.h !== h) { how.dataset.h = h; how.innerHTML = h.split(' · ').map((t) => `<li>${t.charAt(0).toUpperCase() + t.slice(1)}</li>`).join(''); } }
   show(hint, !!c && !S.play && !S.readOnly);
 }
 
@@ -1606,10 +1608,10 @@ function nodePanel(box, c, n) {
   r2.append(field('Status', st)); box.append(r2);
 
   if (n.kind !== 'phase') box.append(field(KINDS[n.kind].idLabel, input('f-gid', n.gid, KINDS[n.kind].idPh, (v) => { beginEdit('gid:' + n.id); n.gid = v.trim(); scheduleSave(); refreshNode(n); }, 'mono'),
-    n.kind === 'item' ? 'One .tres per item in res://items/.'
-      : n.kind === 'combo' ? 'One .tres in res://items/, and the pair in ItemDB’s COMBINATIONS.'
-      : n.kind === 'setup' ? 'Saved in GameState.flags. Leave it empty if nothing needs checking.'
-      : 'Saved in GameState.flags.'));
+    n.kind === 'item' ? 'The id the game knows the item by.'
+      : n.kind === 'combo' ? 'The id of the item the two make.'
+      : n.kind === 'setup' ? 'The flag the game keeps for it. Leave it empty if nothing needs checking.'
+      : 'The flag the game sets when it happens.'));
   // the locked ways in the world this step's item or flag opens (Plastico's locks)
   const unlocks = n.gid ? LOCKS.filter((l) => l.needs === n.gid) : [];
   if (unlocks.length) {
@@ -1728,7 +1730,17 @@ function playPanel(box, c) {
 function updateChrome() {
   const c = cur(), app = $('#app');
   renderFocus();
-  $('#cur-name').textContent = c ? c.name || 'Untitled chart' : '';
+  // inside Cassetto the tab names the module: the header names the chart, and the act it is for
+  if (CS) {
+    const t = $('#cur-name'); t.textContent = '';
+    if (c) {
+      const nm = c.name || 'Untitled chart', A = ACTS.find((x) => String(x[0]) === String(c.act)), an = A && A[1] ? A[1] : '';
+      const plain = nm.trim().toLowerCase() === `act ${c.act}`;      // a chart named after its act: say the act's name only
+      const act = c.act == null ? '' : plain ? an : `Act ${c.act}${an ? ' · ' + an : ''}`;
+      t.append(el('b', '', nm), el('span', '', act));
+      t.title = `${nm}${c.act != null ? ` · Act ${c.act}${an ? ': ' + an : ''}` : ''}. Pick another chart in the project tree.`;
+    }
+  } else $('#cur-name').textContent = c ? c.name || 'Untitled chart' : '';
   const editable = !!c && !S.readOnly && !S.play;
   $('#btn-add').disabled = !editable;
   $('#btn-arrange').disabled = !editable;
@@ -2498,7 +2510,7 @@ async function init() {
   db.collection('meta').limit(10).onSnapshot((snap) => {
     const d = (snap.docs || []).find((x) => x.exists && x.id === 'world');
     if (!d || !applyWorld(d.data())) return;
-    fillLists(); renderSide(); renderCanvas();
+    fillLists(); renderSide(); renderCanvas(); updateChrome();
     const a = document.activeElement;
     if (!(a && ($('#insp').contains(a) || a.closest('.pick-pop')))) renderInspector();
   }, () => { /* keep the built-in lists */ });
@@ -2519,6 +2531,7 @@ if (CS) {
   $('#side-note').textContent = 'Arrows run from what a step needs to what it opens, through the sub goals, down to the end goal. Charts are saved in this Cassetto project; the scenes and characters come from its world in Plastico, their sheets are in Characters.';
   // no column of charts here (the project tree has them): New chart goes in the header, the key in the corner
   { const nb = $('#btn-new'); nb.className = 'btn'; const hl = el('span', 'lbl', 'New chart'); nb.lastChild.remove(); nb.append(hl); $('.head-tools').prepend(nb); }
+  { const kc = $('#keycard'), h = el('h3', 'how-h', 'With the mouse'), ul = el('ul', 'how'); ul.id = 'key-how'; kc.insertBefore(h, $('#key-note')); kc.insertBefore(ul, $('#key-note')); }
   $('#key-note').textContent = 'Arrows run from what a step needs to what it opens, through the sub goals, down to the end goal. Pick a chart, or start one for an act, in the project tree.';
   const keyOn = (on) => { $('#keycard').hidden = !on; $('#z-key').setAttribute('aria-pressed', String(on)); };
   $('#z-key').addEventListener('click', (e) => { e.stopPropagation(); keyOn($('#keycard').hidden); });

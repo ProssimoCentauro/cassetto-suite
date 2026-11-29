@@ -24,8 +24,16 @@ CHARACTERS_WEB = BASE / "characters"
 
 def config_dir() -> Path:
     """Settings that belong to the user, not to a project (recent projects, window size)."""
-    root = os.environ.get("CASSETTO_CONFIG") or os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    d = Path(root) / "cassetto" if not os.environ.get("CASSETTO_CONFIG") else Path(root)
+    if os.environ.get("CASSETTO_CONFIG"):
+        d = Path(os.environ["CASSETTO_CONFIG"])
+    elif os.environ.get("XDG_CONFIG_HOME"):
+        d = Path(os.environ["XDG_CONFIG_HOME"]) / "cassetto"
+    elif sys.platform == "win32" and os.environ.get("APPDATA"):
+        d = Path(os.environ["APPDATA"]) / "Cassetto"
+    elif sys.platform == "darwin":
+        d = Path.home() / "Library" / "Application Support" / "Cassetto"
+    else:
+        d = Path.home() / ".config" / "cassetto"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

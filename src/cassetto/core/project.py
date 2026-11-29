@@ -4,7 +4,7 @@
       cassetto.json          the manifest: format and version, name, which modules wrote data, and at which version
       plastico/              Plastico's data (the world plan, its history and sketches)
       puzzles/               Puzzle Charts' data (one file per chart)
-      backups/               what Godot builds replaced
+      backups/               what builds into the game replaced
 
 The manifest is the only file the core owns. Each module owns its folder and its own data version;
 the core records those versions so a newer project is refused instead of being misread.

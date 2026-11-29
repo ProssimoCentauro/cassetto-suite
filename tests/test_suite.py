@@ -16,10 +16,10 @@ def test_new_project_has_manifest_and_module_folders(core, home):
     p = core.create_project(home / "projects" / "Tiny", "Tiny")
     m = json.loads((p.path / "cassetto.json").read_text())
     assert m["format"] == "cassetto.project" and m["version"] == 1 and m["name"] == "Tiny"
-    assert m["modules"] == {"plastico": {"version": 3}, "puzzles": {"version": 2}, "characters": {"version": 1}}
+    assert m["modules"] == {"plastico": {"version": 4}, "puzzles": {"version": 2}, "characters": {"version": 1}}
     assert (p.path / "plastico" / "world.json").is_file()
     assert (p.path / "puzzles" / "charts").is_dir()
-    assert {i["name"] for i in core.interfaces()} == {"world.catalog", "world.add_person", "world.add_scene", "world.place_person",
+    assert {i["name"] for i in core.interfaces()} == {"world.catalog", "world.add_person", "world.add_scene", "world.place_person", "world.game", "world.game_characters", "world.checks", "world.ways", "world.scene_notes",
                                                      "world.rename_person", "world.change_person_id", "world.remove_person",
                                                      "puzzles.charts", "puzzles.create_chart", "puzzles.set_act", "puzzles.set_states", "puzzles.rename_scene",
                                                      "puzzles.rename_person", "puzzles.references", "puzzles.add_to_world",
@@ -68,7 +68,7 @@ def test_one_app_per_project(core, home):
 
 def test_failed_start_leaves_nothing_behind(core, home):
     from cassetto.core.project import ProjectError
-    with pytest.raises(ProjectError, match="isn't a Godot project"):
+    with pytest.raises(ProjectError, match="There is no folder|isn't a game"):
         core.create_project(home / "bad", "Bad", {"plastico": {"godot": str(home / "nowhere")}})
     assert not (home / "bad").exists() and core.project is None
 
@@ -120,6 +120,7 @@ def test_renaming_a_scene_moves_its_steps_and_missing_scenes_are_reported(core, 
 
 def test_a_chart_moves_to_another_act(core, home):
     core.create_project(home / "p", "P")
+    core.call_tool("world_edit_part", {"part": "act", "id": "2", "fields": {"name": "Two"}})
     cid = core.call("puzzles.create_chart", "The key", 1)
     puz = core.modules["puzzles"]
     seq = core.events.seq
@@ -184,35 +185,45 @@ def test_start_from_a_standalone_plastico_world_with_its_charts(core, home):
 
 
 def test_linked_godot_game_is_read_and_reported(core, home):
-    from cassetto.integrations import godot as link
+    from cassetto.integrations import game as game_link
     game = make_godot_game(home / "game")
     core.create_project(home / "p", "P", {"plastico": {"godot": str(game)}})
+    # read in Python when the project is made: the world has the game's scenes before any page opens
+    cat = core.call("world.catalog")
+    assert {s for s, _ in cat["scenes"]} == {"square", "shop"} and cat["states"] == {"1": [["day", "Day"], ["night", "Night"]]}
+    assert cat["groups"] == [{"id": "game", "name": "Phase of the game", "acts": ["1"], "states": [["day", "Day"], ["night", "Night"]], "game": True}]
     from plastico import server as pserver
-    b = pserver.world_bundle("world")      # what Plastico's page asks for: the game read now, merged in
+    b = pserver.world_bundle("world")      # what Plastico's page asks for: the same read
     assert b["game_error"] == "" and set(b["game"]["scenes"]) == {"square", "shop"}
     assert {(e["from"], e["to"]) for e in b["game"]["exits"]} == {("square", "shop"), ("shop", "square")}
     assert b["game"]["scenes"]["shop"]["people"]["night"] == ["shopkeeper"]
-    cat = core.call("world.catalog")
-    # the game's phases are a group of states of every act
-    assert {s for s, _ in cat["scenes"]} == {"square", "shop"} and cat["states"] == {"1": [["day", "Day"], ["night", "Night"]]}
-    assert cat["groups"] == [{"id": "game", "name": "Phase of the game", "acts": ["1"], "states": [["day", "Day"], ["night", "Night"]], "game": True}]
-    st = link.status(cat["godot"])
-    assert st["found"] and st["name"] == "Tiny Game"
-    assert {c["state"] for c in st["capabilities"]} == {"works", "planned"}
-    assert link.status(str(home / "gone"))["found"] is False and link.status("")["linked"] is False
+    st = game_link.status(core)
+    assert st["linked"] and st["connector"]["id"] == "scenerouter" and st["chosen_by"] == "detected"
+    assert st["read"]["level"] == "full" and st["read"]["scenes"] == 2 and st["build"]["on"]
+    assert st["smoke"]["on"] is False and "No test scene" in st["smoke"]["reason"]
+    assert {c["id"] for c in st["planned"]} == {"puzzle-build", "editor"}
 
 
-def test_new_project_lists_the_godot_games_found(home):
-    """"Start from a Godot game" offers the games in ~/Desktop/Projects and one folder down."""
-    from cassetto.integrations import godot as link
+def test_new_project_lists_the_games_found(home):
+    """"Start from a game" offers the games in the folders the person sets, a few levels down."""
+    from cassetto.core import settings
+    from cassetto.integrations import game as game_link
     base = home / "Projects"
     make_godot_game(base / "tiny")
     make_godot_game(base / "jams" / "jam1")
+    make_godot_game(base / ".hidden" / "secret")
     (base / "notes").mkdir()
-    games = link.find_games(base)
-    assert [g["name"] for g in games] == ["Tiny Game", "Tiny Game"]
-    assert {Path(g["path"]).name for g in games} == {"tiny", "jam1"}
-    assert link.find_games(home / "nowhere") == []
+    found = game_link.find_games([str(base)])
+    assert [g["name"] for g in found["games"]] == ["Tiny Game", "Tiny Game"]
+    assert {Path(g["path"]).name for g in found["games"]} == {"tiny", "jam1"}
+    assert all(g["connector"] == "scenerouter" for g in found["games"])
+    assert game_link.find_games([str(home / "nowhere")])["games"] == []
+    settings.save_search({"folders": [str(base / "jams")], "depth": 1})
+    assert [Path(g["path"]).name for g in game_link.find_games()["games"]] == ["jam1"]
+    with pytest.raises(ValueError):
+        settings.save_search({"folders": ["relative/path"], "depth": 2})
+    with pytest.raises(ValueError):
+        settings.save_search({"folders": ["~"], "depth": 99})
 
 
 def test_rename_project_renames_the_world(core, home):
@@ -238,9 +249,9 @@ def test_a_version_1_world_comes_up_to_date_on_the_grid(core, home):
     m["modules"]["plastico"]["version"] = 1
     (p.path / "cassetto.json").write_text(json.dumps(m))
     core.open_project(p.path)
-    assert json.loads((p.path / "cassetto.json").read_text())["modules"]["plastico"]["version"] == 3
+    assert json.loads((p.path / "cassetto.json").read_text())["modules"]["plastico"]["version"] == 4
     w = store.load("world", p.path / "plastico")
-    assert w["v"] == 3 and json.loads((p.path / "plastico" / "world.json").read_text())["v"] == 3
+    assert w["v"] == 4 and json.loads((p.path / "plastico" / "world.json").read_text())["v"] == 4
     for s in w["scenes"]:
         assert isinstance(s["w"], int) and isinstance(s["d"], int) and s["parent"] == "" and s["charts"] == []
         for c, size in ((s["x"], s["w"]), (s["z"], s["d"])):      # both edges on grid lines
@@ -267,7 +278,7 @@ def test_a_version_2_world_turns_its_times_of_day_into_a_group_of_every_act(core
     (p.path / "cassetto.json").write_text(json.dumps(m))
     core.open_project(p.path)
     on_disk = json.loads((p.path / "plastico" / "world.json").read_text())
-    assert on_disk["v"] == 3 and "phases" not in on_disk
+    assert on_disk["v"] == 4 and "phases" not in on_disk
     assert on_disk["groups"] == [{"id": "time", "name": "Time of day", "acts": ["1", "2"],
                                   "states": [{"id": "morning", "name": "Morning"}, {"id": "night", "name": "Night"}]}]
     pub = on_disk["scenes"][0]

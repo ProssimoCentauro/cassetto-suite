@@ -7,6 +7,7 @@
 <link rel="icon" href="/shell/icon.svg">
 <link rel="stylesheet" href="/shared/fonts.css">
 <link rel="stylesheet" href="/shell/shell.css">
+<link rel="stylesheet" href="/shared/agent-panel.css">
 <script src="/shared/theme.js"></script>
 <script src="/shared/keys.js"></script>
 </head>
@@ -29,6 +30,7 @@
       </button>
       <div class="menu" id="menu-project" hidden></div>
     </div>
+    <span class="status" id="status" data-s="ok" title="" role="status"><span class="dot"></span><span id="status-text">Ready</span></span>
     </div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Modules"></nav>
     <div class="bar-right">
@@ -37,17 +39,20 @@
         <div class="menu right wide" id="menu-links" hidden></div>
       </div>
       <button class="chip" id="btn-godot" type="button" hidden></button>
+      <span class="bar-sep" aria-hidden="true"></span>
       <div class="menu-wrap">
-        <button class="chip" id="btn-theme" type="button" aria-haspopup="true" aria-expanded="false" title="Theme">
+        <button class="bar-icon" id="btn-theme" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Theme" title="Theme: System">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/></svg>
-          <span id="theme-name">System</span>
         </button>
         <div class="menu right" id="menu-theme" hidden></div>
       </div>
-      <button class="chip icon" id="btn-settings" type="button" aria-label="Settings" title="Settings (Ctrl+,)" data-keys="suite.settings">
+      <button class="bar-icon" id="btn-settings" type="button" aria-label="Settings" title="Settings (Ctrl+,)" data-keys="suite.settings">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.9 1.8h2.2l.35 1.75 1.3.75 1.7-.6 1.1 1.9-1.35 1.2v1.5l1.35 1.2-1.1 1.9-1.7-.6-1.3.75-.35 1.75H6.9l-.35-1.75-1.3-.75-1.7.6-1.1-1.9L3.8 8.75v-1.5L2.45 6.05l1.1-1.9 1.7.6 1.3-.75z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
       </button>
-      <span class="status" id="status" data-s="ok" title=""><span class="dot"></span><span id="status-text">Ready</span></span>
+      <button class="bar-icon agent-toggle" id="btn-agent" type="button" aria-pressed="true" aria-controls="agent-dock" hidden title="Show or hide the agent (Ctrl+Shift+L)" data-keys="suite.agentPanel">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 2.5v11" stroke="currentColor" stroke-width="1.4"/><path d="M12.2 5.3v2M11.2 6.3h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        <span>Agent</span>
+      </button>
     </div>
   </header>
 
@@ -76,11 +81,13 @@
     <div class="frames" id="frames"></div>
     <div class="loading" id="loading" hidden>Opening…</div>
     </div>
+    <aside class="ag-dock" id="agent-dock" aria-label="Agent" hidden></aside>
   </main>
 </div>
 <div class="menu pop" id="tree-pop" role="menu" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="modal" id="modal" hidden><div class="modal-box" id="modal-box" role="dialog" aria-modal="true"></div></div>
 <script src="/shell/shell.js"></script>
+<script src="/shared/agent-panel.js"></script>
 </body>
 </html>

@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     n = sub.add_parser("new", help="make a project")
     n.add_argument("path")
     n.add_argument("--name", default="")
-    n.add_argument("--godot", default="", help="a Godot project to link the world to")
+    n.add_argument("--godot", default="", help="a game folder to link the world to")
     n.add_argument("--from-world", default="", help="a Plastico world (worlds/<id>.json) to start from")
     i = sub.add_parser("info", help="what is in a project")
     i.add_argument("path")

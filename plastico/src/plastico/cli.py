@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import godot, server, store
+from . import server, store
 
 CHARTS_URL = "https://claude.ai/artifact/T62KN3FMTfufKVH5MLvWfU"
 
@@ -32,12 +32,12 @@ def _charts_from(path: Path) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="plastico", description="A 3D model of a game's world, linked to Godot.")
+    ap = argparse.ArgumentParser(prog="plastico", description="A 3D model of a game's world, linked to the game.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("app", help="start the app (and open its window)")
     a.add_argument("--port", type=int, default=server.PORT)
     a.add_argument("--no-browser", action="store_true")
-    s = sub.add_parser("scan", help="print what a Godot project's scenes and exits look like to Plastico")
+    s = sub.add_parser("scan", help="print what a game's scenes and exits look like to Plastico")
     s.add_argument("project")
     ci = sub.add_parser("charts-import", help="store the puzzle charts (JSON files from the charts page) with a world")
     ci.add_argument("world")
@@ -51,13 +51,20 @@ def main(argv: list[str] | None = None) -> int:
         server.serve(args.port, not args.no_browser)
         return 0
     if args.cmd == "scan":
-        g = godot.scan(Path(args.project))
-        print(f"{g['name']}: {len(g['scenes'])} scenes, {len(g['exits'])} ways, starts at {g['start'] or '?'}, "
+        from . import connectors
+        con, choice = connectors.choose(Path(args.project))
+        if con is None:
+            print(choice["note"])
+            return 1
+        g = con.scan(Path(args.project), {})
+        print(f"{con.name}: {g['name']}: {len(g['scenes'])} scenes, {len(g['exits'])} ways, starts at {g['start'] or '?'}, "
               f"phases {', '.join(g['phases']) or 'none'} ({g['scan_ms']} ms)")
         for e in g["exits"]:
             print(f"  {e['from']:>16} -> {e['to'] or '(nowhere yet)':<16} {e['via']:<6} {e.get('hotspot') or e.get('file', '')}")
         for p in g["problems"]:
             print(f"  {p['level'].upper()}: {p['text']}")
+        for u in g.get("unread") or []:
+            print(f"  NOT READ: {u}")
         return 0
     if args.cmd == "charts-import":
         if not store.exists(args.world):

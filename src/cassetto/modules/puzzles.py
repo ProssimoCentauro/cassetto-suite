@@ -13,7 +13,8 @@ Offers: puzzles.charts        the charts, in the shape Plastico reads (steps per
         puzzles.rename_person a character got a new id: the steps with them follow
         puzzles.references    steps that point at scenes or people the world doesn't have
 Uses:   world.catalog         the scene and people lists for the page's pickers (its meta/world document)
-Tools:  chart_* for AI agents (see tools()): list, read, make, edit, check and delete charts
+        world.checks          the structure checks, for the steps with someone where the world doesn't have them then
+Tools:  chart_* for AI agents (see tools()): list, read, make, edit, check, delete and restore charts
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ import shutil
 import time
 from pathlib import Path
 
-from ..core.modules import Interface, Module, Tool, schema, titled, with_agent_panel
+from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..core.project import ProjectError
 from ..paths import PUZZLES_WEB
 
@@ -266,10 +267,10 @@ class PuzzlesModule(Module):
         """A new chart with just its end goal, as the page's New chart makes it, in that act. Returns its id."""
         cid = new_id()
         now = int(time.time() * 1000)
-        try:
-            act = max(1, min(99, int(act)))
-        except (TypeError, ValueError):
-            act = 1
+        act = self._act(act, self._world())
+        name = " ".join(str(name or "").split())
+        if len(name) > self.MAX_TITLE:
+            raise ValueError(f"A chart's name can be up to {self.MAX_TITLE} characters.")
         self.write(cid, {"name": (str(name).strip() or "Untitled chart")[:200], "act": act, "states": [], "notes": "", "auto": True,
                          "nodes": [{"id": "n" + secrets.token_hex(4), "kind": "goal", "title": "The end goal", "scene": "", "who": "",
                                     "when": "", "gid": "", "status": "idea", "notes": "", "x": 0, "y": 0}],
@@ -279,12 +280,7 @@ class PuzzlesModule(Module):
 
     def set_act(self, cid: str, act) -> dict:
         """The chart goes to another act (the project tree's drag and drop). Returns {changed}."""
-        try:
-            act = int(act)
-        except (TypeError, ValueError):
-            raise ValueError(f"A chart's act is a number from 1 to 99, not {act!r}.") from None
-        if not 1 <= act <= 99:
-            raise ValueError(f"A chart's act is a number from 1 to 99, not {act}.")
+        act = self._act(act, self._world())
         f = self._file(cid)
         d = self._read(f) if f.exists() else None
         if d is None or int(d.get("v", 1)) > CHART_VERSION:
@@ -301,13 +297,11 @@ class PuzzlesModule(Module):
 
     def set_states(self, cid: str, states) -> dict:
         """The states of its act the chart is active in ([]: every state). Returns {changed}."""
-        if not isinstance(states, list) or not all(isinstance(s, str) and s for s in states):
-            raise ValueError("A chart's states are a list of state ids.")
-        states = list(dict.fromkeys(states))
         f = self._file(cid)
         d = self._read(f) if f.exists() else None
         if d is None or int(d.get("v", 1)) > CHART_VERSION:
             raise ValueError("That chart isn't in the project any more.")
+        states = self._states(states, d.get("act", 1), self._world())
         if chart_states(d) == states:
             return {"changed": False}
         d["states"] = states
@@ -431,44 +425,141 @@ class PuzzlesModule(Module):
     # --- tools for AI agents ---
     STEP_KINDS = ("setup", "subgoal", "goal", "action", "item", "combo", "phase")
     STEP_FIELDS = ("kind", "title", "scene", "who", "when", "gid", "status", "notes")
+    STEP_STATUSES = ("idea", "written", "built")       # the page's: Idea, Written, In game
+    MAX_TITLE = 200
 
     def _doc(self, cid: str) -> dict:
+        if not isinstance(cid, str) or not ID_RE.match(cid):
+            raise ValueError(f"No chart {cid!r} (charts_list lists them).")
         f = self._file(cid)
         d = self._read(f) if f.exists() else None
         if d is None:
             raise ValueError(f"No chart {cid} (charts_list lists them).")
         return d
 
+    def _world(self) -> dict:
+        cat = self.ctx.optional("world.catalog") or {}
+        return {"acts": [x for x, _ in cat.get("acts") or []], "states": {k: [x for x, _ in v] for k, v in (cat.get("states") or {}).items()},
+                "scenes": {x for x, _ in cat.get("scenes") or []}, "people": {x for x, _ in cat.get("people") or []},
+                "has": bool(cat), "act_of": {h["id"]: h["act"] for h in cat.get("hierarchy") or []}}
+
+    def _act(self, v, W: dict) -> int:
+        """A chart's act, given as 2 or "2": one of the world's acts (charts keep it as a number)."""
+        try:
+            n = int(v) if not isinstance(v, bool) and (isinstance(v, int) or (isinstance(v, str) and v.strip().isdigit())) else None
+        except ValueError:
+            n = None
+        if n is None or not 1 <= n <= 99:
+            raise ValueError(f"A chart's act is an act's number (1 to 99), not {v!r}.")
+        if W["has"] and str(n) not in W["acts"]:
+            raise ValueError(f"The world has no act {n} (its acts: {', '.join(W['acts'])}): add the act first (world_edit_part).")
+        return n
+
+    def _states(self, v, act: int, W: dict) -> list[str]:
+        if not isinstance(v, list) or not all(isinstance(x, str) and x for x in v):
+            raise ValueError("states is a list of state ids ([] = active in every state of its act).")
+        sts = W["states"].get(str(act), [])
+        bad = [x for x in v if W["has"] and x not in sts]
+        if bad:
+            raise ValueError(f"{', '.join(bad)} {'aren’t states' if len(bad) > 1 else 'isn’t a state'} of act {act} "
+                             f"(its states: {', '.join(sts) or 'none'}).")
+        return list(dict.fromkeys(v))
+
+    def _summary(self, c: dict) -> dict:
+        nodes = c["nodes"]
+        return {"id": c["id"], "name": c["name"], "act": c["act"], "states": c["states"],
+                "steps": c["steps"], "nodes": len(nodes), "goals": sum(1 for n in nodes if n["kind"] == "goal"),
+                "deadlocks": c["deadlocks"], "updated": c["updated"]}
+
     def _t_list(self, a: dict) -> dict:
-        return {"charts": [{k: c[k] for k in ("id", "name", "act", "states", "steps", "deadlocks", "updated")}
-                           for c in self.charts()["charts"]],
+        cs = self.charts()["charts"]
+        if a.get("act") not in (None, ""):
+            cs = [c for c in cs if str(c["act"]) == str(a["act"])]
+        if a.get("scene"):
+            cs = [c for c in cs if any(n["scene"] == a["scene"] for n in c["nodes"])]
+        return {"charts": [self._summary(c) for c in cs],
+                "counts": "steps: the steps every view counts (not the end goals nor the scene setups); nodes: everything in the chart.",
                 "step_kinds": {"setup": "how things stand when the puzzle starts", "subgoal": "a milestone (gid: the flag set)",
-                               "goal": "the end goal (gid: the flag set)", "action": "something the player does (gid: the flag it sets)",
+                               "goal": "the end goal, one per chart (gid: the flag set)", "action": "something the player does (gid: the flag it sets)",
                                "item": "the player gets an item (gid: the item id)", "combo": "items combined (gid: the item id)",
-                               "phase": "the act must be in a state (when: the state id)"}}
+                               "phase": "the act must be in a state (when: the state id)"},
+                "step_statuses": {"idea": "Idea", "written": "Written", "built": "In game"}}
 
     def _t_get(self, a: dict) -> dict:
         d = self._doc(a["id"])
-        return {"id": a["id"], **{k: d.get(k) for k in ("name", "act", "states", "notes", "nodes", "edges")},
+        nodes = [n for n in d.get("nodes", []) if isinstance(n, dict)]
+        if a.get("compact"):
+            nodes = [{k: n.get(k, "") for k in ("id", "kind", "title", "scene", "who", "when", "gid", "status") if n.get(k)} for n in nodes]
+        if a.get("scene"):
+            keep = {n["id"] for n in nodes if n.get("scene") == a["scene"]}
+            nodes = [n for n in nodes if n["id"] in keep]
+        ids = {n.get("id") for n in nodes}
+        edges = [{"from": e.get("from"), "to": e.get("to")} for e in d.get("edges", []) if isinstance(e, dict)
+                 and (e.get("from") in ids or e.get("to") in ids)]
+        all_nodes = [n for n in d.get("nodes", []) if isinstance(n, dict)]
+        return {"id": a["id"], **{k: d.get(k) for k in ("name", "act", "notes")}, "states": chart_states(d),
+                "nodes": nodes, "edges": edges, "steps": step_count(all_nodes), "all_nodes": len(all_nodes),
                 "deadlocks": deadlocks(d.get("nodes"), d.get("edges"))}
 
     def _t_new(self, a: dict) -> dict:
-        cid = self.create_chart(a.get("name", ""), a.get("act", 1))
+        W = self._world()
+        act = self._act(a.get("act", 1), W)
+        name = " ".join(str(a.get("name") or "").split())
+        if len(name) > self.MAX_TITLE:
+            raise ValueError(f"A chart's name can be up to {self.MAX_TITLE} characters.")
+        cid = self.create_chart(name, act)
         return self._t_get({"id": cid})
+
+    def _check_step(self, st: dict, n: dict, act: int, W: dict) -> None:
+        for k in self.STEP_FIELDS:
+            if k in st and not isinstance(st[k], str):
+                raise ValueError(f"Step {st.get('id') or '(new)'}: {k} is text.")
+        if "kind" in st and st["kind"] not in self.STEP_KINDS:
+            raise ValueError(f"A step's kind is one of {', '.join(self.STEP_KINDS)}.")
+        if "status" in st and st["status"] not in self.STEP_STATUSES:
+            raise ValueError(f"A step's status is {', '.join(self.STEP_STATUSES)} (Idea, Written, In game), not {st['status']!r}.")
+        if "title" in st and len(st["title"]) > self.MAX_TITLE:
+            raise ValueError(f"A step's title can be up to {self.MAX_TITLE} characters.")
+        if W["has"]:
+            if st.get("scene") and st["scene"] not in W["scenes"]:
+                raise ValueError(f"No scene {st['scene']} in the world (world_set_scene adds it).")
+            if st.get("who") and st["who"] != "player" and st["who"] not in W["people"]:
+                raise ValueError(f"No character {st['who']} (character_new adds them; player is the player).")
+            sts = W["states"].get(str(act), [])
+            if st.get("when") and st["when"] not in sts:
+                raise ValueError(f"when: {st['when']} isn't a state of act {act} (its states: {', '.join(sts) or 'none'}).")
+            if st.get("scene") and W["act_of"].get(st["scene"]) not in (None, str(act)):
+                n.setdefault("_notes", []).append(f"Step {n.get('id')}: {st['scene']} is a scene of act {W['act_of'][st['scene']]}, "
+                                                  f"the chart is in act {act}.")
+        if "gid" in st and len(st["gid"]) > 80:
+            raise ValueError("A step's gid (game id) can be up to 80 characters.")
 
     def _t_edit(self, a: dict) -> dict:
         cid = a["id"]
         d = self._doc(cid)
-        nodes = [n for n in d.get("nodes", []) if isinstance(n, dict)]
-        edges = [e for e in d.get("edges", []) if isinstance(e, dict)]
+        W = self._world()
+        nodes = [dict(n) for n in d.get("nodes", []) if isinstance(n, dict)]
+        edges = [dict(e) for e in d.get("edges", []) if isinstance(e, dict)]
         by = {n.get("id"): n for n in nodes}
-        for k in ("name", "notes"):
-            if k in a:
-                d[k] = str(a[k])[:4000]
-        if "act" in a:
-            d["act"] = max(1, min(99, int(a["act"])))
+        notes: list[str] = []
+        if "name" in a:
+            nm = " ".join(str(a["name"] or "").split())
+            if not nm or len(nm) > self.MAX_TITLE:
+                raise ValueError(f"A chart's name is 1 to {self.MAX_TITLE} characters.")
+            d["name"] = nm
+        if "notes" in a:
+            if not isinstance(a["notes"], str) or len(a["notes"]) > 4000:
+                raise ValueError("notes is text, up to 4000 characters.")
+            d["notes"] = a["notes"]
+        act = self._act(a["act"], W) if "act" in a else self._act(d.get("act", 1), {**W, "has": False})
+        if "act" in a and act != d.get("act"):
+            if "states" not in a and chart_states(d):
+                notes.append(f"Moved to act {act}: its states ({', '.join(chart_states(d))}) were act {d.get('act')}'s, so it is "
+                             "active in every state now.")
+                d["states"] = []
+            d["act"] = act
         if "states" in a:
-            d["states"] = [x for x in a["states"] if isinstance(x, str) and x]
+            d["states"] = self._states(a["states"], act, W)
         made = []
         for st in a.get("steps") or []:
             if not isinstance(st, dict):
@@ -476,30 +567,56 @@ class PuzzlesModule(Module):
             bad = [k for k in st if k not in ("id", *self.STEP_FIELDS)]
             if bad:
                 raise ValueError(f"Unknown step fields {', '.join(bad)}: a step has id, {', '.join(self.STEP_FIELDS)}.")
-            if "kind" in st and st["kind"] not in self.STEP_KINDS:
-                raise ValueError(f"A step's kind is one of {', '.join(self.STEP_KINDS)}.")
             n = by.get(st.get("id"))
             if n is None:
+                if st.get("id") is not None and (not isinstance(st["id"], str) or not ID_RE.match(st["id"])):
+                    raise ValueError(f"A step's id is letters, digits, _ or - (got {st['id']!r}).")
                 n = {"id": st.get("id") or "n" + secrets.token_hex(4), "kind": "action", "title": "New action", "scene": "",
                      "who": "", "when": "", "gid": "", "status": "idea", "notes": ""}
                 nodes.append(n)
                 by[n["id"]] = n
                 made.append(n["id"])
+            self._check_step(st, n, act, W)
+            if n.get("kind") == "goal" and st.get("kind", "goal") != "goal":
+                raise ValueError(f"{n['id']} is the chart's end goal: a chart keeps one goal (change its title, not its kind).")
             for k in self.STEP_FIELDS:
                 if k in st:
-                    n[k] = _str(st[k])
+                    n[k] = st[k]
+            notes += n.pop("_notes", [])
         gone = set(a.get("remove_steps") or [])
+        unknown = [x for x in gone if x not in by]
+        if unknown:
+            raise ValueError(f"No step {', '.join(map(str, unknown))} in this chart to remove.")
+        if any(by[x].get("kind") == "goal" for x in gone):
+            raise ValueError("The end goal can't be removed: a chart is the path to its goal (delete the chart instead).")
         if gone:
+            n_edges = len(edges)
             nodes = [n for n in nodes if n.get("id") not in gone]
             edges = [e for e in edges if e.get("from") not in gone and e.get("to") not in gone]
+            if n_edges - len(edges):
+                notes.append(f"{n_edges - len(edges)} link{'s' if n_edges - len(edges) > 1 else ''} to the removed steps went with them.")
         for e in a.get("remove_links") or []:
-            edges = [x for x in edges if not (x.get("from") == e.get("from") and x.get("to") == e.get("to"))]
+            fr, to = (e or {}).get("from"), (e or {}).get("to")
+            if not any(x.get("from") == fr and x.get("to") == to for x in edges):
+                raise ValueError(f"There is no link {fr} → {to} to remove.")
+            edges = [x for x in edges if not (x.get("from") == fr and x.get("to") == to)]
         ids = {n.get("id") for n in nodes}
+        goals = [n["id"] for n in nodes if n.get("kind") == "goal"]
+        if len(goals) > 1:
+            raise ValueError(f"A chart has one end goal ({', '.join(goals)} would be {len(goals)}): use a subgoal for a milestone.")
+        if not goals:
+            raise ValueError("A chart needs its end goal.")
         for e in a.get("links") or []:
             fr, to = (e or {}).get("from"), (e or {}).get("to")
             if fr not in ids or to not in ids:
                 raise ValueError(f"A link needs two steps of this chart: {fr} → {to}.")
-            if fr != to and not any(x.get("from") == fr and x.get("to") == to for x in edges):
+            if fr == to:
+                raise ValueError(f"A step can't need itself ({fr} → {to}).")
+            if fr in goals:
+                raise ValueError(f"Nothing comes after the end goal: {fr} → {to} would make {to} need the goal.")
+            if any(x.get("from") == fr and x.get("to") == to for x in edges):
+                notes.append(f"{fr} → {to} was there already.")
+            else:
                 edges.append({"from": fr, "to": to})
         # new steps go next to a step they are linked to (what a step needs is above it), so the page's own layout stays
         pos = {n["id"]: n for n in nodes if isinstance(n.get("x"), (int, float)) and isinstance(n.get("y"), (int, float))}
@@ -516,53 +633,131 @@ class PuzzlesModule(Module):
         d["updatedAt"] = int(time.time() * 1000)
         d["rev"] = "agent:" + secrets.token_hex(3)
         self.write(cid, d)
-        out = self._t_get({"id": cid})
+        out = self._t_get({"id": cid, "compact": True})
         out["made"] = made
+        out["notes"] = notes
+        return out
+
+    def check(self, cid: str = "") -> dict:
+        """Everything wrong in the charts (or one), for chart_check and the project's checks."""
+        cs = self.charts()["charts"]
+        if cid:
+            self._doc(cid)
+            cs = [c for c in cs if c["id"] == cid]
+        mine = {c["id"] for c in cs}
+        refs = self.references()
+        out = {k: [r for r in v if r.get("chart") in mine] for k, v in refs.items() if isinstance(v, list)}
+        W = self._world()
+        out["deadlocks"] = {c["id"]: c["deadlocks"] for c in cs if c["deadlocks"]}
+        out["charts"] = []
+        for c in cs:
+            goals = [n for n in c["nodes"] if n["kind"] == "goal"]
+            issues = []
+            if not goals:
+                issues.append("It has no end goal.")
+            elif len(goals) > 1:
+                issues.append(f"It has {len(goals)} end goals ({', '.join(n['id'] for n in goals)}): one is the end, the others subgoals.")
+            if not c["steps"]:
+                issues.append("It has no steps yet (only its goal).")
+            if W["has"]:
+                if str(c["act"]) not in W["acts"]:
+                    issues.append(f"Its act {c['act']} isn't an act of the world.")
+                sts = W["states"].get(str(c["act"]), [])
+                bad = [x for x in c["states"] if x not in sts]
+                if bad:
+                    issues.append(f"Its states {', '.join(bad)} aren't states of act {c['act']}.")
+                for n in c["nodes"]:
+                    if n["when"] and n["when"] not in sts:
+                        issues.append(f"Step {n['id']} ({n['title'] or 'untitled'}) is in state {n['when']}, not one of act {c['act']}.")
+                    if n["status"] and n["status"] not in self.STEP_STATUSES:
+                        issues.append(f"Step {n['id']}'s status {n['status']!r} isn't idea, written or built.")
+            for e in c["edges"]:
+                if e["from"] == e["to"]:
+                    issues.append(f"Step {e['from']} needs itself.")
+                if any(g["id"] == e["from"] for g in goals):
+                    issues.append(f"Step {e['to']} comes after the end goal.")
+            if issues:
+                out["charts"].append({"chart": c["id"], "name": c["name"], "issues": issues})
+        world_checks = self.ctx.optional("world.checks") or []
+        out["not_there"] = [{"text": i["text"], "scene": i["scenes"][0] if i["scenes"] else "", "steps": (i.get("fix") or {}).get("steps", [])}
+                            for i in world_checks if i["head"] == "Not there then"
+                            and any(s["chart"] in mine for s in (i.get("fix") or {}).get("steps", []))]
+        out["no_start"] = [i["text"] for i in world_checks if i["head"].endswith("has no start")] if not cid else []
+        out["problems"] = self.problems()
+        n = sum(len(v) if isinstance(v, (list, dict)) else 0 for k, v in out.items() if k != "charts") + sum(len(c["issues"]) for c in out["charts"])
+        out["ok"] = n == 0
         return out
 
     def _t_check(self, a: dict) -> dict:
-        refs = self.references()
-        cs = self.charts()["charts"]
-        if a.get("id"):
-            cs = [c for c in cs if c["id"] == a["id"]]
-            refs = {k: [r for r in v if r.get("chart") == a["id"]] for k, v in refs.items()}
-        return {"deadlocks": {c["id"]: c["deadlocks"] for c in cs if c["deadlocks"]}, **refs, "problems": self.problems()}
+        return self.check(a.get("id") or "")
 
     def _t_delete(self, a: dict) -> dict:
         self._doc(a["id"])
         self.remove(a["id"])
-        return {"deleted": a["id"], "note": "Moved to puzzles/.trash in the project."}
+        return {"deleted": a["id"], "note": "Moved to puzzles/.trash in the project: chart_restore puts it back."}
+
+    def trash(self) -> list[dict]:
+        out = []
+        t = self.ctx.data_dir / ".trash"
+        for d in sorted(t.iterdir(), reverse=True) if t.is_dir() else []:
+            for f in sorted(d.glob("*.json")):
+                doc = self._read(f) or {}
+                out.append({"id": f.stem, "name": doc.get("name") or "Untitled chart", "deleted": d.name,
+                            "here": self._file(f.stem).exists() if ID_RE.match(f.stem) else False})
+        return out
+
+    def _t_restore(self, a: dict) -> dict:
+        if not a.get("id"):
+            return {"trash": self.trash()}
+        hit = next((x for x in self.trash() if x["id"] == a["id"] and (not a.get("deleted") or x["deleted"] == a["deleted"])), None)
+        if hit is None:
+            raise ValueError(f"No chart {a['id']} in the trash (chart_restore with no id lists it).")
+        if hit["here"]:
+            raise ValueError(f"There is a chart {a['id']} in the project already: delete or keep it, then restore.")
+        src = self.ctx.data_dir / ".trash" / hit["deleted"] / f"{a['id']}.json"
+        shutil.move(str(src), str(self._file(a["id"])))
+        self.ctx.core.settle(self.id, chart=a["id"], restored=True)
+        return {"restored": a["id"], "name": hit["name"]}
 
     def tools(self) -> list[Tool]:
         S = {"type": "string"}
         step = {"type": "object", "description": "A step: id (leave out for a new one; give an existing id to change it), kind ("
-                + "|".join(self.STEP_KINDS) + "), title, scene (a scene id of the world), who (a character id), when (a state "
-                "id: only then), gid (the game id: flag set, or item id), status (idea|ready), notes."}
+                + "|".join(self.STEP_KINDS) + "), title, scene (a scene id of the world), who (a character id, or player), when "
+                "(a state id of the chart's act: only then), gid (the game id: flag set, or item id), status (idea|written|built), notes."}
         link = {"type": "object", "description": "{from: step id, to: step id}: `to` needs `from` (arrows run from what a step "
                 "needs to what it opens, down to the end goal)."}
+        act = {"type": ["integer", "string"], "description": "the act's number (1, 2…), an act of the world"}
         return titled([
-            Tool("charts_list", "The puzzle dependency charts: id, name, act, the states they are active in, how many steps, "
-                 "and deadlocks (steps that need each other). Also what each kind of step means.", schema(), self._t_list,
-                 read_only=True),
-            Tool("chart_get", "One chart in full: its steps (nodes) and links (edges: from what is needed to what it opens).",
-                 schema({"id": S}, ("id",)), self._t_get, read_only=True),
-            Tool("chart_new", "A new chart in an act, with just its end goal.", schema({"name": S, "act": {"type": "integer"}}),
+            Tool("charts_list", "The puzzle dependency charts: id, name, act, the states they are active in, steps (counted as "
+                 "every view counts them: not the end goal nor the scene setups) and nodes (everything in the chart), goals, and "
+                 "deadlocks (steps that need each other). Filter by act or scene. Also what each kind and status of step means.",
+                 schema({"act": act, "scene": S}), self._t_list, read_only=True),
+            Tool("chart_get", "One chart: its steps (nodes) and links (edges: from what is needed to what it opens). compact: "
+                 "steps without notes or positions; scene: only the steps in that scene (and their links).",
+                 schema({"id": S, "compact": {"type": "boolean"}, "scene": S}, ("id",)), self._t_get, read_only=True),
+            Tool("chart_new", "A new chart in an act of the world, with just its end goal.", schema({"name": S, "act": act}),
                  self._t_new),
-            Tool("chart_edit", "Changes a chart in one go: its name, notes, act or states; steps to add or change; steps to "
-                 "remove (with their links); links to add or remove. Puzzle Charts shows it at once.",
-                 schema({"id": S, "name": S, "notes": S, "act": {"type": "integer"}, "states": {"type": "array", "items": S},
+            Tool("chart_edit", "Changes a chart in one go, all or nothing: its name, notes, act or states; steps to add or change; "
+                 "steps to remove (with their links; not the end goal); links to add or remove. Scenes, characters and states "
+                 "must be the world's. Says what it carried through (notes). Puzzle Charts shows it at once.",
+                 schema({"id": S, "name": S, "notes": S, "act": act, "states": {"type": "array", "items": S},
                          "steps": {"type": "array", "items": step}, "remove_steps": {"type": "array", "items": S},
                          "links": {"type": "array", "items": link}, "remove_links": {"type": "array", "items": link}}, ("id",)),
                  self._t_edit),
             Tool("chart_check", "What is wrong in the charts (or one): deadlocks, steps whose scene or character the world "
-                 "lacks, charts pinned to scenes that are gone, charts that can't be read.", schema({"id": S}), self._t_check,
-                 read_only=True),
-            Tool("chart_delete", "Deletes a chart (it goes to the project's trash).", schema({"id": S}, ("id",)), self._t_delete,
-                 destructive=True),
+                 "lacks, steps with someone in a scene where the world doesn't have them then (not_there), states and acts the "
+                 "world doesn't have, charts with no goal or several, empty charts, a world with no start, charts that can't "
+                 "be read. ok: nothing found.", schema({"id": S}), self._t_check, read_only=True),
+            Tool("chart_delete", "Deletes a chart (it goes to the project's trash; chart_restore puts it back).",
+                 schema({"id": S}, ("id",)), self._t_delete, destructive=True),
+            Tool("chart_restore", "Puts a deleted chart back from the project's trash. With no id: lists the trash.",
+                 schema({"id": S, "deleted": {"type": "string", "description": "which deletion (from the list), if the chart was deleted more than once"}}),
+                 self._t_restore),
         ], {
             "charts_list": ("Read the puzzle charts", ""), "chart_get": ("Read a chart", "id"),
             "chart_new": ("Made a chart", "id"), "chart_edit": ("Changed a chart", "id"),
-            "chart_check": ("Checked the charts", "id"), "chart_delete": ("Deleted a chart", "id")})
+            "chart_check": ("Checked the charts", "id"), "chart_delete": ("Deleted a chart", "id"),
+            "chart_restore": ("Restored a chart", "id")})
 
     # --- HTTP ---
     def handle(self, h, method: str, parts: list[str], q: dict):
@@ -613,7 +808,7 @@ class PuzzlesModule(Module):
         html = FONTS_RE.sub('<link rel="stylesheet" href="/shared/fonts.css">', html)
         i = html.find("<script")
         html = html[:i] + BRIDGE + html[i:] if i >= 0 else html + BRIDGE
-        return with_agent_panel(html)
+        return with_suite_look(html)
 
     def fingerprint(self) -> str:
         if not self.ctx:

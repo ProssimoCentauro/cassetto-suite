@@ -142,7 +142,7 @@ def test_the_suite_end_to_end(server, browser, home):
     wait_saved(page)
     w = world_on_disk(project)
     by = {s["id"]: s for s in w["scenes"]}
-    assert w["v"] == 3 and by["lamp_room"]["parent"] == "lighthouse" and by["lamp_room"]["act"] == "1"
+    assert w["v"] == 4 and by["lamp_room"]["parent"] == "lighthouse" and by["lamp_room"]["act"] == "1"
     assert all(on_grid(s) for s in w["scenes"])
     lh, lr = by["lighthouse"], by["lamp_room"]
     assert lr["z"] > lh["z"]          # below its parent on the map (touching it when that edge is free: tests/model.test.mjs)
@@ -495,7 +495,8 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.wait_for_selector("#f-new-name")
     pl.press("#f-new-name", "Escape")
     assert pl.get_attribute("#btn-add", "title").endswith("(G)")
-    assert page.eval_on_selector_all("#tabs kbd", "ks => ks.map(k => k.textContent)") == ["Ctrl+1", "Ctrl+2", "Ctrl+3"]
+    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)"]
+    assert page.locator("#tabs kbd").count() == 0      # the keys on the tabs only when asked for (Settings › Appearance)
     before = page.evaluate("CassettoTheme.get()")
     pl.press("body", "Control+b")                      # now the theme's, not the tree's
     page.wait_for_function(f"CassettoTheme.get() !== {json.dumps(before)}")
@@ -938,7 +939,7 @@ def test_the_tree_is_the_way_around_the_modules(server, browser, home):
     page.locator("#tree-body .tn.act:not(.every)", has_text="Act 2").locator(".tn-tool").click()
     page.click("#tree-pop .mi >> text=New puzzle chart for act 2")
     pz = frame(page, "puzzles")
-    pz.wait_for_function("document.querySelector('#cur-name') && document.querySelector('#cur-name').textContent === 'Act 2'")   # a new chart, its end goal picked
+    pz.wait_for_function("document.querySelector('#cur-name b') && document.querySelector('#cur-name b').textContent === 'Act 2'")   # a new chart, its end goal picked
     assert pz.is_hidden("#side") and pz.is_visible("#btn-new")
     pz.click("#z-key")
     assert pz.is_visible("#keycard #legend-pop li")
@@ -1033,8 +1034,8 @@ def test_the_relations_are_a_map_and_a_grid_beside_a_panel(server, browser, home
 
 
 def test_the_agent_panel_works_beside_every_module(server, browser, home, monkeypatch):
-    """The agent panel: under the inspector in Plastico and Puzzle Charts, a column in Characters; one conversation
-    in all three; a change the agent makes shows at once; never on a page outside Cassetto."""
+    """The agent panel: the shell's dock on the right, hidden until asked for, the same in every module; it follows
+    the module on screen; a change the agent makes shows at once; never inside a module page."""
     import sys
     from cassetto.core.agent import registry
     monkeypatch.setenv("HOME", str(home))
@@ -1044,52 +1045,57 @@ def test_the_agent_panel_works_beside_every_module(server, browser, home, monkey
     core.create_project(home / "p", "P")
     page, errors = open_shell(browser, srv.url)
     pl = frame(page, "plastico")
-    pl.wait_for_selector(".ag-split #insp + .ag-handle + .ag-panel")
-    box = pl.eval_on_selector(".ag-panel", "e => { const r = e.getBoundingClientRect(), i = document.querySelector('#insp').getBoundingClientRect(); return [r.top > i.bottom, Math.abs(r.left - i.left) < 2] }")
-    assert box == [True, True]                     # the lower part of the right column
-    pl.wait_for_selector(".ag-state.ready")       # the agent picked gets ready by itself, named in the header
-    assert pl.text_content(".ag-head .ag-name") == "Fake agent"
-    pl.wait_for_selector(".ag-ex")                 # nothing said yet: things to ask, for this module
+    pl.wait_for_selector("#insp .insp-head")
+    assert page.is_hidden("#agent-dock") and page.get_attribute("#btn-agent", "aria-pressed") == "false"
+    assert pl.locator(".ag-panel").count() == 0     # never in a module page
+    page.keyboard.press("Control+l")                # Write to the agent: the dock opens, the message box takes the keys
+    page.wait_for_selector("#agent-dock .ag-panel")
+    assert page.get_attribute("#btn-agent", "aria-pressed") == "true"
+    page.wait_for_function("document.activeElement && document.activeElement.classList.contains('ag-input')")
+    box = page.eval_on_selector("#agent-dock", "e => { const r = e.getBoundingClientRect(); return [Math.round(r.right), Math.round(r.width)] }")
+    assert box == [page.evaluate("innerWidth"), 380]  # on the right edge, beside the module
+    page.wait_for_selector(".ag-state.ready")       # the agent picked gets ready by itself, named in the header
+    assert page.text_content(".ag-head .ag-name") == "Fake agent"
+    page.wait_for_selector(".ag-ex")                 # nothing said yet: things to ask, for this module
+    assert "Which scenes can’t the player reach yet?" in page.text_content(".ag-examples")
+    assert "Plastico" in page.text_content(".ag-ctx")
 
-    pl.fill(".ag-input", "hello")
-    pl.press(".ag-input", "Enter")
-    pl.wait_for_selector(".ag-reply >> text=Hello! I can see your project.")
-    assert pl.text_content(".ag-head .ag-name") == "Fake agent"
-    assert pl.text_content(".ag-reply").strip() and pl.locator(".ag-turn .ag-from >> text=Fake agent").count() == 1
-    assert pl.eval_on_selector(".ag-pill select", "e => [...e.options].map(o => o.value)") == ["ask", "auto"]
+    page.fill(".ag-input", "hello")
+    page.press(".ag-input", "Enter")
+    page.wait_for_selector(".ag-reply >> text=Hello! I can see your project.")
+    assert page.text_content(".ag-reply").strip() and page.locator(".ag-turn .ag-from >> text=Fake agent").count() == 1
+    assert page.eval_on_selector(".ag-pill select", "e => [...e.options].map(o => o.value)") == ["ask", "auto"]
     shot(page, "agent-1-plastico")
 
-    pl.fill(".ag-input", "edit")
-    pl.press(".ag-input", "Enter")
-    pl.wait_for_selector(".ag-perm.pending")
-    pl.click(".ag-perm.pending .ag-btn.primary")   # Allow
-    pl.wait_for_selector(".ag-reply >> text=Made it.")
-    assert pl.text_content(".ag-tool.change .ag-tool-title") == "Changed a sceneFake agent room"
-    assert pl.locator(".ag-tool .ag-tool-title >> text=ToolSearch").count() == 0
+    page.fill(".ag-input", "edit")
+    page.press(".ag-input", "Enter")
+    page.wait_for_selector(".ag-perm.pending")
+    page.click(".ag-perm.pending .ag-btn.primary")   # Allow
+    page.wait_for_selector(".ag-reply >> text=Made it.")
+    assert page.text_content(".ag-tool.change .ag-tool-title") == "Changed a sceneFake agent room"
+    assert page.locator(".ag-tool .ag-tool-title >> text=ToolSearch").count() == 0
     page.wait_for_function("[...document.querySelectorAll('#tree-body .tn .nm')].some(n => n.textContent === 'Fake agent room')")
     assert any(s["name"] == "Fake agent room" for s in world_on_disk(home / "p")["scenes"])
 
-    page.keyboard.press("Control+3")              # the same conversation in Characters, in a column of its own
+    page.fill(".ag-input", "half written")
+    page.keyboard.press("Control+3")              # the same panel beside Characters, following it
     ch = frame(page, "characters")
-    ch.wait_for_selector(".ag-col .ag-reply >> text=Made it.")
-    col = ch.eval_on_selector(".ag-col", "e => { const r = e.getBoundingClientRect(); return [Math.round(r.right), Math.round(r.width)] }")
-    assert col[0] == ch.evaluate("innerWidth") and col[1] == 360
-    ch.fill(".ag-input", "half written")
-    page.keyboard.press("Control+2")              # what is being written follows too
-    pz = frame(page, "puzzles")
-    pz.wait_for_selector(".ag-split #insp + .ag-handle + .ag-panel")
-    pz.wait_for_function("document.querySelector('.ag-input').value === 'half written'")
+    ch.wait_for_function("window.cassetto && document.querySelector('#v-sheet').childElementCount > 0")
+    page.wait_for_function("document.querySelector('.ag-ctx').textContent.includes('Characters')")
+    assert page.input_value(".ag-input") == "half written" and page.is_visible(".ag-reply >> text=Made it.")
+    page.keyboard.press("Control+2")
+    frame(page, "puzzles")
     shot(page, "agent-2-puzzles")
 
-    pz.click(".ag-tool.change .ag-go")             # what the agent changed, shown where it lives
+    page.click(".ag-tool.change .ag-go")             # what the agent changed, shown where it lives
     pl.wait_for_function("document.querySelector('#f-name') && document.querySelector('#f-name').value === 'Fake agent room'")
-    page.keyboard.press("Control+2")
-    pz.click(".ag-fold")                           # folded away: the inspector has the column
-    pz.wait_for_selector(".ag-panel.folded")
-    page.keyboard.press("Control+1")
-    pl.wait_for_selector(".ag-panel.folded")
-    pl.click(".ag-fold")
-    pl.wait_for_selector(".ag-panel:not(.folded)")
+    page.click(".ag-fold")                           # hidden: the module has the room
+    page.wait_for_selector("#agent-dock", state="hidden")
+    assert page.get_attribute("#btn-agent", "aria-pressed") == "false"
+    page.click("#btn-agent")
+    page.wait_for_selector("#agent-dock .ag-panel")
+    page.keyboard.press("Control+Shift+L")
+    page.wait_for_selector("#agent-dock", state="hidden")
 
     # Puzzle Charts on its own (as the claude.ai artifact runs it) has no panel
     solo = browser.new_page()

@@ -1,7 +1,8 @@
-"""Cassetto: a desktop suite for designing narrative and point-and-click games.
+"""Cassetto: a desktop suite for designing games: their world, their puzzles and their characters.
 
 The suite is a small core (the open project, its modules, the ways they talk) and the modules that
-plug into it. Version 0.1 has two: Plastico (the world model) and Puzzle Charts (puzzle dependencies).
+plug into it: Plastico (the world model, linked to a game through a connector), Puzzle Charts (puzzle
+dependencies) and Characters (the cast).
 """
 
-__version__ = "0.4.0.dev2"
+__version__ = "0.6.0.dev1"

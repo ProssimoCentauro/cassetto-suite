@@ -1,0 +1,74 @@
+# Cassetto
+
+A game design suite: one desktop app (Python 3.13 + uv, plain ES module pages, no build step) whose
+modules share one project: **Plastico** (the world as a 3D model of scenes and ways), **Puzzle
+Charts**, **Characters**, the **shell** around them, an **MCP server** (`cassetto mcp`) and an
+**agent panel**. `README.md` says what each does; `VERSIONS.md` says which version is which and where
+the safe copies are.
+
+## Who it is for (read this before changing anything)
+
+Cassetto is for a community making every kind of game: any genre, any language, any engine, any
+home-made framework. The Going Boat (one user's Godot game) is a test case, never the design target.
+
+- No code path, default, message, test fixture or doc may assume one game's framework (SceneRouter,
+  `GameState.PHASES`, `core/hotspot.gd`, InteriorLocation/ExteriorLocation, `tests/smoke_test.tscn`,
+  times of day as the states, `~/Desktop/Projects`) unless it sits inside the **connector** for that
+  framework (`plastico/src/plastico/connectors/`).
+- A game Cassetto doesn't fully understand must still work: read what it can, say plainly what it
+  can't, and never write into the game without a connector that knows how.
+- Names in any script must work (accents, Cyrillic, CJK, emoji). Projects can be big (500+ scenes,
+  thousands of steps): no quadratic work per edit, compact answers for agents.
+- Every tool validates its input and says what it changed or refused. Nothing is silently coerced,
+  dropped or merged.
+
+## Layout
+
+```
+src/cassetto/core/        project folder + manifest, Module/Core/interfaces, events, server, settings, tools, agent/
+src/cassetto/modules/     plastico.py, puzzles.py, characters.py: each module's data, interfaces, HTTP API, agent tools
+src/cassetto/integrations/game.py   the suite's one place to ask about the linked game (status, capabilities, game search)
+plastico/                 Plastico (still runs on its own: `uv run plastico app`), see plastico/CLAUDE.md
+  src/plastico/store.py   the world on disk (versions, migrations, history), ids, free_spot, reconcile with a game
+  src/plastico/connectors/ the game connectors (see below); apply.py the shared build layer (Backup, undo)
+  src/plastico/checks.py  the structure checks (reachability, locks, states), the same rules as web/js/model.js
+  web/                    the page (three.js r187 vendored)
+puzzle-charts/index.html  Puzzle Charts (also the claude.ai artifact page; cassetto-db.js stands in for its database)
+characters/               Characters' page
+web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel)
+tests/                    the suite's tests; plastico/tests/ Plastico's (Python and node)
+```
+
+## Commands
+
+```sh
+uv run cassetto                                   # the app (reopens the last project)
+uv run --group dev pytest tests plastico/tests    # every Python test (incl. the browser e2e test)
+cd plastico && node --test tests/model.test.mjs   # Plastico's page model
+```
+
+## Rules for working here
+
+- Back up before changing things (`VERSIONS.md`, "Safe copies"), and don't commit until the user approves.
+- Never open the user's real project (`~/Cassetto/...`) or build into a real game while testing. Use
+  temp projects (`CASSETTO_CONFIG`, `CASSETTO_PROJECTS`, as `tests/conftest.py` does) and game copies
+  under `$HOME/.cache/…` (the flatpak Godot can't see `/tmp`), deleted afterwards. Never run
+  `godot --headless --editor`.
+- After a page change, load it headless and check the console and a screenshot (see `plastico/CLAUDE.md`).
+- Each bug found gets a regression test.
+
+## Game connectors
+
+`plastico/src/plastico/connectors/`: `base.py` (the Connector class and the game dict every connector
+returns), `godot_files.py` (Godot file helpers: project.godot, scenes, the editor check, the godot command,
+user data), `scenerouter.py`, `popochiu.py`, `godot_custom.py` (the mapping: keys, `clean_mapping`,
+`suggest`), `godot_generic.py`, and `__init__.py` (REGISTRY, `detect`, `choose`, `find_games`).
+
+- Everything outside reaches the game through `plastico/link.py` (`read` with a cache, `capabilities`,
+  `refresh`, `relink`) and, in the suite, `integrations/game.py`. A framework's names never leave its connector.
+- Capabilities come from what was read, not from the connector's claims: a connector that can't build this
+  game says why (`build_check`), and the pages and tools show that reason.
+- A new connector: a class, a fixture game in `plastico/tests/game_fixtures.py`, tests in
+  `plastico/tests/test_connectors.py`, a row in Plastico's README. Builds go through `apply.Backup`.
+- The checks run in Python (`checks.py`) with the same rules and words as `web/js/model.js`;
+  `plastico/tests/checks_parity.mjs` keeps the two the same. Change both together.

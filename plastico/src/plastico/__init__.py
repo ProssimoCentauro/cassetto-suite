@@ -1,4 +1,4 @@
-"""Plastico: a 3D model of a game's world (scenes and the ways between them), linked to a Godot project."""
+"""Plastico: a 3D model of a game's world (scenes and the ways between them), linked to the game through a connector."""
 
 from pathlib import Path
 

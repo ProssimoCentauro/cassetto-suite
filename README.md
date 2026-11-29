@@ -1,6 +1,6 @@
 # Cassetto
 
-A desktop suite for designing the structure of narrative and point-and-click games. One project holds
+A desktop suite for designing the structure of games: their world, their puzzles and their characters. One project holds
 a game's **world**, its **puzzles** and its **characters**. Each is a module of the suite:
 
 - **Plastico** (`plastico/`): the world as a 3D model. Scenes are blocks, ways between them are paths,
@@ -26,6 +26,16 @@ Inside Cassetto none of them has a column of its own: the **project tree** on th
 
 The three share one project and work on each other's data. Cassetto works without Godot. A Godot game
 can be linked when you want one.
+
+## Who Cassetto is for
+
+Anyone designing a game, whatever its genre, language, engine or home-made framework. A project works with
+no game at all (a plan to sketch first). When a game is linked, a **connector** reads it: Plastico shows
+what the connector found and says plainly what it couldn't read, and writes into the game only through a
+connector that knows how that game is made (see Game connectors). Names can be in any script (accents,
+Cyrillic, CJK, emoji), and projects can be big (hundreds of scenes, thousands of puzzle steps). Every
+change, made in a page or by an AI agent, is checked first: what can't be done is refused with the reason,
+never quietly changed into something else.
 
 ## Start it
 
@@ -107,8 +117,8 @@ My game/
 
 ## States
 
-What changes over time is said by **groups of states**. They are generic: times of day (morning, evening),
-the weather (sun, rain), the story (before and after the fallout, after mission X)...
+What changes over time is said by **groups of states**. They are generic: the weather (sun, rain), the story
+(before and after the fallout, after mission X), the hours of a day...
 
 - **A group** has a name, its states and the acts it holds for. One state of each group is on at a time, and
   a group can hold for several acts: "Weather" on two acts next to each other, so when it rains, it rains on
@@ -130,8 +140,9 @@ the weather (sun, rain), the story (before and after the fallout, after mission 
 - **Editing them**: Plastico's World settings, *States*: the groups, the acts each holds for, their states.
   Taking a state away (or an act from a group) takes away who is where in it. A step that names a state its
   act no longer has counts as any state, and its panel still shows it.
-- **Godot.** The game's phases (`GameState.PHASES`) are a group of states of every act ("Phase of the game").
-  The art per phase and the people the game puts in a scene per phase follow it.
+- **The game's own states.** When the game's connector reads states from it (a framework's phases, chapters,
+  an enum), they are a group of states of every act ("Phase of the game"). What the game puts in a scene per
+  state (its art, its people) follows it.
 
 ## How it is built
 
@@ -158,7 +169,10 @@ characters/          Characters' page (index.html, app.css, app.js): plain JS, n
   others through `ctx.require(name)` / `ctx.optional(name)`.
 - **Adding a module.** A new module is a `Module` subclass, a page, and one line in
   `modules/__init__.py`. Its `tools()` are what AI agents may do with its data (see Working with an AI agent);
-  its page gets the agent panel through `with_agent_panel()`, and a line in `PLACES` in `agent-panel.js` says where.
+  Cassetto serves its page through `with_suite_look()`, which adds `web/shared/module.css`: inside the suite the
+  three modules share one header (what is on screen, then the tools, one primary action), one kind of toggle
+  (tinted when on, never solid like the primary action) and one inspector style. Its rules only apply under
+  `.in-cassetto`, so a page on its own keeps its look.
 - **The shell.** It shows each page in its own frame, kept alive between switches. It hands each page
   a link (`window.cassetto`) that carries:
   - the project;
@@ -264,10 +278,12 @@ The modules used to say "people": they now say "characters" everywhere (the file
 
 ## Working with an AI agent
 
-Every module has an **agent panel**: the lower half of the right column in Plastico and Puzzle Charts (under the
-details, with a handle between them), a column of its own on the right in Characters. In it, an AI agent works
-on the project with you, as in an editor's chat. The conversation is the same in every module, and so is what
-you are writing.
+The **agent** has a column of its own on the right of the window, beside every module, as the project tree is
+on the left. *Agent* at the right end of the top bar shows or hides it (Ctrl+Shift+L); Ctrl+L opens it and puts
+you in the message box. It is hidden until you ask for it, so the work has the room, and it opens by itself
+when the agent asks for permission. In it, an AI agent works on the project with you, as in an editor's chat.
+It follows the module on screen (what goes with a message, and the examples it offers), and drag its left edge
+to make it wider.
 
 - **Any agent.** Cassetto speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), so it works
   with any agent that does: Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, OpenCode, Qwen Code, Cursor…
@@ -313,24 +329,48 @@ src/cassetto/mcp.py                  `cassetto mcp`: the tools over MCP (each mo
 web/shared/agent-panel.js, .css      the panel, put by itself where each module page has room
 ```
 
-## Godot
+## Game connectors
 
-Godot is optional. `integrations/godot.py` reports on the linked game and lists what the link does.
-A game is linked when a project is made (**New project › A Godot game** lists the games found in
-`~/Desktop/Projects` and one folder down, or takes any folder) or later in Plastico's World settings.
+Linking a game is optional. When one is linked (**New project › A game**, which lists the games found in
+the folders set in **Settings › Games**, default the home folder three levels down, or later in Plastico's
+World settings), a **connector** reads it. The connectors live in `plastico/src/plastico/connectors/`, and
+nothing outside them knows a framework's files. Plastico's README has the table of what each reads and
+builds, and the custom mapping's keys.
 
-**Works today.** These were already in Plastico and are unchanged:
+- **Godot · any project** reads every Godot 4 game (and Godot 3 partly): its scenes and the scene changes in
+  its code. It never writes.
+- **Godot · SceneRouter** reads and builds games made on the SceneRouter framework.
+- **Godot · Popochiu** reads Popochiu games (rooms, `R.goto_room`, characters, items). It never writes:
+  rooms are made in Popochiu's own dock.
+- **Godot · custom mapping** reads a game on a framework of its own through a mapping you fill in (Plastico
+  guesses one), and builds from a template when the mapping says how.
 
-- reading the game every time Plastico opens or regains focus;
-- each scene's art per phase of the game (a state of every act, see States);
-- Build, with a backup first and Undo;
-- the headless smoke test (needs the `godot` command).
+The best fit is chosen by itself; World settings › Game › *Read by* picks another. `integrations/game.py`
+says what works for the linked game, computed from what was actually read: reading (all of it, most of it
+with what was skipped, or nothing), building (or why not), the game's test (or why not), items and flags.
+Project › About shows it. Agents get the same from `cassetto_project` and `world_pending_build`.
 
-**Only prepared.** Each has a place in `CAPABILITIES`, but nothing runs yet:
+Not there yet: other engines (a connector for Unity, Unreal, Ren'Py, a web framework… is a class and a
+fixture game, see Plastico's README), the Escoria framework for Godot, building puzzle steps into the game,
+and opening a scene in the game's editor.
 
-- checking puzzle steps' game ids against the game's items and flags;
-- building puzzle steps into the game;
-- opening a scene in the Godot editor.
+## On Windows and macOS
+
+Cassetto is developed on Linux; the code avoids Linux-only paths but hasn't been run on the others. What
+differs:
+
+- **Settings** go in `%APPDATA%\Cassetto` (Windows) or `~/Library/Application Support/Cassetto` (macOS);
+  `CASSETTO_CONFIG` overrides it anywhere. Projects default to `~/Cassetto`.
+- **The app window** uses Chrome, Chromium or Edge (looked for on the PATH and in their usual install folders),
+  or the default browser.
+- **Is the game's editor open?** Only Linux can tell (it reads `/proc`). Elsewhere Plastico can't check before a
+  build: close the editor yourself; its reload prompt is the warning.
+- **Godot** is found as `$CASSETTO_GODOT`, `godot`/`godot4` on the PATH, the flatpak, `/Applications/Godot.app`,
+  or `Program Files\Godot\Godot.exe`. The game's user data is looked for in Godot's folder on each system.
+- **The desktop build** (`packaging/build.sh`, `install.sh`, `cassetto.desktop`) makes a Linux tarball and menu
+  entry. PyInstaller runs on the others too, but Windows would need its own build script and a shortcut, and
+  macOS an app bundle (and signing). Running from source (`uv run cassetto`) needs none of that.
+- **Agents** found in other tools' settings: Claude Desktop's and VS Code's in each system's folder.
 
 ## Tests
 

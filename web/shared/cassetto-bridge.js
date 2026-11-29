@@ -43,6 +43,7 @@
   }
 
   if (shell) {
+    document.documentElement.classList.add('in-cassetto');     // the suite's look for modules (/shared/module.css)
     window.cassetto = shell.connect(moduleId, window);
   } else {
     // on its own: follow the project's events here, keep everything else local

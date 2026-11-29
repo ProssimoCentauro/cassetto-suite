@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .. import __version__
-from ..integrations import godot as godot_link
+from ..integrations import game as game_link
 from ..paths import BASE, SHELL_WEB, default_projects_dir
 from . import project as projects
 from . import settings
@@ -287,9 +287,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["project", "rename"] and method == "POST":
             core.rename_project(str(self._jbody().get("name", "")))
             return self._json(core.state())
-        if parts == ["godot"]:
-            cat = core.optional("world.catalog") or {}
-            return self._json(godot_link.status(cat.get("godot", "")))
+        if parts in (["godot"], ["game"]):
+            return self._json(game_link.status(core))
         if len(parts) == 2 and parts[0] == "call" and method == "POST":
             b = self._jbody()
             args = b.get("args") or []
@@ -316,8 +315,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if parts == ["fs"]:
             return self._json(_list_dir(one("path") or str(Path.home())))
-        if parts == ["godot-games"]:
-            return self._json({"games": godot_link.find_games()})
+        if parts in (["godot-games"], ["games"]):
+            return self._json(game_link.find_games())
+        if parts == ["game-search"]:
+            from . import settings as user_settings
+            if method == "PUT":
+                user_settings.save_search(self._jbody())
+            return self._json(user_settings.load_search())
         if parts == ["plastico-worlds"]:
             return self._json({"worlds": _old_worlds(one("path"))})
         return self._err(404, "no such API")

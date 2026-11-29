@@ -9,8 +9,9 @@ module reads what the other modules and the game say about them:
   - where the world puts them, per act and state (world.catalog → people_at);
   - the puzzle steps they are in, the items they give, the sub goals their steps lead to, and the steps that only
     mention them (puzzles.charts);
-  - in the linked Godot game: their conversation figures (characters/<id>/portrait_*.png) and their dialogue files
-    (the topics the player can pick, the flags they set and need, the items they give and take).
+  - in the linked game, as its connector found them (world.game_characters): where it found each one (a folder,
+    a figure or a hotspot in a scene), and, when the connector knows the game's format, their conversation figures
+    and dialogue files (the topics the player can pick, the flags they set and need, the items they give and take).
 
 The player is always in the cast (id "player"), as Puzzle Charts has always had them.
 
@@ -19,7 +20,7 @@ Data:   <project>/characters/sheets/<id>.json   one character's sheet ("v": 1)
         <project>/characters/.trash/<time>/      deleted sheets and pictures (nothing is deleted for good)
 Offers: characters.cast            every character with the short part of their sheet, for the other pages
         characters.rename_person   a character got a new id: their sheet and the relations that name them follow
-Uses:   world.catalog, world.add_person, world.place_person, world.rename_person, world.change_person_id, world.remove_person,
+Uses:   world.catalog, world.game_characters, world.add_person, world.place_person, world.rename_person, world.change_person_id, world.remove_person,
         puzzles.charts, puzzles.rename_person
 Tools:  cast_list, character_* and relations_all for AI agents (see tools())
 """
@@ -33,7 +34,7 @@ import shutil
 import time
 from pathlib import Path
 
-from ..core.modules import Interface, MissingInterface, Module, Tool, schema, titled, with_agent_panel
+from ..core.modules import Interface, MissingInterface, Module, Tool, schema, titled, with_suite_look
 from ..paths import CHARACTERS_WEB
 
 SHEET_VERSION = 1
@@ -48,6 +49,9 @@ TEXT = ("name", "role", "importance", "status", "color", "logline", "description
         "secret", "flaw", "tone", "tics", "sample", "appearance", "look_notes", "function_notes", "arc_line",
         "notes", "portrait")
 LISTS = ("tags", "functions", "palette")
+IMPORTANCE = ("main", "supporting", "minor", "background")      # the page's choices
+STATUSES = ("idea", "written", "built")                        # Idea, Written, In game
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def _str(v, n=8000) -> str:
@@ -97,68 +101,6 @@ def written(sheet: dict | None) -> int:
 
 def first_name(name: str) -> str:
     return (name or "").split(",")[0].strip()
-
-
-# --- the game's characters (Godot), read only ---
-def game_characters(godot: str) -> dict:
-    """{id: {portraits: [file], dialogue: {...}}} for each folder in the game's characters/, or {} with no game."""
-    if not godot:
-        return {}
-    root = Path(godot).expanduser() / "characters"
-    if not (Path(godot).expanduser() / "project.godot").is_file() or not root.is_dir():
-        return {}
-    out = {}
-    for d in sorted(root.iterdir()):
-        if not d.is_dir() or d.name.startswith(".") or d.name == "debug" or not ID_RE.match(d.name):
-            continue
-        portraits = sorted(f.name for f in d.glob("portrait_*.png"))
-        portraits.sort(key=lambda n: (n != "portrait_idle.png", n))
-        files = []
-        for f in sorted(d.glob("*.json")):
-            try:
-                data = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                files.append({"file": f.name, "error": "can't be read"})
-                continue
-            if isinstance(data, dict) and isinstance(data.get("start"), dict):
-                files.append({"file": f.name, **dialogue_summary(data, d.name)})
-        out[d.name] = {"portraits": portraits, "dialogues": files}
-    return out
-
-
-def dialogue_summary(data: dict, cid: str) -> dict:
-    """What a conversation (the game's dialogue format, section 4.8 of its guide) does: the topics the player can
-    pick at its start, how many lines the character says, the flags it sets and needs, the items it gives and takes."""
-    def listed(v):
-        return [x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x]
-    sets, needs, gives, takes, events, speakers = set(), set(), set(), set(), set(), set()
-    lines = 0
-    sample: list[str] = []
-    for node in data.values():
-        if not isinstance(node, dict):
-            continue
-        if node.get("speaker"):
-            speakers.add(str(node["speaker"]))
-        if node.get("text") and node.get("speaker") == cid:
-            lines += 1
-            if len(sample) < 3 and isinstance(node["text"], str):
-                sample.append(node["text"][:400])
-        sets.update(listed(node.get("set")) + listed(node.get("set_flag")))
-        gives.update(listed(node.get("give")))
-        takes.update(listed(node.get("take")))
-        events.update(listed(node.get("event")))
-        for c in node.get("choices") or []:
-            if isinstance(c, dict):
-                needs.update(listed(c.get("if")))
-                needs.update("not " + x for x in listed(c.get("if_not")))
-    topics = []
-    for c in (data.get("start") or {}).get("choices") or []:
-        if isinstance(c, dict) and c.get("text") and c.get("goto") != "END":
-            cond = listed(c.get("if")) + ["not " + x for x in listed(c.get("if_not"))]
-            topics.append({"text": _str(c["text"], 300), "if": cond})
-    return {"nodes": sum(1 for v in data.values() if isinstance(v, dict)), "lines": lines, "sample": sample, "topics": topics,
-            "sets": sorted(sets), "needs": sorted(needs), "gives": sorted(gives), "takes": sorted(takes),
-            "events": sorted(events), "speakers": sorted(speakers - {cid})}
 
 
 def _picture(data: bytes) -> tuple[bytes, str]:
@@ -291,7 +233,7 @@ class CharactersModule(Module):
         cat = self._world()
         charts = (self.ctx.optional("puzzles.charts") or {}).get("charts", [])
         sheets = self.sheets()
-        game = game_characters((cat or {}).get("godot", ""))
+        game = self.ctx.optional("world.game_characters") or {}
         people = [[PLAYER, "The player"]] + [p for p in (cat or {}).get("people", []) if p[0] != PLAYER]
         in_world = {p[0] for p in (cat or {}).get("people", [])}
         scene_name = {s["id"]: s["name"] for s in (cat or {}).get("hierarchy", [])}
@@ -382,7 +324,7 @@ class CharactersModule(Module):
                 "charts": list(dict.fromkeys(s["chart"] for s in mine)),
                 "scenes": sorted({sc for per in where.get(cid, {}).values() for lst in per.values() for sc in lst}
                                  | {s["scene"] for s in mine if s["scene"] in scene_act}),
-                "portraits": g.get("portraits", []), "dialogues": g.get("dialogues", []),
+                "portraits": g.get("portraits", []), "dialogues": g.get("dialogues", []), "found_in_game": g.get("found", []),
             })
         return {
             "world": bool(cat), "godot": (cat or {}).get("godot", ""),
@@ -405,18 +347,20 @@ class CharactersModule(Module):
         return {"characters": out}
 
     # --- changes that reach the other modules ---
-    def new_character(self, name: str) -> str:
-        """A new character: in the world's list (so Plastico can place them) and with an empty sheet."""
-        name = " ".join(str(name or "").split())[:120]
-        if not name:
-            raise ValueError("A character needs a name.")
+    def new_character(self, name: str, cid: str = "") -> str:
+        """A new character (names may repeat): in the world's list (so Plastico can place them) and with an empty
+        sheet. `cid`: the id to give them (refused if taken)."""
+        from plastico import store
+        name = store.check_name(name, "character")
+        if cid and (self._file(cid).exists() or cid == PLAYER):
+            raise ValueError(f"There is a character {cid} already.")
         try:
-            cid = self.ctx.require("world.add_person", name)
+            cid = self.ctx.require("world.add_person", name, cid, True)
         except MissingInterface:      # no world: the sheet alone holds them
-            base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:48] or "character"
-            cid, k = base, 2
-            while self._file(cid).exists() or cid == PLAYER:
-                cid, k = f"{base}_{k}", k + 1
+            if cid:
+                store.check_id(cid, "character")
+            else:
+                cid, _ = store.make_id(name, {f.stem for f in self.sheets_dir.glob("*.json")} | {PLAYER}, "character")
         if not self.sheet(cid):
             self.write(cid, {"name": name, "status": "idea"})
         return cid
@@ -447,7 +391,9 @@ class CharactersModule(Module):
     def change_id(self, old: str, new: str) -> dict:
         """A character gets a new id everywhere: the world (and who is where), the puzzle steps, their sheet and the
         relations other sheets have with them."""
-        new = re.sub(r"[^a-z0-9_]+", "_", str(new or "").strip().lower()).strip("_")[:64]
+        new = str(new or "").strip()
+        if not ID_RE.match(new):
+            raise ValueError(f"{new!r} can't be a character's id: use small letters (a-z), digits and _.")
         if old == PLAYER or new == PLAYER:
             raise ValueError("The player's id stays “player”.")
         if not ID_RE.match(old or "") or not new:
@@ -512,8 +458,74 @@ class CharactersModule(Module):
     # --- tools for AI agents ---
     SHEET_FIELDS = (*TEXT, *LISTS, "arc", "relations", "topics")
 
+    def check_fields(self, cid: str, f: dict) -> None:
+        """A sheet's fields from a tool, checked: wrong values are refused with the reason, not kept or changed."""
+        bad = [k for k in f if k not in self.SHEET_FIELDS]
+        if bad:
+            raise ValueError(f"Unknown fields {', '.join(bad)}: a sheet has {', '.join(self.SHEET_FIELDS)}.")
+        for k in TEXT:
+            if k in f and not isinstance(f[k], str):
+                raise ValueError(f"{k} is text.")
+            if k in f and len(f[k]) > 8000:
+                raise ValueError(f"{k} can be up to 8000 characters.")
+        if f.get("importance") and f["importance"] not in IMPORTANCE:
+            raise ValueError(f"importance is {', '.join(IMPORTANCE)} or \"\".")
+        if "status" in f and f["status"] not in STATUSES:
+            raise ValueError(f"status is {', '.join(STATUSES)} (Idea, Written, In game).")
+        if f.get("color") and not COLOR_RE.match(f["color"]):
+            raise ValueError(f"color is a colour like #a0522d, not {f['color']!r}.")
+        for k in LISTS:
+            if k in f:
+                v = f[k]
+                if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() and len(x) <= 200 for x in v) or len(v) > 40:
+                    raise ValueError(f"{k} is a list of up to 40 short texts.")
+                if k == "palette" and not all(COLOR_RE.match(x) for x in v):
+                    raise ValueError(f"palette is a list of colours like #a0522d (not {', '.join(x for x in v if not COLOR_RE.match(x))}).")
+        w = self._world() or {}
+        acts = [x for x, _ in w.get("acts") or []]
+        who = {c for c, _ in w.get("people") or []} | set(self.sheets()) | {PLAYER}
+        if "arc" in f:
+            if not isinstance(f["arc"], dict) or not all(isinstance(t, str) for t in f["arc"].values()):
+                raise ValueError("arc is {act id: text}.")
+            missing = [a for a in f["arc"] if acts and str(a) not in acts]
+            if missing:
+                raise ValueError(f"arc: the world has no act {', '.join(map(str, missing))} (its acts: {', '.join(acts)}).")
+        if "relations" in f:
+            rel = f["relations"]
+            if not isinstance(rel, list) or not all(isinstance(r, dict) for r in rel):
+                raise ValueError("relations is a list: [{to, kind, note, acts}].")
+            for r in rel:
+                extra = [k for k in r if k not in ("to", "kind", "note", "acts")]
+                if extra:
+                    raise ValueError(f"A relation has to, kind, note and acts, not {', '.join(extra)}.")
+                if r.get("to") == cid:
+                    raise ValueError("A relation is with someone else (to is this character).")
+                if r.get("to") not in who:
+                    raise ValueError(f"No character {r.get('to')!r} to have a relation with (cast_list lists them).")
+                for k in ("kind", "note"):
+                    if k in r and not isinstance(r[k], str):
+                        raise ValueError(f"A relation's {k} is text.")
+                ra = r.get("acts", [])
+                if not isinstance(ra, list) or any(acts and str(a) not in acts for a in ra):
+                    raise ValueError(f"A relation's acts are acts of the world ({', '.join(acts)}).")
+        if "topics" in f:
+            if not isinstance(f["topics"], list) or not all(isinstance(t, dict) and set(t) <= {"text", "notes"} for t in f["topics"]):
+                raise ValueError("topics is a list: [{text, notes}].")
+
     def _t_cast(self, a: dict) -> dict:
-        return self.cast_short()
+        cs = self.cast_short()["characters"]
+        q = str(a.get("query") or "").lower()
+        if q:
+            cs = [c for c in cs if q in c["id"] or q in c["name"].lower() or q in (c["role"] or "").lower()]
+        if a.get("act"):
+            cs = [c for c in cs if str(a["act"]) in [str(x) for x in c["acts"]]]
+        total = len(cs)
+        limit = max(1, min(1000, int(a.get("limit") or 200)))
+        offset = max(0, int(a.get("offset") or 0))
+        cs = cs[offset:offset + limit]
+        if a.get("compact"):
+            cs = [{k: c[k] for k in ("id", "name", "role", "importance", "status", "in_world", "in_game", "steps")} for c in cs]
+        return {"characters": cs, "total": total, **({"next_offset": offset + limit} if offset + limit < total else {})}
 
     def _t_get(self, a: dict) -> dict:
         c = next((c for c in self.cast()["characters"] if c["id"] == a["id"]), None)
@@ -522,16 +534,60 @@ class CharactersModule(Module):
         return c
 
     def _t_new(self, a: dict) -> dict:
-        cid = self.new_character(a["name"])
-        if a.get("fields"):
-            self._t_update({"id": cid, "fields": a["fields"]})
-        return {"id": cid, "sheet": self.sheet(cid)}
+        fields = dict(a.get("fields") or {})
+        self.check_fields(a.get("id") or "", {k: v for k, v in fields.items() if k != "name"})
+        same = [c["id"] for c in self.cast()["characters"] if c["name"].lower() == " ".join(str(a["name"]).split()).lower()]
+        cid = self.new_character(a["name"], a.get("id") or "")
+        if fields:
+            self._t_update({"id": cid, "fields": fields})
+        out = {"id": cid, "sheet": self.sheet(cid)}
+        if same:
+            out["note"] = f"{', '.join(same)} {'have' if len(same) > 1 else 'has'} the same name: names may repeat, ids don't."
+        return out
+
+    def _t_change_id(self, a: dict) -> dict:
+        from plastico import store
+        store.check_id(a["new_id"], "character")
+        if a["id"] not in {c["id"] for c in self.cast()["characters"]}:
+            raise ValueError(f"No character {a['id']} (cast_list lists them).")
+        return self.change_id(a["id"], a["new_id"])
+
+    def trash(self) -> list[dict]:
+        out = []
+        t = self.ctx.data_dir / ".trash"
+        for d in sorted(t.iterdir(), reverse=True) if t.is_dir() else []:
+            for f in sorted(d.glob("*.json")):
+                sh = self._read(f) or {}
+                out.append({"id": f.stem, "name": sh.get("name", ""), "deleted": d.name, "here": self._file(f.stem).exists()})
+        return out
+
+    def _t_restore(self, a: dict) -> dict:
+        if not a.get("id"):
+            return {"trash": self.trash()}
+        hit = next((x for x in self.trash() if x["id"] == a["id"] and (not a.get("deleted") or x["deleted"] == a["deleted"])), None)
+        if hit is None:
+            raise ValueError(f"No sheet {a['id']} in the trash (character_restore with no id lists it).")
+        if hit["here"]:
+            raise ValueError(f"There is a character {a['id']} already: change their id first, then restore.")
+        src = self.ctx.data_dir / ".trash" / hit["deleted"]
+        d = self._read(src / f"{a['id']}.json") or {}
+        shutil.move(str(src / f"{a['id']}.json"), str(self._file(a["id"])))
+        for p in d.get("pictures") or []:
+            pf = src / str(p.get("file", ""))
+            if isinstance(p, dict) and FILE_RE.match(str(p.get("file", ""))) and pf.exists():
+                self.files_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(pf), str(self.files_dir / pf.name))
+        out = {"restored": a["id"], "name": hit["name"]}
+        if self._world() is not None and a["id"] not in {c for c, _ in self._world().get("people") or []}:
+            new = self.adopt(a["id"], hit["name"])["id"]
+            out["in_world"] = new
+            out["note"] = "Back in the world's list; put them in scenes again (world_place_character)."
+        self.ctx.core.settle(self.id, character=a["id"], restored=True)
+        return out
 
     def _t_update(self, a: dict) -> dict:
         cid, fields = a["id"], dict(a.get("fields") or {})
-        bad = [k for k in fields if k not in self.SHEET_FIELDS]
-        if bad:
-            raise ValueError(f"Unknown fields {', '.join(bad)}: a sheet has {', '.join(self.SHEET_FIELDS)}.")
+        self.check_fields(cid, fields)
         known = {c["id"] for c in self.cast()["characters"]}
         if cid not in known:
             raise ValueError(f"No character {cid} (cast_list lists them; character_new makes one).")
@@ -560,16 +616,26 @@ class CharactersModule(Module):
                   "; lists of strings " + ", ".join(LISTS) + " (palette: colours like #a0522d); arc: {act id: text} (only "
                   "the acts given change); relations: the whole list, [{to: character id, kind: what they are to them, "
                   "note, acts: [act ids] when it holds only then}]; topics: [{text, notes}] what the player can talk to "
-                  "them about. importance: main|supporting|minor; status: idea|ready."}
+                  "them about. importance: " + "|".join(IMPORTANCE) + "; status: " + "|".join(STATUSES) + " (Idea, Written, "
+                  "In game); color: #rrggbb. Everything is checked first: nothing is set if one field is wrong."}
         return titled([
             Tool("cast_list", "The cast (the player first): each character's id, name, role, importance, logline, tags, "
                  "status, the acts and charts they are in, whether the world and the game have them, and how many puzzle "
-                 "steps they are in.", schema(), self._t_cast, read_only=True),
+                 "steps they are in. Filter by query or act; compact: fewer fields; limit/offset for a big cast.",
+                 schema({"query": S, "act": S, "compact": {"type": "boolean"}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}),
+                 self._t_cast, read_only=True),
             Tool("character_get", "One character in full: their sheet, where the world puts them in each act and state, "
-                 "their puzzle steps and what they give, and what the Godot game has for them (portraits, dialogues).",
+                 "their puzzle steps and what they give, and what the linked game has for them (where its connector found them, "
+                 "portraits, dialogues).",
                  schema({"id": S}, ("id",)), self._t_get, read_only=True),
             Tool("character_new", "A new character: in the world's list (so Plastico can place them) with a sheet, filled "
-                 "with `fields` if given.", schema({"name": S, "fields": fields}, ("name",)), self._t_new),
+                 "with `fields` if given. Always a new one (names may repeat); id: the id to give them (refused if taken), "
+                 "else made from the name.", schema({"name": S, "id": S, "fields": fields}, ("name",)), self._t_new),
+            Tool("character_change_id", "Gives a character a new id, and every reference follows: the world (who is where), "
+                 "puzzle steps, their sheet and the relations naming them.", schema({"id": S, "new_id": S}, ("id", "new_id")),
+                 self._t_change_id),
+            Tool("character_restore", "Puts a removed character's sheet (and pictures) back from the trash, and back in the "
+                 "world's list. With no id: lists the trash.", schema({"id": S, "deleted": S}), self._t_restore),
             Tool("character_update", "Changes a character's sheet: only the fields given. A new name reaches the world too.",
                  schema({"id": S, "fields": fields}, ("id", "fields")), self._t_update),
             Tool("character_remove", "Takes a character out of the world and every scene; their sheet goes to the trash. "
@@ -580,7 +646,8 @@ class CharactersModule(Module):
         ], {
             "cast_list": ("Read the cast", ""), "character_get": ("Read a character", "id"),
             "character_new": ("Made a character", "id"), "character_update": ("Changed a character", "id"),
-            "character_remove": ("Took out a character", "id"), "relations_all": ("Read the relations", "")})
+            "character_remove": ("Took out a character", "id"), "relations_all": ("Read the relations", ""),
+            "character_change_id": ("Changed a character's id", "id"), "character_restore": ("Restored a character", "id")})
 
     # --- HTTP ---
     def handle(self, h, method: str, parts: list[str], q: dict):
@@ -630,13 +697,14 @@ class CharactersModule(Module):
             if not FILE_RE.match(name) or not f.is_file():
                 return h._err(404, "no such picture")
             return self._image(h, f.read_bytes(), "image/png" if name.endswith(".png") else "image/jpeg", q)
-        if len(rest) == 3 and rest[0] == "game" and method == "GET":    # a conversation figure from the Godot game
+        if len(rest) == 3 and rest[0] == "game" and method == "GET":    # a conversation figure from the game
             cid, name = rest[1], rest[2]
             godot = (self._world() or {}).get("godot", "")
-            if not godot or not ID_RE.match(cid) or not PORTRAIT_RE.match(name):
+            g = (self.ctx.optional("world.game_characters") or {}).get(cid) or {}
+            if not godot or not ID_RE.match(cid) or not PORTRAIT_RE.match(name) or name not in (g.get("portraits") or []):
                 return h._err(404, "no such picture")
-            f = Path(godot).expanduser() / "characters" / cid / name
-            if not f.is_file():
+            f = (Path(godot).expanduser() / str(g.get("portrait_dir", "")).removeprefix("res://") / name).resolve()
+            if not f.is_relative_to(Path(godot).expanduser().resolve()) or not f.is_file():
                 return h._err(404, "no such picture")
             return self._image(h, f.read_bytes(), "image/png", q)
         return h._err(404, "no such API")
@@ -652,7 +720,7 @@ class CharactersModule(Module):
         i = html.find("<script")
         bridge = '<script src="/shared/theme.js"></script>\n<script src="/shared/keys.js"></script>\n<script src="/shared/cassetto-bridge.js"></script>\n'
         html = html[:i] + bridge + html[i:] if i >= 0 else html + bridge
-        return with_agent_panel(html)
+        return with_suite_look(html)
 
     def fingerprint(self) -> str:
         if not self.ctx:

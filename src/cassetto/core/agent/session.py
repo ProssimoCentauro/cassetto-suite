@@ -5,7 +5,7 @@ Characters keeps it. Pages follow it by long polling (`wait`), like the project'
 conversation carries the sequence number of its last change, so a page asks for what changed after the last one it
 saw. A new conversation starts a new `epoch`, and pages that saw an older one draw it all again.
 
-The agent is started when the person first writes (or presses Connect), in the linked Godot game's folder if the
+The agent is started when the person first writes (or presses Connect), in the linked game's folder if the
 project has one, else the project's; it gets Cassetto's MCP server and the ones set in the panel. It stops when the
 project closes or Cassetto quits. The conversation of each project is kept in the config folder
 (agent/<project id>.json), so it is there again next time; an agent that can load sessions picks it up where it was.
@@ -560,7 +560,7 @@ class AgentHost:
             if self._fresh:
                 g = (self.core.optional("world.catalog") or {}).get("godot", "")
                 blocks.append({"type": "text", "text": PREAMBLE.format(
-                    godot=f"The project is linked to the Godot game in {g} (your working folder). " if g else "")})
+                    godot=f"The project is linked to the game in {g} (your working folder). " if g else "")})
                 self._fresh = False
             if ctx:
                 blocks.append({"type": "text", "text": ctx})

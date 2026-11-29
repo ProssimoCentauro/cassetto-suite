@@ -2,13 +2,13 @@
  *
  * Any agent that speaks the Agent Client Protocol (Claude Code, Codex, Gemini CLI, goose, OpenCode…). Cassetto
  * starts it and gives it Cassetto's MCP server (the project's tools) and the MCP servers chosen in the panel's
- * settings (Godot, Blender…). The conversation is the server's (/api/agent/…), so every module's panel shows the
+ * settings (a game engine's, Blender's…). The conversation is the server's (/api/agent/…), so every module's panel shows the
  * same one; what the panel keeps between modules (folded or open, its size, the message being written) is the
  * shell's (cassetto.agentUi).
  *
- * Where it goes: the lower half of the right column in Plastico and Puzzle Charts (under the inspector, with a
- * handle between them), a column of its own on the right in Characters. Only inside Cassetto: the pages on their
- * own (and Puzzle Charts as a claude.ai artifact) never load it.
+ * Where it goes: the shell's dock, a column on the right of the window, the same in every module (the shell's
+ * top bar shows and hides it, as it does the project tree on the left). It follows the module on screen: what
+ * goes with a message and the examples it offers. Only inside Cassetto: the module pages never load it.
  */
 (function () {
   'use strict';
@@ -56,10 +56,11 @@
     log: 'M3 3.5h10M3 6.5h10M3 9.5h6M3 12.5h8',
     big: 'M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9',
     small: 'M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5 2 14',
+    hide: 'M2.5 3.5h11v9h-11z M10 3.5v9 M5.2 6.3 6.9 8l-1.7 1.7',
     goto: 'M6 3.5H3.5v9h9V10M9 2.5h4.5V7M13.5 2.5 7.5 8.5',
   };
   const KIND_ICON = { read: I.read, edit: I.edit, delete: I.del, move: I.move, search: I.search, execute: I.exec, think: I.think, fetch: I.fetch, switch_mode: I.move, other: I.other };
-  const MOD = C.module;
+  const mod = () => C.module || '';
   const ui = () => C.agentUi.get();
   const setUi = (p) => C.agentUi.set(p);
 
@@ -133,53 +134,24 @@
   const A = {
     root: null, list: null, input: null, sendBtn: null, head: null, ctxChip: null,
     seq: 0, epoch: '', meta: null, items: new Map(), nodes: new Map(), open: new Set(),
-    polling: false, visible: true, settings: null, stick: true, gen: 0, abort: null, autoTried: false, busySince: 0,
+    polling: false, settings: null, stick: true, gen: 0, abort: null, autoTried: false, busySince: 0,
   };
 
-  /* ------------------------------------------------------------------ where the panel goes in each module */
-  const PLACES = {
-    plastico: { split: '#insp' },
-    puzzles: { split: '#insp' },
-    characters: { column: '#app' },
-  };
-
+  /* ------------------------------------------------------------------ where the panel goes: the shell's dock */
   function mount() {
-    const place = PLACES[MOD];
-    if (!place) return;
+    const dock = document.querySelector('#agent-dock'); if (!dock) return;
     const panel = el('section', 'ag-panel'); panel.setAttribute('aria-label', 'Agent');
     A.root = panel;
-    if (place.split) {
-      const insp = document.querySelector(place.split); if (!insp) return;
-      const wrap = el('div', 'ag-split');
-      insp.parentNode.insertBefore(wrap, insp);
-      const handle = el('div', 'ag-handle'); handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'horizontal');
-      handle.setAttribute('aria-label', 'Drag to share the column between the details and the agent'); handle.tabIndex = 0;
-      wrap.append(insp, handle, panel);
-      panel.classList.add('panel');
-      document.documentElement.classList.add('ag-has-split');
-      dragSplit(wrap, insp, handle);
-      A.fab = button(svg(I.spark), 'ag-fab', () => { document.documentElement.classList.toggle('ag-sheet'); focusInput(); }, 'Agent');
-      document.body.append(A.fab);
-    } else {
-      const app = document.querySelector(place.column); if (!app) return;
-      const col = el('aside', 'ag-col');
-      const edge = el('div', 'ag-edge'); edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical');
-      edge.setAttribute('aria-label', 'Drag to make the agent column wider or narrower'); edge.tabIndex = 0;
-      col.append(edge, panel); app.append(col);
-      document.documentElement.classList.add('ag-has-col');
-      dragWidth(col, edge);
-      A.fab = button(svg(I.spark), 'ag-fab', () => { document.documentElement.classList.toggle('ag-sheet'); focusInput(); }, 'Agent');
-      document.body.append(A.fab);
-    }
+    const edge = el('div', 'ag-edge'); edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical');
+    edge.setAttribute('aria-label', 'Drag to make the agent wider or narrower'); edge.tabIndex = 0;
+    dock.append(edge, panel);
+    dragWidth(dock, edge);
     build();
     applyUi();
-    C.on('agent.ui', applyUi);
-    C.on('agent.focus', () => { if (ui().open === false) setOpen(true); if (narrow()) document.documentElement.classList.add('ag-sheet'); focusInput(); });
-    C.on('activate', () => { A.visible = true; A.input.value = ui().draft || ''; grow(); renderContext(); poll(); });
-    // only the module on screen follows the conversation: a browser keeps few connections per server, and a
-    // hidden page's waiting request would hold one for nothing
-    C.on('deactivate', () => { A.visible = false; A.gen++; if (A.abort) A.abort.abort(); });
-    A.visible = onScreen();
+    C.on('agent.ui', () => { applyUi(); autoConnect(); });
+    C.on('agent.focus', () => { if (ui().open !== true) setOpen(true); focusInput(); });
+    // another module on screen: what goes with a message, and what to try, follow it
+    C.on('module', () => { renderContext(); if (A.list) { const c = A.list.querySelector('.ag-status'); if (c) c._key = ''; renderStatusCard(); } });
     for (const t of ['act', 'state', 'world.changed', 'characters.changed', 'puzzles.changed']) C.on(t, () => setTimeout(renderContext, 400));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); else { A.gen++; if (A.abort) A.abort.abort(); } });
     poll();
@@ -187,67 +159,41 @@
 
   function applyUi() {
     const u = ui();
-    const open = u.open !== false;
+    const open = u.open === true;
     A.root.classList.toggle('folded', !open);
     document.documentElement.classList.toggle('ag-folded', !open);
-    const f = A.head && A.head.querySelector('.ag-fold');
-    if (f) { f.replaceChildren(svg(open ? I.down : I.up)); f.title = open ? 'Fold the agent away' : 'Open the agent'; f.setAttribute('aria-expanded', String(open)); }
     const big = !!u.big && open;
     A.root.classList.toggle('big', big);
-    const wrap = A.root.closest('.ag-split');
-    if (wrap) wrap.style.setProperty('--ag-share', String(big ? 0.88 : Math.min(0.8, Math.max(0.2, Number(u.split) || 0.5))));
-    const col = A.root.closest('.ag-col');
-    if (col) col.style.setProperty('--ag-w', `${big ? Math.min(760, Math.round(innerWidth * 0.5)) : Math.min(620, Math.max(280, Number(u.width) || 360))}px`);
+    const dock = A.root.parentNode;
+    if (dock) dock.style.setProperty('--ag-w', `${big ? Math.min(760, Math.round(innerWidth * 0.5)) : Math.min(620, Math.max(300, Number(u.width) || 380))}px`);
     const b = A.head && A.head.querySelector('.ag-big');
-    if (b) { b.replaceChildren(svg(big ? I.small : I.big)); b.title = big ? 'Make the agent smaller' : 'Give the agent more room'; b.setAttribute('aria-label', b.title); }
+    if (b) { b.replaceChildren(svg(big ? I.small : I.big)); b.title = big ? 'Make the agent narrower' : 'Give the agent more room'; b.setAttribute('aria-label', b.title); }
     if (A.input && document.activeElement !== A.input && typeof u.draft === 'string' && u.draft !== A.input.value) { A.input.value = u.draft; grow(); }
   }
-  const narrow = () => !!(A.fab && getComputedStyle(A.fab).display !== 'none');
-  function setOpen(open) { setUi({ open }); applyUi(); if (open) scrollDown(true); }
+  function setOpen(open) { setUi({ open }); applyUi(); if (open) { scrollDown(true); autoConnect(); } }
+  // the agent picked before gets ready as the panel shows (once)
+  function autoConnect() {
+    if (A.autoTried || !A.meta || A.meta.status !== 'off' || !A.meta.agent || ui().open !== true) return;
+    A.autoTried = true;
+    C.api('POST', '/api/agent/connect', { auto: true }).catch(() => {});
+  }
   function toggleBig() { setUi({ big: !ui().big, open: true }); applyUi(); scrollDown(true); }
 
-  function dragSplit(wrap, insp, handle) {
-    let start = null;
-    const share = () => Math.min(0.8, Math.max(0.2, Number(ui().split) || 0.5));
-    handle.addEventListener('pointerdown', (e) => {
-      if (ui().open === false) return;
-      if (ui().big) { setUi({ big: false }); applyUi(); }
-      start = { y: e.clientY, h: wrap.getBoundingClientRect().height, s: share() };
-      handle.setPointerCapture(e.pointerId); handle.classList.add('on'); e.preventDefault();
-    });
-    handle.addEventListener('pointermove', (e) => {
-      if (!start) return;
-      const s = Math.min(0.8, Math.max(0.2, start.s - (e.clientY - start.y) / Math.max(200, start.h)));
-      wrap.style.setProperty('--ag-share', String(s));
-    });
-    const end = (e) => {
-      if (!start) return;
-      const s = Number(getComputedStyle(wrap).getPropertyValue('--ag-share')) || 0.5;
-      start = null; handle.classList.remove('on'); setUi({ split: Math.round(s * 100) / 100 });
-      try { handle.releasePointerCapture(e.pointerId); } catch (x) { /* gone */ }
-    };
-    handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
-    handle.addEventListener('dblclick', () => { setUi({ split: 0.5 }); applyUi(); });
-    handle.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      e.preventDefault(); setUi({ split: Math.round((share() + (e.key === 'ArrowUp' ? 0.05 : -0.05)) * 100) / 100 }); applyUi();
-    });
-  }
   function dragWidth(col, edge) {
     let start = null;
-    const width = () => Math.min(620, Math.max(280, Number(ui().width) || 360));
+    const width = () => Math.min(620, Math.max(300, Number(ui().width) || 380));
     edge.addEventListener('pointerdown', (e) => {
-      if (ui().open === false) return;
+      if (ui().open !== true) return;
       if (ui().big) setUi({ big: false });
       start = { x: e.clientX, w: width() }; edge.setPointerCapture(e.pointerId); edge.classList.add('on'); e.preventDefault();
     });
     edge.addEventListener('pointermove', (e) => {
       if (!start) return;
-      col.style.setProperty('--ag-w', `${Math.min(620, Math.max(280, start.w - (e.clientX - start.x)))}px`);
+      col.style.setProperty('--ag-w', `${Math.min(620, Math.max(300, start.w - (e.clientX - start.x)))}px`);
     });
     const end = (e) => {
       if (!start) return;
-      const w = parseInt(getComputedStyle(col).getPropertyValue('--ag-w'), 10) || 340;
+      const w = parseInt(getComputedStyle(col).getPropertyValue('--ag-w'), 10) || 380;
       start = null; edge.classList.remove('on'); setUi({ width: w });
       try { edge.releasePointerCapture(e.pointerId); } catch (x) { /* gone */ }
     };
@@ -287,7 +233,6 @@
     A.root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (busy()) { e.stopPropagation(); stop(); }
-      else if (narrow() && document.documentElement.classList.contains('ag-sheet')) { e.stopPropagation(); document.documentElement.classList.remove('ag-sheet'); A.fab.focus(); }
     });
     renderHead(); renderContext(); grow();
   }
@@ -330,7 +275,7 @@
   }
   function screenLabel() {
     const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters' };
-    const bits = [names[MOD] || MOD];
+    const bits = [names[mod()] || mod() || 'Cassetto'];
     const act = C.act && C.act();
     if (act && act !== 'all') bits.push(`Act ${act}`);
     return bits.join(' · ');
@@ -366,11 +311,9 @@
     const tools = el('div', 'ag-tools');
     tools.append(button(svg(I.plus), 'ag-icon', newConversation, 'New conversation'));
     tools.append(button(svg(I.gear), 'ag-icon', openSettings, 'Agent and MCP servers…'));
-    tools.append(button(svg(ui().big ? I.small : I.big), 'ag-icon ag-big', toggleBig, ui().big ? 'Make the agent smaller' : 'Give the agent more room'));
-    const fold = button(svg(ui().open === false ? I.up : I.down), 'ag-icon ag-fold', () => setOpen(ui().open === false), ui().open === false ? 'Open the agent' : 'Fold the agent away');
-    tools.append(fold);
+    tools.append(button(svg(ui().big ? I.small : I.big), 'ag-icon ag-big', toggleBig, ui().big ? 'Make the agent narrower' : 'Give the agent more room'));
+    tools.append(button(svg(I.hide), 'ag-icon ag-fold', () => setOpen(false), 'Hide the agent'));
     h.append(tools);
-    if (!h._dbl) { h._dbl = true; h.addEventListener('dblclick', (e) => { if (!e.target.closest('button, select')) setOpen(ui().open === false); }); }
     A.sendBtn.replaceChildren(svg(busy() ? I.stop : I.send));
     A.sendBtn.title = busy() ? 'Stop (Esc)' : 'Send (Enter)'; A.sendBtn.setAttribute('aria-label', A.sendBtn.title);
     A.sendBtn.classList.toggle('stop', busy());
@@ -412,7 +355,7 @@
     const need = m.status === 'error' || m.status === 'auth' || m.status === 'starting' || empty;
     if (!need) { if (card) card.remove(); return; }
     if (!card) card = el('div', 'ag-status');
-    const key = `${m.status}|${m.error}|${(m.agent || {}).id}|${(m.auth || []).length}`;
+    const key = `${m.status}|${m.error}|${(m.agent || {}).id}|${(m.auth || []).length}|${mod()}`;
     if (card._key === key && card.parentNode === A.list) { if (card !== A.list.lastElementChild) A.list.append(card); return; }
     card._key = key;
     card.className = 'ag-status';
@@ -440,9 +383,9 @@
     } else if (m.status === 'ready' || m.status === 'busy') {
       card.classList.add('quiet');
       card.append(el('p', 'ag-sub', `${m.agent ? m.agent.name : 'The agent'} sees the project through Cassetto${(m.mcp || []).length > 1 ? ` and ${m.mcp.filter((x) => x !== 'cassetto').join(', ')}` : ''}. Try:`));
-      const ex = { plastico: ['Which scenes can’t the player reach yet?', 'Add a back room to the pub, with a locked way in', 'Build the planned scenes into Godot'],
+      const ex = { plastico: ['Which scenes can’t the player reach yet?', 'Add a back room to the pub, with a locked way in', 'Build the planned scenes into the game'],
         puzzles: ['Check this act’s puzzle charts for dead ends', 'Add a step where the player needs the key first', 'Which steps have no scene yet?'],
-        characters: ['Who has no relations yet?', 'Write a voice and two sample lines for this character', 'Where is everyone in act 1?'] }[MOD] || [];
+        characters: ['Who has no relations yet?', 'Write a voice and two sample lines for this character', 'Where is everyone in act 1?'] }[mod()] || [];
       const row = el('div', 'ag-examples');
       for (const t of ex) row.append(button(t, 'ag-ex', () => { A.input.value = t; grow(); setUi({ draft: t }); A.input.focus(); }));
       card.append(row);
@@ -661,16 +604,14 @@
   }
 
   /* ------------------------------------------------------------------ following the server */
-  function onScreen() { try { return !window.frameElement || !window.frameElement.hidden; } catch (e) { return true; } }
   async function poll() {
-    if (!A.visible) return;
     if (A.polling) { A.again = true; return; }
     A.again = false;
     A.polling = true;
     const gen = ++A.gen;
     try {
       let quick = true;
-      while (A.visible && !document.hidden && gen === A.gen) {
+      while (!document.hidden && gen === A.gen) {
         const ctl = new AbortController(); A.abort = ctl;
         let r;
         try {
@@ -681,7 +622,7 @@
         quick = false;
         if (gen === A.gen) take(r);
       }
-    } finally { A.polling = false; A.abort = null; if (A.again && A.visible) { A.again = false; poll(); } }
+    } finally { A.polling = false; A.abort = null; if (A.again) { A.again = false; poll(); } }
   }
   function take(r) {
     if (r.reset) {
@@ -693,12 +634,9 @@
     render(r.items);
     renderHead();
     if (statusBefore !== A.meta.status) { renderStatusCard(); renderWorking(); }
-    if (!A.autoTried && A.meta.status === 'off' && A.meta.agent && ui().open !== false && A.visible) {
-      A.autoTried = true;      // the agent picked before gets ready as the panel shows (once)
-      C.api('POST', '/api/agent/connect', { auto: true }).catch(() => {});
-    }
+    autoConnect();
     const pending = r.items.find((i) => i.type === 'permission' && i.state === 'pending');
-    if (pending && ui().open === false) setOpen(true);
+    if (pending && ui().open !== true) setOpen(true);
     renderSlash();
   }
 

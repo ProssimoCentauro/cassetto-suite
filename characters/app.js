@@ -3,7 +3,7 @@
  * The way to a character is Cassetto's project tree (its Characters branch, grouped and searched there). The
  * page shows:
  *   Sheet      one character: who they are (written here) beside where the world puts them, the puzzle steps
- *              they are in and what the game has for them (read from the other modules and from Godot)
+ *              they are in and what the game has for them (read from the other modules and the game's connector)
  *   Relations  who is what to whom, from the sheets' relations
  *
  * Names and ids are the world's (Plastico): changing them here goes through Cassetto to every module.
@@ -704,9 +704,9 @@
     return k;
   }
   function cardGame(c) {
-    const k = card('In the game · Godot', IC.game);
-    if (!S.D.godot) { k.append(el('p', '', 'No Godot game is linked (Plastico › World settings).')); return k; }
-    if (!c.in_game) { k.append(el('p', '', c.player ? 'The game has no characters/player/ folder.' : `The game has no characters/${c.id}/ folder yet: no figure and no conversation.`)); return k; }
+    const k = card('In the game', IC.game);
+    if (!S.D.godot) { k.append(el('p', '', 'No game is linked (Plastico › World settings).')); return k; }
+    if (!c.in_game) { k.append(el('p', '', `The game’s connector finds nothing for ${c.name || c.id} in the game yet: no figure and no conversation.`)); return k; }
     if ((c.portraits || []).length) {
       const f = el('div', 'figs');
       for (const p of c.portraits.slice(0, 4)) { const i = el('img'); i.alt = p; i.title = p; i.loading = 'lazy'; i.src = gameUrl(c.id, p, 120); i.style.cursor = 'zoom-in'; i.addEventListener('click', () => lightbox(gameUrl(c.id, p))); f.append(i); }
@@ -746,7 +746,7 @@
     for (const r of (c.sheet || {}).relations || []) if (!byId(r.to)) out.push({ level: 'warn', text: `A relation names “${r.to}”, who isn’t in the cast.` });
     if (!c.written) out.push({ level: 'info', text: 'Nothing written about them yet.' });
     if (S.D.godot && c.in_game && !c.player && !c.dialogues.length) out.push({ level: 'info', text: 'In the game, but with no conversation file.' });
-    if (S.D.godot && !c.in_game && !c.player && (c.sheet || {}).status === 'built') out.push({ level: 'warn', text: `The sheet says “In game”, but the game has no characters/${c.id}/ folder.` });
+    if (S.D.godot && !c.in_game && !c.player && (c.sheet || {}).status === 'built') out.push({ level: 'warn', text: `The sheet says “In game”, but the linked game has no character ${c.id} that Cassetto can find.` });
     return out;
   }
   function cardChecks(c) {
@@ -827,10 +827,10 @@
   }
   function openChangeId(c) {
     modal((box, close) => {
-      modalHead(box, `A new id for ${firstName(c.name)}`, 'The id is what puzzle steps, scenes and the game’s folders use. Everything in this project follows: the world and who is where, the puzzle steps, the sheets.');
+      modalHead(box, `A new id for ${firstName(c.name)}`, 'The id is what puzzle steps, scenes and the linked game use. Everything in this project follows: the world and who is where, the puzzle steps, the sheets.');
       const f = el('label', 'f'); f.append(el('span', '', 'Id'));
       const i = el('input', 'txt mono'); i.value = c.id; f.append(i);
-      f.append(el('small', '', c.in_game ? `The game’s characters/${c.id}/ folder keeps its name: rename it in Godot too, or the game and the plan stop matching.` : 'Small letters, digits and _.'));
+      f.append(el('small', '', c.in_game ? `The linked game keeps calling them ${c.id}: change it in the game too, or the game and the plan stop matching.` : 'Small letters (a-z), digits and _.'));
       box.append(f);
       const err = el('div', 'modal-err'); err.hidden = true; box.append(err);
       const ok = btn('Change it everywhere', 'btn primary', async () => {
