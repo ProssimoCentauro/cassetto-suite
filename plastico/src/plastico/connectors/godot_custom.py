@@ -34,6 +34,7 @@ from collections import Counter
 from pathlib import Path
 
 from ..tscn import Ctor, Scene, Section, fmt_vec2, quote
+from .godot_assets import GodotAssets
 from .base import Connector, empty_game, scene_entry
 from .godot_files import (Index, editor_open, is_godot_project, pascal, path_to_res, project_files, read_project_godot,
                           res_to_path, snake)
@@ -176,7 +177,7 @@ def states_from(project: Path, spec: dict) -> list[str]:
     return [_ascii_id(x.split("=")[0]) for x in m.group(1).split(",") if x.strip()] if m else []
 
 
-class GodotCustomConnector(Connector):
+class GodotCustomConnector(GodotAssets, Connector):
     id = "godot-custom"
     name = "Godot · custom mapping"
     about = ("A Godot game on a framework of its own, read through a mapping you fill in (Plastico guesses it from "

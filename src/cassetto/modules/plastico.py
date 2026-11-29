@@ -174,6 +174,25 @@ class PlasticoModule(Module):
             out.setdefault(cid, {"found": [], "name": ""}).update(m)
         return out
 
+    def game_files(self) -> dict:
+        """The interface world.game_files: where the linked game is, the connector reading it, and which of its files
+        is each scene of the world ({scene id: path in the game's folder}), its items, for the Assets module."""
+        w = store.load(WORLD, self.ctx.data_dir)
+        g = self._game(w)
+        if not g:
+            return {"path": w.get("godot", ""), "connector": "", "scenes": {}, "items": [], "start": ""}
+        root = Path(g["project"]).resolve()
+        scenes = {}
+        for sid, x in g["scenes"].items():
+            try:
+                f = Path(x.get("file") or "").resolve()
+                if x.get("exists") and f.is_relative_to(root):
+                    scenes[sid] = f.relative_to(root).as_posix()
+            except (OSError, ValueError):
+                continue
+        return {"path": str(root), "connector": g["connector"], "scenes": scenes, "items": list(g.get("items") or []),
+                "start": g.get("start", "")}
+
     @staticmethod
     def _people_at(w: dict, game: dict) -> dict:
         """{scene: {state: [person ids]}}: who is in each scene when each state of its act's groups is on (the
@@ -396,6 +415,9 @@ class PlasticoModule(Module):
                           "smoke: {on, reason}, pictures, puzzle_ids}: the linked game and what Cassetto can do with it."),
                 Interface("world.game_characters", self.game_characters,
                           "() -> {id: {found: [where], portraits, dialogues}}: the characters the linked game has, as its connector found them."),
+                Interface("world.game_files", self.game_files,
+                          "() -> {path, connector, scenes: {scene id: file in the game's folder}, items, start}: the linked "
+                          "game's folder, its connector, and which file is each scene of the world."),
                 Interface("world.place_person", self.place_person,
                           "(person id, scene id, states=None) -> [states added]: puts the person in the scene in those states of its act (none: always).")]
 
@@ -544,6 +566,7 @@ class PlasticoModule(Module):
                              "or the next read would bring the old one back.")
         counts = self._edit(lambda w: edit.change_scene_id(w, old, new))
         moved = self.ctx.optional("puzzles.rename_scene", old, new, default={"steps": 0, "charts": 0})
+        self.ctx.optional("assets.rename_ref", "scene", old, new)
         return {"id": new, "was": old, "world": counts, "steps": moved}
 
     def _t_delete_scene(self, a: dict) -> dict:

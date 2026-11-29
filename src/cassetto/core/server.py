@@ -84,12 +84,13 @@ class Handler(BaseHTTPRequestHandler):
     def _err(self, status: int, msg: str, **extra):
         self._json({"error": msg, **extra}, status)
 
-    def _body(self) -> bytes:
+    def _body(self, limit: int = MAX_BODY) -> bytes:
+        """The request's body; `limit` its most bytes (a module taking whole files, as Assets does, allows more)."""
         if getattr(self, "_raw", None) is not None:
             return self._raw
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_BODY:
-            raise ValueError("too big")
+        if n > limit:
+            raise ValueError(f"That is too big to send ({n // (1024 * 1024)} MB; up to {limit // (1024 * 1024)} MB).")
         self._raw = self.rfile.read(n) if n else b""
         return self._raw
 

@@ -28,6 +28,16 @@ def find_games(folders: list[str] | None = None) -> dict:
     return connectors.find_games(fs, depth=s["depth"])
 
 
+def connector(core):
+    """(the connector reading the linked game, its folder, world.game_files) or (None, None, files) with no game."""
+    files = (core.optional("world.game_files") if core is not None else None) or {}
+    con = connectors.get(files.get("connector") or "")
+    p = Path(files["path"]) if files.get("path") else None
+    if con is None or p is None or not p.is_dir():
+        return None, None, files
+    return con, p, files
+
+
 def status(core) -> dict:
     """What Cassetto knows about the linked game. Never raises: a broken link is a status, not an error."""
     st = core.optional("world.game") if core is not None else None

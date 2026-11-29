@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from ..tscn import Ctor, Scene
+from .godot_assets import GodotAssets
 from .base import Connector, empty_game, scene_entry
 from .godot_files import (Index, editor_open, godot_major, is_godot_project, path_to_res, project_files,
                           read_project_godot, res_to_path, snake)
@@ -395,7 +396,7 @@ def _ascii_id(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")[:48]
 
 
-class GodotGenericConnector(Connector):
+class GodotGenericConnector(GodotAssets, Connector):
     id = "godot-generic"
     name = "Godot · any project (read only)"
     about = ("Any Godot 4 project (and Godot 3, partly): scenes and the scene changes in its code and scenes "

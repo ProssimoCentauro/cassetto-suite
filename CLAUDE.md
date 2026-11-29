@@ -2,7 +2,7 @@
 
 A game design suite: one desktop app (Python 3.13 + uv, plain ES module pages, no build step) whose
 modules share one project: **Plastico** (the world as a 3D model of scenes and ways), **Puzzle
-Charts**, **Characters**, the **shell** around them, an **MCP server** (`cassetto mcp`) and an
+Charts**, **Characters**, **Assets** (the game's files and the project's library), the **shell** around them, an **MCP server** (`cassetto mcp`) and an
 **agent panel**. `README.md` says what each does; `VERSIONS.md` says which version is which and where
 the safe copies are.
 
@@ -26,7 +26,7 @@ home-made framework. The Going Boat (one user's Godot game) is a test case, neve
 
 ```
 src/cassetto/core/        project folder + manifest, Module/Core/interfaces, events, server, settings, tools, agent/
-src/cassetto/modules/     plastico.py, puzzles.py, characters.py: each module's data, interfaces, HTTP API, agent tools
+src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py: each module's data, interfaces, HTTP API, agent tools
 src/cassetto/integrations/game.py   the suite's one place to ask about the linked game (status, capabilities, game search)
 src/cassetto/contrib/     /contribute: the contribution workspace (fork, worktrees, hooks), its guards, the contrib_* tools
 plastico/                 Plastico (still runs on its own: `uv run plastico app`), see plastico/CLAUDE.md
@@ -36,6 +36,7 @@ plastico/                 Plastico (still runs on its own: `uv run plastico app`
   web/                    the page (three.js r187 vendored)
 puzzle-charts/index.html  Puzzle Charts (also the claude.ai artifact page; cassetto-db.js stands in for its database)
 characters/               Characters' page
+assets/                   Assets' page (preview3d.js uses Plastico's vendored three.js)
 web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel)
 tests/                    the suite's tests; plastico/tests/ Plastico's (Python and node)
 ```
@@ -66,7 +67,8 @@ cd plastico && node --test tests/model.test.mjs   # Plastico's page model
 `plastico/src/plastico/connectors/`: `base.py` (the Connector class and the game dict every connector
 returns), `godot_files.py` (Godot file helpers: project.godot, scenes, the editor check, the godot command,
 user data), `scenerouter.py`, `popochiu.py`, `godot_custom.py` (the mapping: keys, `clean_mapping`,
-`suggest`), `godot_generic.py`, and `__init__.py` (REGISTRY, `detect`, `choose`, `find_games`).
+`suggest`), `godot_generic.py`, `godot_assets.py` (what every Godot connector does with the game's files for
+Assets: kinds, res:// and uid:// references, moves with the sidecars), and `__init__.py` (REGISTRY, `detect`, `choose`, `find_games`).
 
 - Everything outside reaches the game through `plastico/link.py` (`read` with a cache, `capabilities`,
   `refresh`, `relink`) and, in the suite, `integrations/game.py`. A framework's names never leave its connector.

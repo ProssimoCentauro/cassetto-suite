@@ -1010,6 +1010,7 @@ function sceneInspector(box, s) {
   }
   // the puzzle charts here: the ones with steps in this scene, and the ones pinned to it
   box.append(chartsSection(s, ws));
+  if (CS) box.append(assetsSection(s));
   const notes = el('textarea'); notes.id = 'f-notes'; notes.value = s.notes; notes.placeholder = 'What happens here, what it is for, what is still open…';
   notes.addEventListener('input', () => edit((x) => { ws().notes = notes.value; }, { coalesce: 'notes:' + s.id, insp: false, view: false }));
   box.append(field('Notes', notes));
@@ -1148,6 +1149,35 @@ function projectCharts() { return (S.bundle.charts && S.bundle.charts.charts) ||
 /** The steps of a chart as every view counts them: not the end goals, not the scene setups. */
 function chartSteps(c) { return typeof c.steps === 'number' ? c.steps : c.nodes.filter((n) => n.kind !== 'goal' && n.kind !== 'setup').length; }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// The scene's assets, from Cassetto's Assets module: what the scene's file in the game uses and what is linked to it.
+// Filled in when the answer comes; a project without Assets shows nothing.
+function assetsSection(s) {
+  const sec = section('Assets'); sec.id = 'scene-assets-sec'; sec.hidden = true;
+  CS.call('assets.for_refs', [`scene:${s.id}`]).then((r) => {
+    const xs = (r || {})[`scene:${s.id}`] || [];
+    sec.hidden = false;
+    sec.querySelector('h3').append(el('em', '', String(xs.length)));
+    const pics = xs.filter((x) => x.kind === 'image' && !/\.(exr|hdr|kra|ase|aseprite|xcf)$/i.test(x.path));
+    if (pics.length) {
+      const g = el('div', 'asset-thumbs');
+      for (const x of pics.slice(0, 8)) {
+        const b = el('button', 'asset-thumb'); b.type = 'button'; b.title = `${x.path}${x.by === 'linked' ? ' (linked by hand)' : ''}: open it in Assets`;
+        const i = el('img'); i.alt = ''; i.loading = 'lazy'; i.src = `/api/assets/file?key=${encodeURIComponent(x.key)}&w=160`; b.append(i);
+        b.addEventListener('click', () => CS.navigate('assets', { asset: x.key })); g.append(b);
+      }
+      sec.append(g);
+    }
+    const kinds = {}; for (const x of xs) kinds[x.kind] = (kinds[x.kind] || 0) + 1;
+    const words = { image: 'picture', model: 'model', audio: 'sound', video: 'video', font: 'font', scene: 'scene', script: 'script', shader: 'shader', resource: 'resource', data: 'data file', other: 'other file' };
+    sec.append(el('span', 'none', xs.length ? Object.entries(kinds).map(([k, n]) => plural(n, words[k] || k)).join(', ') + '.'
+      : (s.inGame ? 'Its file in the game uses none, and none is linked to it.' : 'None yet: link files to it in Assets, or plan the ones it needs.')));
+    const row = el('div', 'row-btns');
+    row.append(btn('Its assets', 'btn small', () => CS.navigate('assets', { scene: s.id, name: s.name }), 'Every asset of this scene, in Assets'));
+    row.append(btn('Plan one…', 'btn small', () => CS.navigate('assets', { plan: { links: [`scene:${s.id}`] } }), 'An asset this scene will need'));
+    sec.append(row);
+  }).catch(() => { sec.remove(); });
+  return sec;
+}
 function chartsSection(s, ws) {
   const M = S.M;
   const pinned = s.charts || [];
@@ -1248,6 +1278,8 @@ function renameScene(from, to, auto) {
     S.renames = (S.renames || Promise.resolve()).then(() => CS.call('puzzles.rename_scene', from, to)).then((r) => {
       if (r && r.steps) toast(`Moved ${r.steps} puzzle step${r.steps === 1 ? '' : 's'} to the scene’s new id (${to}).`);
     }, (e) => toast(`The puzzle steps in ${from} still point at it: ${e.message}`));
+    // the assets linked to the scene by hand follow it too (a project without Assets has nothing to follow)
+    S.renames = S.renames.then(() => CS.call('assets.rename_ref', 'scene', from, to)).catch(() => {});
   }
 }
 
@@ -1788,6 +1820,7 @@ async function openSettings() {
         for (const [a, b] of moves) {
           try { await CS.call('puzzles.rename_person', a, b); } catch (e) { /* no Puzzle Charts */ }
           try { await CS.call('characters.rename_person', a, b); } catch (e) { /* no Characters */ }
+          try { await CS.call('assets.rename_ref', 'character', a, b); } catch (e) { /* no Assets */ }
         }
       }
       if (relink) { await flushSave(); await loadWorld(S.wid, { keepView: false }); }

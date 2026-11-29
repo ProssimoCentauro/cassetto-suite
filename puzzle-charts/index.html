@@ -1625,6 +1625,23 @@ function nodePanel(box, c, n) {
     }
     box.append(lr);
   }
+  // in Cassetto, an item's picture from the Assets module (the files linked to the item's id)
+  if (CS && (n.kind === 'item' || n.kind === 'combo') && n.gid) {
+    const ar = el('div', 'linkrow item-asset'); ar.id = 'f-item-asset'; ar.hidden = true; box.append(ar);
+    const ref = `item:${n.gid}`;
+    CS.call('assets.for_refs', [ref]).then((r) => {
+      const xs = ((r || {})[ref] || []).filter((x) => x.kind === 'image');
+      ar.hidden = false;
+      if (xs.length) {
+        const i = el('img'); i.alt = xs[0].path; i.src = `/api/assets/file?key=${encodeURIComponent(xs[0].key)}&w=96`; i.title = `${xs[0].path}: open it in Assets`;
+        i.style.cssText = 'width:40px;height:40px;object-fit:contain;border-radius:5px;border:1px solid var(--line-2);background:var(--surface-2);cursor:pointer';
+        i.onclick = () => { flushNow(c.id); CS.navigate('assets', { asset: xs[0].key }); }; ar.append(i);
+        ar.append(el('span', 'help', xs.length > 1 ? `Its picture, and ${xs.length - 1} more linked to ${n.gid}.` : 'Its picture, from Assets.'));
+      } else ar.append(el('span', 'help', `No picture is linked to ${n.gid} in Assets yet.`));
+      const b = el('button', 'btn small', xs.length ? 'Its assets' : 'Find or plan one'); b.type = 'button';
+      b.onclick = () => { flushNow(c.id); CS.navigate('assets', { item: n.gid, name: nodeTitle(n) }); }; ar.append(b);
+    }).catch(() => ar.remove());
+  }
   box.append(field('Notes', textarea('f-notes', n.notes, 'Hints, the lines that point to it, how it fails', (v) => { beginEdit('notes:' + n.id); n.notes = v; scheduleSave(); })));
 
   // needs

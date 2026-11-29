@@ -27,10 +27,19 @@ The game dict a scan returns (every key is there, empty when the connector found
 """
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
 BUILD_OPS = ("create_scene", "add_exit", "remove_exit", "delete_scene")
+ASSET_OPS = ("put", "move", "delete")      # what a connector can do to the game's files (Cassetto's Assets module)
+
+# The game's files as assets, the same for every engine: folders that are never assets, and the text files read for
+# the names of other files. A connector adds what its engine has (its own folders, sidecar files, file kinds).
+ASSET_SKIP_DIRS = {".git", ".svn", ".hg", "node_modules", "__pycache__", ".venv", ".idea", ".vscode"}
+ASSET_TEXT = {".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".txt", ".csv", ".lua", ".py", ".js", ".ts",
+              ".cs", ".rpy", ".tmx", ".tsx", ".ldtk", ".html", ".css", ".md"}
+_NAMED = re.compile(r"[\w\-./\\]*[\w\-]\.[A-Za-z0-9]{2,5}\b")
 
 
 def empty_game(connector: "Connector", project: Path, name: str = "") -> dict:
@@ -105,6 +114,58 @@ class Connector:
     def delete_scene(self, project: Path, change: dict, game: dict, mode: str, bk, settings: dict) -> tuple[list[str], list[dict]]:
         raise NotImplementedError
 
+    # --- the game's files (Cassetto's Assets module) ---
+    # Reading: Assets walks the game's folder itself (engine-neutral: a file's kind is its extension) and asks the
+    # connector what its engine adds (asset_rules), what each text file names (asset_scan) and which file a name
+    # means (asset_resolve). The defaults know no engine: a name that matches a file counts as a use, nothing is
+    # ever reported missing. Writing (asset_put, asset_move, asset_delete) only in a connector that knows how its
+    # engine refers to files, so moving one never breaks what uses it; the default refuses, with asset_write_check's why.
+    asset_ops: tuple[str, ...] = ()
+
+    def asset_rules(self) -> dict:
+        """{skip_dirs: folders that are never assets, sidecars: suffixes of files that belong to another file (an
+        import setting), kinds: {extension: kind} the engine's own files, text: extensions read for references,
+        roots: [files the game starts from, always used]}."""
+        return {"skip_dirs": set(ASSET_SKIP_DIRS), "sidecars": (), "kinds": {}, "text": set(ASSET_TEXT), "roots": []}
+
+    def asset_scan(self, rel: str, text: str) -> dict:
+        """{uid: the id this file declares ("" none), refs: [what it names, raw]} for one text file of the game."""
+        return {"uid": "", "refs": list(dict.fromkeys(m.group(0) for m in _NAMED.finditer(text)))[:5000]}
+
+    def asset_uids(self, project: Path, rels: list[str]) -> dict:
+        """{uid: rel}: ids the engine keeps beside the files (none by default)."""
+        return {}
+
+    def asset_resolve(self, token: str, rel: str, ctx: dict) -> tuple[str, bool]:
+        """(the file `token` names, or "", missing: it plainly names a file that isn't there). ctx: {files: set of
+        rels, uids: {uid: rel}, names: {lowercase file name: [rels]}}."""
+        t = token.replace("\\", "/").lstrip("./")
+        if t in ctx["files"]:
+            return t, False
+        base = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
+        if base + t in ctx["files"]:
+            return base + t, False
+        hits = ctx["names"].get(t.rsplit("/", 1)[-1].lower()) or []
+        return (hits[0], False) if len(hits) == 1 else ("", False)
+
+    def asset_write_check(self, project: Path) -> tuple[bool, str]:
+        """Whether Assets may change the game's files now, and why not."""
+        return False, (f"{self.name} doesn't know how this game refers to its files, so Assets only reads them: "
+                       "moving or deleting one could break what uses it.")
+
+    def asset_put(self, project: Path, rel: str, data: bytes, bk) -> list[str]:
+        """Writes a new file, or a new version of one, into the game. Returns the files written."""
+        raise NotImplementedError
+
+    def asset_move(self, project: Path, moves: list[tuple[str, str]], users: dict, bk) -> list[str]:
+        """Moves or renames files ([(old rel, new rel)]); every file in `users` ({old rel: [rels that use it]}) is
+        changed to name the new place. Returns the files changed."""
+        raise NotImplementedError
+
+    def asset_delete(self, project: Path, rels: list[str], bk) -> list[str]:
+        """Deletes files (each kept in the backup first). Returns the files removed."""
+        raise NotImplementedError
+
     def info(self) -> dict:
         return {"id": self.id, "name": self.name, "engine": self.engine, "about": self.about,
-                "builds": list(self.builds)}
+                "builds": list(self.builds), "asset_ops": list(self.asset_ops)}
