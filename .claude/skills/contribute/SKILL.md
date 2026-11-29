@@ -31,9 +31,14 @@ the person should write `/contribute` in Cassetto's agent panel, and stop.
    again. Never skip, weaken or delete a test to make it pass. If you can't fix it, say plainly what fails and why.
 5. **Commit** with `contrib_commit`, using a Conventional Commits message (`fix(plastico): keep a state's links when
    its id changes`). Several small commits are fine.
-6. **Ask for a review.** End your turn with a short summary for the person: what changed, how to see it working (what
-   to open or click in Cassetto), and anything left open. Then stop: the panel shows **Keep changing** and **Open the
+6. **Ask for a review.** Once the checks passed, call `contrib_try`: the panel offers **Restart on this version**, and
+   their click restarts Cassetto on the worktree's code, with this conversation, so they can try the change in Cassetto
+   itself (a strip at the top takes them back to the normal version). Never tell them to use a terminal for this. End
+   your turn with a short summary for the person: what changed, how to see it working (what to open or click in
+   Cassetto once it has restarted), and anything left open. Then stop: the panel shows **Keep changing** and **Open the
    pull request** under your answer, and they choose.
+   - If Cassetto tells you it restarted on the contribution's version, the person is trying it: answer what they
+     notice, and change, check and commit as before. After more changes, `contrib_try` again offers the newer code.
    - If they write more changes, go back to 3, staying inside the scope (or agree a wider one first, step 2).
    - If Cassetto tells you they pressed **Open the pull request**: make sure everything is committed and the checks
      passed on the latest commit, then call `contrib_prepare_pr` with a title (`fix(plastico): …`, of the branch's

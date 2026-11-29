@@ -301,7 +301,9 @@
       dz.append(btn('Remove from the cast…', 'btn small danger', () => openRemove(c)));
       main.append(dz);
     }
-    rail.append(cardWhere(c), cardSteps(c), cardGame(c), cardChecks(c));
+    rail.append(cardWhere(c), cardSteps(c), cardGame(c));
+    if (EMB) rail.append(cardAssets(c));
+    rail.append(cardChecks(c));
     cols.append(main, rail); wrap.append(cols); box.append(wrap);
     watchToc(box);
   }
@@ -701,6 +703,34 @@
       for (const x of c.mentions.slice(0, 12)) m.append(stepRow(x, c));
       k.append(m);
     }
+    return k;
+  }
+  /** Their assets, from Cassetto's Assets module: the files linked to them and what the game keeps for them (figures). */
+  function cardAssets(c) {
+    const k = card('Assets', IC.game); k.hidden = true;
+    const ref = `character:${c.id}`;
+    CS.call('assets.for_refs', [ref]).then((r) => {
+      const xs = (r || {})[ref] || [];
+      k.hidden = false;
+      k.querySelector('h3').append(el('em', '', String(xs.length)));
+      const pics = xs.filter((x) => x.kind === 'image');
+      if (pics.length) {
+        const f = el('div', 'figs assets');
+        for (const x of pics.slice(0, 8)) {
+          const i = el('img'); i.alt = x.path; i.title = `${x.path}${x.by === 'linked' ? ' (linked here)' : ' (in the game)'}: open it in Assets`; i.loading = 'lazy';
+          i.src = `/api/assets/file?key=${encodeURIComponent(x.key)}&w=120`; i.style.cursor = 'pointer';
+          i.addEventListener('click', () => CS.navigate('assets', { asset: x.key })); f.append(i);
+        }
+        k.append(f);
+      }
+      const other = xs.length - pics.length;
+      k.append(el('p', '', xs.length ? `${plural(pics.length, 'picture')}${other ? ` and ${plural(other, 'other file')}` : ''}, in the game or linked to ${firstName(c.name) || 'them'}.`
+        : `No file is linked to ${firstName(c.name) || 'them'} yet. Link one in Assets, or plan the ones they need.`));
+      const row = el('div', 'row-btns'); row.style.marginTop = '8px';
+      row.append(btn('Their assets', 'btn small', () => CS.navigate('assets', { character: c.id, name: firstName(c.name) })));
+      row.append(btn('Plan one…', 'btn small ghost', () => CS.navigate('assets', { plan: { links: [ref], name: `${firstName(c.name)}: ` } })));
+      k.append(row);
+    }).catch(() => k.remove());
     return k;
   }
   function cardGame(c) {

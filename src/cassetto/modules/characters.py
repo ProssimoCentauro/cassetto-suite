@@ -407,6 +407,7 @@ class CharactersModule(Module):
             self.ctx.require("world.change_person_id", old, new)
         moved = self.ctx.optional("puzzles.rename_person", old, new, default={"steps": 0, "charts": 0})
         self.rename_person(old, new)
+        self.ctx.optional("assets.rename_ref", "character", old, new)
         return {"id": new, **moved}
 
     def rename_person(self, old: str, new: str) -> dict:
@@ -444,12 +445,17 @@ class CharactersModule(Module):
         steps = sum(1 for c in (self.ctx.optional("puzzles.charts") or {}).get("charts", []) for n in c.get("nodes", []) if n.get("who") == cid)
         return {"removed": self.remove_sheet(cid) or cid in known, "steps": steps}
 
+    def pictures(self) -> dict:
+        return {cid: d.get("pictures") or [] for cid, d in self.sheets().items() if d.get("pictures")}
+
     # --- the interfaces ---
     def provides(self) -> list[Interface]:
         return [
             Interface("characters.cast", self.cast_short,
                       "() -> {characters: [{id, name, role, importance, logline, color, tags, in_world, in_game, steps}]}: "
                       "every character (the player first) with the short part of their sheet."),
+            Interface("characters.pictures", self.pictures,
+                      "() -> {id: [{file, caption}]}: the pictures on each character's sheet (designs, portraits)."),
             Interface("characters.rename_person", self.rename_person,
                       "(old id, new id) -> {sheets}: a character's id changed in the world; their sheet and the relations "
                       "naming them follow."),

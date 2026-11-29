@@ -23,7 +23,7 @@ def _headless(path: str) -> Core:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    commands = {"new", "info", "import-charts", "app", "mcp"}
+    commands = {"new", "info", "import-charts", "app", "mcp", "relaunch-watch"}
     if not argv or argv[0] not in commands and argv[0] not in ("-h", "--help", "--version"):
         argv = ["app", *argv]
     ap = argparse.ArgumentParser(prog="cassetto", description="Cassetto: design the structure of narrative games.")
@@ -50,8 +50,12 @@ def main(argv: list[str] | None = None) -> int:
     mc = sub.add_parser("mcp", help="Cassetto's tools for AI agents, as an MCP server on stdin/stdout (needs Cassetto running)")
     mc.add_argument("--port", type=int, default=int(os.environ.get("CASSETTO_PORT") or PORT),
                     help="the port of the running Cassetto (default 8767, or CASSETTO_PORT)")
+    sub.add_parser("relaunch-watch", help="(Cassetto starts it itself) restart on a contribution's version and back")
     args = ap.parse_args(argv)
 
+    if args.cmd == "relaunch-watch":
+        from .contrib.relaunch import watch
+        return watch()
     if args.cmd == "mcp":
         from .mcp import serve
         return serve(args.port)

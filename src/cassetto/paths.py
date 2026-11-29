@@ -20,6 +20,7 @@ SHELL_WEB = BASE / "web"                       # the suite's own pages and share
 PLASTICO_WEB = BASE / "plastico" / "web"       # module pages, served as they are in their repos
 PUZZLES_WEB = BASE / "puzzle-charts"
 CHARACTERS_WEB = BASE / "characters"
+ASSETS_WEB = BASE / "assets"
 
 
 def config_dir() -> Path:

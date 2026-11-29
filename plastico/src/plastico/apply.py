@@ -147,9 +147,10 @@ def plan_changes(world: dict, game: dict | None, connector=None, settings: dict 
 # --- backups ---
 
 class Backup:
-    def __init__(self, project: Path, world_id: str):
+    """`root`: the folder that keeps the backups (default BACKUPS, the project's backups/ in Cassetto)."""
+    def __init__(self, project: Path, world_id: str, root: Path | None = None):
         self.project = Path(project).resolve()
-        self.dir = BACKUPS / world_id / time.strftime("%Y%m%d-%H%M%S")
+        self.dir = Path(root or BACKUPS) / world_id / time.strftime("%Y%m%d-%H%M%S")
         k = 2
         while self.dir.exists():
             self.dir = self.dir.with_name(self.dir.name.split("~")[0] + f"~{k}")
@@ -225,8 +226,8 @@ def _hash(p: Path) -> str:
     return hashlib.sha1(Path(p).read_bytes()).hexdigest()
 
 
-def last_backup(world_id: str) -> dict | None:
-    d = BACKUPS / world_id
+def last_backup(world_id: str, root: Path | None = None) -> dict | None:
+    d = Path(root or BACKUPS) / world_id
     if not d.is_dir():
         return None
     for b in sorted(d.iterdir(), reverse=True):
@@ -238,8 +239,8 @@ def last_backup(world_id: str) -> dict | None:
     return None
 
 
-def undo_last(world_id: str) -> dict:
-    b = last_backup(world_id)
+def undo_last(world_id: str, root: Path | None = None) -> dict:
+    b = last_backup(world_id, root)
     if b is None:
         raise BuildError("There is no build to undo.")
     project = Path(b["project"])
@@ -268,9 +269,10 @@ def undo_last(world_id: str) -> dict:
             for q in (p, p.with_name(p.name + ".uid"), p.with_name(p.name + ".import")):
                 if q.exists():
                     q.unlink()
-            parent = p.parent
-            if parent != project and parent.exists() and not any(parent.iterdir()):
+            parent = p.parent      # the folders it was made in, if nothing else is in them now
+            while parent != project and parent.is_relative_to(project) and parent.exists() and not any(parent.iterdir()):
                 parent.rmdir()
+                parent = parent.parent
         restored.append(e["path"])
     (Path(b["dir"]) / "undone").write_text(str(int(time.time())), encoding="utf-8")
     return {"restored": restored, "build": b["report"]}

@@ -99,6 +99,13 @@ plan has work in them (notes, people, steps…): those stay as plan, and both ar
 | **Godot · custom mapping** (`godot-custom`) | what a mapping you fill in says (below) | new scenes from a template, new exits, exits removed |
 | **Godot · any project** (`godot-generic`) | every scene and the scene changes in its code (`change_scene_to_file`, `change_scene_to_packed`, exported PackedScene properties); Godot 3 partly | nothing: it doesn't know how the game makes scenes |
 
+**The game's files (Cassetto's Assets module).** Every Godot connector also reads the game's files as assets: their
+kind, the res:// paths and uid:// ids that say what uses what (a picture's `.import` file, a script's `.uid` file, a
+scene's header), and leaves out `.godot/` and `addons/`. It can add, replace, move and delete files: a move takes the
+file's `.import` and `.uid` with it and changes every res:// path to it in the files that use it (uid:// references
+need nothing). All of it goes through the same backups and undo as a build, and nothing is written while the editor
+has the project open. A connector that doesn't know how a game names its files only reads them (`asset_ops` empty).
+
 A game no connector fully understands still works: you see what was read, and everything else stays a plan.
 Locks, open states and other plan-only things are listed as plan-only in the build dialog: no connector
 writes them yet.

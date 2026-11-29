@@ -157,3 +157,69 @@ def test_find_games_skips_hidden_and_reports_the_connector(tmp_path):
     found = connectors.find_games([tmp_path], depth=3)
     assert {(g["name"], g["connector"]) for g in found["games"]} == {("Platformer", "godot-generic"), ("Popo Quest", "popochiu")}
     assert connectors.find_games([tmp_path], depth=1)["games"] == []
+
+
+# --- the game's files as assets (Cassetto's Assets module) -------------------------------------------------------
+
+def test_every_godot_connector_can_change_files_and_the_base_only_reads():
+    from plastico.connectors.base import Connector
+    for c in connectors.REGISTRY:
+        assert set(c.asset_ops) == {"put", "move", "delete"} and list(c.info()["asset_ops"]) == list(c.asset_ops)
+        rules = c.asset_rules()
+        assert ".godot" in rules["skip_dirs"] and ".import" in rules["sidecars"] and rules["kinds"][".tscn"] == "scene"
+    base = Connector()
+    assert base.asset_ops == () and base.asset_write_check(Path("."))[0] is False
+    with pytest.raises(NotImplementedError):
+        base.asset_put(Path("."), "a.png", b"", None)
+    ctx = {"files": {"art/a.png", "lvl/b.png", "lvl/c.json"}, "uids": {}, "names": {"a.png": ["art/a.png"], "b.png": ["lvl/b.png"]}}
+    assert base.asset_resolve("art/a.png", "lvl/c.json", ctx) == ("art/a.png", False)
+    assert base.asset_resolve("b.png", "lvl/c.json", ctx) == ("lvl/b.png", False)       # beside the file naming it
+    assert base.asset_resolve("x/a.png", "lvl/c.json", ctx) == ("art/a.png", False)     # a unique file name
+    assert base.asset_resolve("gone.png", "lvl/c.json", ctx) == ("", False)             # never called missing: only a guess
+
+
+def test_godot_reads_paths_and_uids_and_says_what_isnt_there(tmp_path):
+    from plastico.connectors.godot_assets import GodotAssets
+    g = GodotAssets()
+    scan = g.asset_scan("levels/level_1.tscn", '[gd_scene format=3 uid="uid://lvl"]\n[ext_resource path="res://art/a.png" id="1"]\n'
+                        '[ext_resource uid="uid://tex" path="res://art/b.png::1" id="2"]\n')
+    assert scan == {"uid": "uid://lvl", "refs": ["res://art/a.png", "res://art/b.png::1", "uid://tex"]}
+    assert g.asset_scan("art/a.png.import", 'uid="uid://aaa"\nsource_file="res://art/a.png"\n') == {"uid": "uid://aaa", "refs": []}
+    ctx = {"files": {"art/a.png", "art/b.png"}, "uids": {"uid://tex": "art/b.png"}, "names": {}}
+    r = lambda t: g.asset_resolve(t, "levels/level_1.tscn", ctx)
+    assert r("res://art/b.png::1") == ("art/b.png", False) and r("uid://tex") == ("art/b.png", False)
+    assert r("res://art/gone.png") == ("", True)
+    for made_in_code in ("res://levels/level_%d.tscn", "res://art/{name}.png", "res://art/*.png", "res://.godot/imported/a.ctex",
+                         "res://addons/x/y.png", "res://art/", "uid://unknown"):
+        assert r(made_in_code) == ("", False), made_in_code
+
+
+def test_godot_move_rewrites_every_path_and_undo_puts_back_every_byte(tmp_path, monkeypatch):
+    game = make_generic_2d(tmp_path / "game")
+    (game / "art").mkdir()
+    (game / "art/coin.png").write_bytes(b"\x89PNG fake")
+    (game / "art/coin.png.import").write_text('[remap]\nuid="uid://coin"\npath="res://.godot/imported/coin.png-1.ctex"\n\n'
+                                              '[deps]\nsource_file="res://art/coin.png"\n')
+    (game / "pieces/coin.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Texture2D" path="res://art/coin.png" id="1"]\n'
+                                           '[ext_resource type="Texture2D" path="res://art/coin.png.bak" id="2"]\n\n[node name="Coin" type="Area2D"]\n')
+    before = files_of(game)
+    c = connectors.get("godot-generic")
+    monkeypatch.setattr(apply, "BACKUPS", tmp_path / "backups")
+    bk = apply.Backup(game, "assets")
+    changed = c.asset_move(game, [("art/coin.png", "art/pickups/coin_gold.png")], {"art/coin.png": ["pieces/coin.tscn"]}, bk)
+    bk.finish({"op": "move", "text": "moved"})
+    t = (game / "pieces/coin.tscn").read_text()
+    assert 'path="res://art/pickups/coin_gold.png"' in t and 'path="res://art/coin.png.bak"' in t    # a longer name isn't touched
+    assert 'source_file="res://art/pickups/coin_gold.png"' in (game / "art/pickups/coin_gold.png.import").read_text()
+    assert set(changed) >= {"pieces/coin.tscn", "art/pickups/coin_gold.png", "art/pickups/coin_gold.png.import"}
+    assert not (game / "art/coin.png").exists() and not (game / "art/coin.png.import").exists()
+    apply.undo_last("assets")
+    assert files_of(game) == before and not (game / "art/pickups").exists()
+
+
+def test_godot_refuses_to_change_files_while_the_editor_is_open(tmp_path, monkeypatch):
+    from plastico.connectors import godot_assets
+    game = make_popochiu(tmp_path / "game")
+    monkeypatch.setattr(godot_assets, "editor_open", lambda p: True)
+    ok, why = connectors.get("popochiu").asset_write_check(game)
+    assert not ok and "editor has it open" in why

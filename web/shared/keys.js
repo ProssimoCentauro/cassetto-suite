@@ -37,6 +37,7 @@
     { id: 'plastico', title: 'Plastico', sub: 'The world in 3D' },
     { id: 'puzzles', title: 'Puzzle Charts', sub: 'Puzzle dependency charts' },
     { id: 'characters', title: 'Characters', sub: 'The cast and their sheets' },
+    { id: 'assets', title: 'Assets', sub: 'Every file the game is made of' },
   ];
   const A = [];
   const add = (scope, group, list) => { for (const [id, label, keys, sub] of list) A.push({ id, scope, group, label, sub: sub || '', defaults: keys }); };
@@ -53,6 +54,7 @@
     ['suite.go.plastico', 'Go to Plastico', ['Ctrl+1']],
     ['suite.go.puzzles', 'Go to Puzzle Charts', ['Ctrl+2']],
     ['suite.go.characters', 'Go to Characters', ['Ctrl+3']],
+    ['suite.go.assets', 'Go to Assets', ['Ctrl+4']],
     ['suite.next', 'Go to the next module', []],
     ['suite.prev', 'Go to the previous module', []],
   ]);
@@ -109,6 +111,23 @@
   add('characters', 'View', [
     ['characters.sheet', 'Sheet', ['1'], 'One character'],
     ['characters.relations', 'Relations', ['2'], 'Who is what to whom'],
+  ]);
+  add('assets', 'Files', [
+    ['assets.add', 'Add files…', ['N'], 'Into the game or the project’s library'],
+    ['assets.rename', 'Rename or move the file picked', ['F2']],
+    ['assets.delete', 'Delete the files picked', ['Delete']],
+    ['assets.open', 'Open in its program', ['O'], 'The program this computer opens it with'],
+    ['assets.undo', 'Undo the last change to the files', ['Ctrl+Z']],
+    ['assets.all', 'Pick every file shown', ['Ctrl+A']],
+    ['assets.find', 'Search the assets', ['/']],
+  ]);
+  add('assets', 'View', [
+    ['assets.browse', 'Browse', ['1'], 'Every file, by kind and folder'],
+    ['assets.production', 'Production', ['2'], 'How far along, planned assets, what is still missing'],
+    ['assets.checks', 'Checks', ['3'], 'Missing, unused, too big, duplicates, licences'],
+    ['assets.layout', 'Grid or list', ['V']],
+    ['assets.bigger', 'Bigger thumbnails', ['=']],
+    ['assets.smaller', 'Smaller thumbnails', ['-']],
   ]);
   // keys that do one thing everywhere and can't be changed, listed so nobody looks for them
   const FIXED = [

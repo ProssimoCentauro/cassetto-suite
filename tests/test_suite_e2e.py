@@ -478,7 +478,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.press("body", "Control+,")
     page.wait_for_selector(".modal-box.settings .kb-row")
     assert page.text_content(".set-tab[aria-current=true]").startswith("Keyboard shortcuts")
-    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters"]
+    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters", "Assets"]
     shot(page, "20-settings-keys")
 
     # search by name, then by pressing the keys
@@ -487,7 +487,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.click(".kb-find")
     page.keyboard.press("Control+Z")
     assert page.input_value(".kb-search input") == "Ctrl+Z"
-    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo"]
+    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo", "Undo the last change to the files"]
 
     # give "Add a scene" the key G instead of N
     page.fill(".kb-search input", "add a scene")
@@ -525,7 +525,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.wait_for_selector("#f-new-name")
     pl.press("#f-new-name", "Escape")
     assert pl.get_attribute("#btn-add", "title").endswith("(G)")
-    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)"]
+    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)", "Assets (Ctrl+4)"]
     assert page.locator("#tabs kbd").count() == 0      # the keys on the tabs only when asked for (Settings › Appearance)
     before = page.evaluate("CassettoTheme.get()")
     pl.press("body", "Control+b")                      # now the theme's, not the tree's
@@ -1245,3 +1245,58 @@ def test_the_game_files_sit_under_the_tree(server, browser, home, monkeypatch):
     page.click("#fold-tree")
     assert files_of(game) == before
     assert errors == [], errors
+
+
+def test_try_the_contribution_s_version_in_a_browser(server, browser, home, monkeypatch, tmp_path, github):  # noqa: F811
+    """Trying a contribution's version as a person meets it: the agent's offer under its answer, Restart on this version,
+    then (in the contribution's version) the strip at the top with Back to the normal version. Nothing really restarts:
+    the launcher and the quit are caught."""
+    import sys
+    from test_contrib import make_ws
+    from cassetto.contrib import relaunch
+    from cassetto.core.agent import registry
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    for d in (relaunch.TRYING, relaunch.ARRIVAL, relaunch.LAUNCH):
+        d.clear()
+    spawned, quits = [], []
+    monkeypatch.setattr(relaunch, "uv", lambda: "uv")
+    monkeypatch.setattr(relaunch, "sync_argv", lambda uv, wt, desktop: [sys.executable, "-c", "print('synced')"])
+    monkeypatch.setattr(relaunch, "spawn", lambda argv, cwd, env, log: spawned.append(argv))
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake agent", "command": sys.executable,
+                                                "args": [str(Path(__file__).with_name("fake_acp_agent.py"))]}]})
+    core, srv = server()
+    srv.agent.ws = make_ws(tmp_path, github)
+    core.create_project(home / "p", "P")
+    core.on_quit = lambda: quits.append(1)
+    page, errors = open_shell(browser, srv.url)
+    frame(page, "plastico").wait_for_selector("#insp .insp-head")
+    assert page.is_hidden("#trybar")                                          # the normal version: no strip
+    page.keyboard.press("Control+l")
+    page.wait_for_selector("#agent-dock .ag-panel")
+    for text, answer in (("/contribute", "You said: i'd like to contribute to cassetto."), ("make browser-try", "Done:"),
+                         ("try", "Offered.")):
+        page.fill(".ag-input", text)
+        page.press(".ag-input", "Enter")
+        page.wait_for_selector(f".ag-reply >> text={answer}", timeout=60000)
+    card = page.wait_for_selector(".ag-try.pending")
+    assert "Try this version in Cassetto" in card.text_content() and "contrib/docs/browser-try" in card.text_content()
+    assert page.locator(".ag-next").count() == 0                              # the offer first, then the two buttons
+    shot(page, "try-1-offer")
+    page.click(".ag-try.pending >> text=Restart on this version")
+    page.wait_for_selector(".ag-try.restarting", timeout=60000)
+    page.wait_for_function("true")
+    assert spawned == [[*relaunch.this_command(), "relaunch-watch"]] and quits
+
+    relaunch.arrived(True)                     # as the contribution's version starts: the handoff is the one written
+    page.reload()
+    bar = page.wait_for_selector("#trybar:not([hidden])")
+    assert "You’re trying the contribution on contrib/docs/browser-try" in bar.text_content()
+    shot(page, "try-2-strip")
+    spawned.clear()
+    page.click("#trybar >> text=Back to the normal version")
+    page.wait_for_selector("#trybar >> text=Going back…")
+    assert spawned == [[*relaunch.this_command(), "relaunch-watch"]] and relaunch.read_handoff()["mode"] == "back"
+    assert not [e for e in errors if "favicon" not in e], errors
+    for d in (relaunch.TRYING, relaunch.ARRIVAL, relaunch.LAUNCH):
+        d.clear()

@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from ..tscn import Scene, Section, fmt_points, fmt_vec2, parse_value, quote, string_name, vec2
+from .godot_assets import GodotAssets
 from .base import Connector
 from .godot_files import (editor_open, is_godot_project, pascal, read_project_godot, res_to_path, snake)
 
@@ -623,7 +624,7 @@ def delete_scene(project: Path, game: dict, sid: str, mode: str, bk) -> tuple[li
     return touched, references(project, sid)
 
 
-class SceneRouterConnector(Connector):
+class SceneRouterConnector(GodotAssets, Connector):
     id = "scenerouter"
     name = "Godot · SceneRouter framework"
     about = ("Godot 4 games on the SceneRouter / GameState framework: autoload/scene_router.gd lists the scenes, "
