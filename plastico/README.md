@@ -1,8 +1,9 @@
 # Plastico
 
 A 3D model of a game's world, for planning and studying its structure: every scene is a block on
-its floor, every way between two scenes a path. It reads a Godot project directly and can build
-the changes you plan back into it.
+its floor, every way between two scenes a path. Linked to a game, it reads it through a connector (Godot
+games today: any project, SceneRouter, Popochiu, or a mapping you fill in) and, where the connector
+knows how, builds the changes you plan back into it.
 
 In Cassetto it is one of the modules. On its own, start it with `./open-app.sh` or `uv run plastico app`.
 It opens in its own window at http://127.0.0.1:8766/. Closing the terminal window stops it.
@@ -30,8 +31,8 @@ It opens in its own window at http://127.0.0.1:8766/. Closing the terminal windo
 - **States.** Groups of states say what changes over time: Weather (sun, rain), Story (before and after
   the fallout), Time of day... One state of each group is on at a time, and a group can hold for several
   acts (it rains on both). The view bar shows the groups of the act on screen (keys 1–9); picking a state
-  switches who is where, which scenes and ways are open, and which puzzle charts are active. A Godot
-  game's phases are a group of every act, and switch the pictures too.
+  switches who is where, which scenes and ways are open, and which puzzle charts are active. The game's own
+  states (when its connector reads them) are a group of every act, and switch the pictures too.
 - **Acts and areas** (left panel). An act can be shown on its own. Areas colour the blocks.
 - **Labels** shrink to the name only, or to a dot, when they would cover a more important one.
   Hover a dot to read it.
@@ -59,7 +60,7 @@ It opens in its own window at http://127.0.0.1:8766/. Closing the terminal windo
   states it is open in, people per state, locks, notes.
 - **People:** under People here, + person adds someone in a state and × takes them out. Grey
   names come from the game: × on one only marks them as leaving in the plan (struck through, ↺ to
-  keep them), and the checks list it as a change to make in Godot.
+  keep them), and the checks list it as a change to make in the game.
 - **Delete:** Delete key, or the button on the panel. A scene that is in the game is only *marked*
   for deletion until you build.
 - **Undo / redo:** Ctrl+Z, Ctrl+Shift+Z. Everything saves by itself.
@@ -84,30 +85,71 @@ It opens in its own window at http://127.0.0.1:8766/. Closing the terminal windo
 
 ## The game and the plan
 
-The model is a **plan**, saved in `worlds/<id>.json`. Linked to a Godot project, Plastico reads the
-game every time it opens or regains focus (it never caches it). It reads the scenes in
-`SceneRouter.SCENES`, their exit hotspots and spawn points, the passages made in code, and the
-people in them. Scenes and ways in the game always appear in the plan by themselves.
+The model is a **plan**, saved in `worlds/<id>.json`. A world can be linked to a game. A **connector**
+reads it every time Plastico opens or regains focus (and again when a file of the game changes), and the
+scenes and ways the game has appear in the plan by themselves. The world's panel (*Game*) says which
+connector read it, what it found, what it couldn't read, and whether it can build into this game. When the
+link changes (another game, connector or mapping), scenes only the old read had leave the plan, unless the
+plan has work in them (notes, people, steps…): those stay as plan, and both are named.
 
-The game changes only when you press **Godot → Build**. The dialog lists every difference, and
-you tick what to build:
+| Connector | Reads | Builds |
+| --- | --- | --- |
+| **Godot · SceneRouter** (`scenerouter`) | the scenes in `SceneRouter.SCENES`, their exit hotspots and spawn points, scene changes in code, the people in them, the game's phases as states, its items and flags | new scenes, new ways, ways and scenes removed |
+| **Godot · Popochiu** (`popochiu`) | rooms, `R.goto_room(...)` in room, hotspot and prop scripts, characters, inventory items, boolean globals as flags | nothing: rooms are made in Popochiu's dock |
+| **Godot · custom mapping** (`godot-custom`) | what a mapping you fill in says (below) | new scenes from a template, new exits, exits removed |
+| **Godot · any project** (`godot-generic`) | every scene and the scene changes in its code (`change_scene_to_file`, `change_scene_to_packed`, exported PackedScene properties); Godot 3 partly | nothing: it doesn't know how the game makes scenes |
 
-- **New scene:** a grey stand-in made from `core/interior_location.tscn` or
-  `core/exterior_location.tscn`, with its own script, listed in the SceneRouter.
-- **New way:** a stand-in exit hotspot (in the middle of an outdoor picture, at the bottom of an
-  indoor one) and, outdoors, the spawn point it arrives at. Move it to its place in Godot.
-- **Leading an open end** sets the target of the existing hotspot instead.
-- **Removing a way:** remove its hotspot, or keep it leading nowhere.
-- **Deleting a scene:** moves its folder to Plastico's backups, takes it out of the SceneRouter,
-  removes the exits into it, and lists any lines of code that still name it.
-- Passages made in code are listed but never edited: change those by hand, or with Claude.
+A game no connector fully understands still works: you see what was read, and everything else stays a plan.
+Locks, open states and other plan-only things are listed as plan-only in the build dialog: no connector
+writes them yet.
 
-Before writing, a build backs up every file it touches (`backups/<world>/<time>/`). **Undo the last
-build** puts them back, and refuses if a file has changed since. Godot must be closed while you
-build: it would write its own copy of the scenes over the changes. **Test the game** runs the
-project's own `tests/smoke_test.tscn` headless and keeps the player's save slot. Expect it to fail
-on new stand-in scenes, which have no art for each time of day yet, and on checks written for ways
-you changed.
+**Building.** The game changes only when you build (the *Game* button), and only where the connector can.
+The dialog lists every difference, and you tick what to build. Before writing, a build backs up every file
+it touches (`backups/<world>/<time>/`); **Undo the last build** puts them back, and refuses if a file has
+changed since. A build that changes nothing leaves no backup. The game's editor must be closed while you
+build: it would write its own copy of the scenes over the changes (on Linux Plastico checks; elsewhere it
+can't, and the editor's own reload prompt warns). New exits are stand-ins: put them where they belong in
+the game's editor. Passages made in code are listed but never edited.
+
+**Testing.** When the link settings name a test scene (`smoke_test`, or the connector's own), **Test the
+game** runs it headless with the `godot` command (or `$CASSETTO_GODOT`): it passes with exit code 0 and no
+`ERROR` lines (and, if it prints `N checks, M failed`, no failures). The game's user data (saves) is copied
+first and put back after.
+
+### The custom mapping
+
+For a Godot game on a framework of its own. World settings › Game › Read by *Godot · custom mapping*;
+*Guess it from the game* fills in what Plastico can find. Every key is optional except those a build needs:
+
+| Key | What it says | Example |
+| --- | --- | --- |
+| `scenes` | where the scenes are: res:// paths or globs | `["res://maps/*/room.tscn"]` |
+| `scene_id` | a scene's id from its `file` name, its `folder` or its whole `path` | `"folder"` |
+| `exit_node` | what an exit is: a node with this `script`, instancing this `scene`, or of this `type` | `{"script": "res://engine/portal.gd"}` |
+| `exit_property` | the exit's property that names where it leads | `"to"` |
+| `target_is` | that property holds an `id`, a `path` or a `packed` scene | `"id"` |
+| `change_call` | the call that changes scene in code (read, never edited) | `"World.travel("` |
+| `exit_parent` | where a build puts new exits in a scene | `"Portals"` |
+| `template` | the scene a new scene is copied from | `"res://engine/templates/room_template.tscn"` |
+| `new_scene` | where a new scene goes | `"res://maps/{id}/room.tscn"` |
+| `id_property` | the root's property that holds the scene's id, if any | `"room_id"` |
+| `states` | the game's states: a `const` array or an `enum` in a script | `{"from": "const", "file": "res://engine/story.gd", "name": "CHAPTERS"}` |
+| `characters` | where the characters are | `["res://npcs/*/"]` |
+| `items` | the items: .tres files and the property with their id | `{"glob": "res://items/*.tres", "id_property": "item_id"}` |
+| `flag_call` | the call that sets a flag | `"Story.set_flag("` |
+| `smoke_test` | the game's test scene | `"res://tests/smoke.tscn"` |
+
+Building needs `template`, `new_scene`, an `exit_node` with a script or scene, and `exit_property`. A
+mapping with a mistake is refused whole, with the reasons. An agent sets it with `world_link` (and
+`world_guess_mapping` for the guess).
+
+### A connector for another framework or engine
+
+A connector is a class in `src/plastico/connectors/` (see `base.py`): `detect(path)` says how sure it is that
+it fits, `scan(path, settings)` returns the game as a dict (scenes, exits, characters, items, flags, states,
+what it couldn't read), and, if it builds, `build_check` and the build operations. Add it to `REGISTRY` in
+`connectors/__init__.py`, with a small fixture game in `tests/game_fixtures.py` and tests in
+`tests/test_connectors.py`. Nothing outside the connector may know the framework's files.
 
 ## Inside Cassetto
 
@@ -127,14 +169,15 @@ so its scene pickers match the world. The steps are in `CLAUDE.md`.
 ## Other worlds
 
 **New world** starts empty (a plan only: sketch a new game, or an act kept apart from the rest) or
-reads another Godot project in `~/Desktop/Projects`. A world without Godot can still have acts,
-groups of states, areas and people (World settings).
+reads a game found in the folders set in Cassetto's Settings › Games (on its own: the home folder,
+three levels down). A world without a game can still have acts, groups of states, areas and people
+(World settings).
 
 ## Files
 
 | Where | What |
 | --- | --- |
-| `src/plastico/` | the server (`server.py`), and the logic for reading Godot (`godot.py`, `tscn.py`), pictures (`pictures.py`), building (`apply.py`), the smoke test (`smoke.py`) and worlds (`store.py`) |
+| `src/plastico/` | the server (`server.py`), and the connectors (`connectors/`, with Godot's file helpers and `tscn.py`), the link to a game (`link.py`), the checks (`checks.py`), validated edits (`edit.py`), pictures (`pictures.py`), building (`apply.py`), the smoke test (`smoke.py`) and worlds (`store.py`) |
 | `web/` | the page: `js/model.js` (checks, routes), `js/view3d.js` (the 3D view, three.js r187 in `vendor/`), `js/main.js` |
 | `worlds/` | the worlds, their charts, uploaded sketches (`<id>.files/`), the last 60 saves of each (`.history/`), deleted worlds (`.trash/`) |
 | `backups/` | what each build replaced |

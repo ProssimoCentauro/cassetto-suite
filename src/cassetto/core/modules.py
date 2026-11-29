@@ -68,15 +68,13 @@ def schema(props: dict | None = None, required: tuple[str, ...] = ()) -> dict:
     return out
 
 
-def with_agent_panel(html: str) -> str:
-    """A module page with the agent panel (web/shared/agent-panel.*): it puts itself where the page has room, and
-    only inside Cassetto (a page on its own, or Puzzle Charts as an artifact, never gets it)."""
-    css = '<link rel="stylesheet" href="/shared/agent-panel.css">\n'
-    js = '<script src="/shared/agent-panel.js" defer></script>\n'
-    i = html.find("</head>")
-    html = html[:i] + css + html[i:] if i >= 0 else css + html
+def with_suite_look(html: str) -> str:
+    """A module page as Cassetto serves it: with /shared/module.css after the page's own styles, so the three
+    modules share one header, one kind of button and toggle and one inspector inside the suite (its rules only
+    apply under .in-cassetto). The agent panel is the shell's, beside every module, never in a module page."""
+    css = '<link rel="stylesheet" href="/shared/module.css">\n'
     i = html.rfind("</body>")
-    return html[:i] + js + html[i:] if i >= 0 else html + js
+    return html[:i] + css + html[i:] if i >= 0 else html + css
 
 
 class MissingInterface(Exception):

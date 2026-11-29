@@ -10,16 +10,28 @@ import shutil
 import time
 from pathlib import Path
 
+import unicodedata
+
 import plastico as _pkg
-from .godot import pascal
+from .connectors.godot_files import pascal
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 HISTORY_KEEP = 60
 DEFAULT_KIND = "inside"
-VERSION = 3          # 2: every scene has a footprint in whole grid cells (w, d), edges on the grid,
+VERSION = 4          # 2: every scene has a footprint in whole grid cells (w, d), edges on the grid,
                      #    a parent (a scene it sits in) and the puzzle charts it is associated with
                      # 3: groups of states (groups: [{id, name, acts, states: [{id, name}]}]) instead of one
                      #    list of times of day for the whole world (phases): they became a group of every act
+                     # 4: `link` (the game's connector and its settings: {connector, smoke_test, mapping}), and a
+                     #    scene's `setting` (indoors | outdoors | ""), apart from its `kind`, which says how it is
+                     #    shown: inside = a framed picture seen first person, outside = a place the player walks
+                     #    in (third person), closeup = a view of one thing. Version 3 files read as before, with
+                     #    `setting` guessed from the old kind (inside → indoors, outside → outdoors).
+KINDS = ("inside", "outside", "closeup")
+SETTINGS = ("indoors", "outdoors", "")
+STATUSES = ("idea", "ready")
+SCENE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
+MAX_NAME = 120
 # the same numbers as web/js/model.js: a new scene's footprint per kind, the grid cell
 SIZES = {"outside": (12, 7), "inside": (6, 4), "closeup": (3, 2)}
 GRID = 1.0
@@ -51,14 +63,74 @@ class Conflict(Exception):
         self.world = world
 
 
+# letters that have a usual Latin spelling but no accent to strip (ß, æ, Cyrillic, Greek...)
+_LATIN = {"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "ŀ": "l"}
+_CYR = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюяєіїґ",
+                ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u",
+                 "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya", "ye", "i", "yi", "g"]))
+_GRK = dict(zip("αβγδεζηθικλμνξοπρσςτυφχψω",
+                ["a", "v", "g", "d", "e", "z", "i", "th", "i", "k", "l", "m", "n", "x", "o", "p", "r", "s", "s", "t", "y",
+                 "f", "ch", "ps", "o"]))
+
+
+def latin(text: str) -> str:
+    """The text in plain Latin letters and digits, as far as it has a usual spelling in them: accents go
+    ("Caffè Città" → "caffe citta"), Cyrillic and Greek are transliterated; other scripts (CJK, emoji) drop out."""
+    out = []
+    for ch in unicodedata.normalize("NFKD", str(text or "").lower()):
+        if unicodedata.combining(ch):
+            continue
+        out.append(_LATIN.get(ch) or _CYR.get(ch) or _GRK.get(ch) or ch)
+    return "".join(out)
+
+
 def slug(name: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    s = re.sub(r"[^a-z0-9]+", "-", latin(name)).strip("-")
     return s[:48] or "world"
 
 
 def scene_id(name: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    return s[:48] or "scene"
+    """An id from a name, "" when the name has nothing a Latin id can be made of (see make_id)."""
+    return re.sub(r"[^a-z0-9]+", "_", latin(name)).strip("_")[:48]
+
+
+def make_id(name: str, taken, fallback: str = "scene") -> tuple[str, str]:
+    """A new id from a name that nothing in `taken` uses, and a note when it isn't simply the name: a name in
+    a script with no Latin spelling (CJK, emoji) gets `<fallback>_<n>`, and the caller is told so."""
+    taken = set(taken)
+    base = scene_id(name)
+    note = ""
+    if not base:
+        k = 1
+        while f"{fallback}_{k}" in taken:
+            k += 1
+        sid = f"{fallback}_{k}"
+        return sid, (f"“{name}” has no letters an id can be made of, so its id is {sid}. "
+                     f"Give it another with id (small letters, digits and _).")
+    sid, k = base, 2
+    while sid in taken:
+        sid, k = f"{base}_{k}", k + 1
+    if sid != base:
+        note = f"The id {base} is taken, so it is {sid}."
+    return sid, note
+
+
+def check_id(sid, what: str = "scene") -> str:
+    """A given id, checked: small Latin letters, digits and _, 1 to 64, starting with a letter or digit."""
+    if not isinstance(sid, str) or not SCENE_ID_RE.match(sid):
+        raise ValueError(f"{sid!r} can't be a {what}'s id: use 1 to 64 small letters (a-z), digits and _, "
+                         f"starting with a letter or a digit.")
+    return sid
+
+
+def check_name(name, what: str = "scene") -> str:
+    """A name, with its spaces tidied: refused when empty or longer than MAX_NAME characters."""
+    n = " ".join(str(name or "").split()) if isinstance(name, str) else ""
+    if not n:
+        raise ValueError(f"A {what} needs a name.")
+    if len(n) > MAX_NAME:
+        raise ValueError(f"A {what}'s name can be up to {MAX_NAME} characters long (this one has {len(n)}).")
+    return n
 
 
 def nice_name(sid: str) -> str:
@@ -70,12 +142,12 @@ def nice_name(sid: str) -> str:
 # after it), "Time of day"... A group holds for one act or several (rain on two acts next to each other), and
 # one state of each group is on at a time. State ids are unique in the whole world: people per state in a
 # scene, the states a scene or way is open in, a chart's states and a step's state all name them.
-GAME_GROUP = "game"      # the game's phases (GameState.PHASES), a group of every act
+GAME_GROUP = "game"      # the game's own states, as its connector reads them: a group of every act
 
 
 def state_id(name: str, taken=()) -> str:
     """An id for a new state (or group), from its name, that nothing uses yet."""
-    base = re.sub(r"[^a-z0-9]+", "_", str(name or "").lower()).strip("_")[:48] or "state"
+    base = re.sub(r"[^a-z0-9]+", "_", latin(name)).strip("_")[:48] or "state"
     sid, k = base, 2
     while sid in taken:
         sid, k = f"{base}_{k}", k + 1
@@ -174,7 +246,7 @@ def files_dir(wid: str, root: Path | None = None) -> Path:
 def blank_world(wid: str, name: str, godot: str = "") -> dict:
     return {
         "v": VERSION, "id": wid, "name": name, "godot": godot, "start": "",
-        "acts": [{"id": "1", "name": "", "start": ""}], "groups": [],
+        "acts": [{"id": "1", "name": "", "start": ""}], "groups": [], "link": {"connector": "", "smoke_test": "", "mapping": {}},
         "areas": [], "people": [], "scenes": [], "links": [],
         "rev": 0, "created": int(time.time() * 1000), "updated": int(time.time() * 1000),
     }
@@ -192,6 +264,9 @@ def normalize(w: dict) -> dict:
     w.setdefault("scenes", [])
     w.setdefault("links", [])
     w.setdefault("rev", 0)
+    lk = w.get("link") if isinstance(w.get("link"), dict) else {}
+    w["link"] = {"connector": str(lk.get("connector") or ""), "smoke_test": str(lk.get("smoke_test") or ""),
+                 "mapping": lk.get("mapping") if isinstance(lk.get("mapping"), dict) else {}}
     if not w["acts"]:
         w["acts"] = [{"id": "1", "name": "", "start": ""}]
     for a in w["acts"]:
@@ -218,6 +293,10 @@ def normalize(w: dict) -> dict:
         if s.get("act") not in act_ids:
             s["act"] = w["acts"][0]["id"]
         s.setdefault("area", "")
+        if old_version < 4 and "setting" not in s:
+            s["setting"] = {"inside": "indoors", "outside": "outdoors"}.get(s["kind"], "")
+        if s.get("setting") not in SETTINGS:
+            s["setting"] = ""
         for k in ("x", "z"):
             v = s.get(k, 0)
             s[k] = float(v) if isinstance(v, (int, float)) and math.isfinite(v) else 0.0
@@ -337,7 +416,7 @@ def save(world: dict, base_rev: int | None = None, root: Path | None = None) -> 
         hist.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         shutil.copy2(path, hist / f"{stamp}-r{current.get('rev', 0)}.json")
-        old = sorted(hist.glob("*.json"))
+        old = history_files(world["id"], root)
         for f in old[:-HISTORY_KEEP]:
             f.unlink(missing_ok=True)
         world["rev"] = int(current.get("rev", 0)) + 1
@@ -346,6 +425,63 @@ def save(world: dict, base_rev: int | None = None, root: Path | None = None) -> 
     world["updated"] = int(time.time() * 1000)
     _write(path, world)
     return world
+
+
+def _rev_of(f: Path) -> int:
+    m = re.search(r"-r(\d+)\.json$", f.name)
+    return int(m.group(1)) if m else -1
+
+
+def history_files(wid: str, root: Path | None = None) -> list[Path]:
+    """The saved versions before the current one, oldest first (by revision, not name)."""
+    hist = _root(root) / ".history" / wid
+    return sorted((f for f in hist.glob("*-r*.json")), key=lambda f: (_rev_of(f), f.name)) if hist.is_dir() else []
+
+
+def _undo_state(wid: str, root: Path) -> tuple[Path, dict]:
+    f = root / ".history" / wid / "undo-state.json"
+    try:
+        return f, json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f, {}
+
+
+def undo(wid: str, root: Path | None = None) -> dict:
+    """Puts back the version before the current one (as a new save, so it can be redone). {done, rev, back_to, note}."""
+    root = _root(root)
+    cur = load(wid, root)
+    f, st = _undo_state(wid, root)
+    fresh = st.get("rev") == cur["rev"]
+    position = st["at"] if fresh else cur["rev"]
+    redo = st.get("redo", []) if fresh else []
+    older = [h for h in history_files(wid, root) if _rev_of(h) < position]
+    if not older:
+        return {"done": False, "note": "Nothing to undo: this is the oldest version kept."}
+    target = older[-1]
+    data = normalize(json.loads(target.read_text(encoding="utf-8")))
+    data["rev"] = cur["rev"]
+    saved = save(data, root=root)
+    redo.append(position)
+    _write(f, {"rev": saved["rev"], "at": _rev_of(target), "redo": redo})
+    return {"done": True, "rev": saved["rev"], "back_to": _rev_of(target), "can_redo": len(redo)}
+
+
+def redo(wid: str, root: Path | None = None) -> dict:
+    """Takes back the last undo, if nothing was saved since. {done, rev, note}."""
+    root = _root(root)
+    cur = load(wid, root)
+    f, st = _undo_state(wid, root)
+    if st.get("rev") != cur["rev"] or not st.get("redo"):
+        return {"done": False, "note": "Nothing to redo (there was no undo, or the world was changed since)."}
+    target_rev = st["redo"].pop()
+    hit = [h for h in history_files(wid, root) if _rev_of(h) == target_rev]
+    if not hit:
+        return {"done": False, "note": f"Version {target_rev} isn't kept any more (only the last {HISTORY_KEEP} are)."}
+    data = normalize(json.loads(hit[-1].read_text(encoding="utf-8")))
+    data["rev"] = cur["rev"]
+    saved = save(data, root=root)
+    _write(f, {"rev": saved["rev"], "at": target_rev, "redo": st["redo"]})
+    return {"done": True, "rev": saved["rev"], "back_to": target_rev, "can_redo": len(st["redo"])}
 
 
 def create(name: str, godot: str = "", root: Path | None = None) -> dict:
@@ -395,34 +531,60 @@ def _box(x: float, z: float, w: int, d: int) -> tuple:
     return (x - w / 2, x + w / 2, z - d / 2, z + d / 2)
 
 
-def free_spot(world: dict, near: tuple[float, float] | None, w: int, d: int, floor: int) -> tuple[float, float]:
-    """The grid position nearest to `near` where a w × d block on `floor` overlaps no other (as freeSpot in model.js)."""
-    taken = [_box(s["x"], s["z"], s.get("w") or SIZES[DEFAULT_KIND][0], s.get("d") or SIZES[DEFAULT_KIND][1])
-             for s in world["scenes"] if s.get("floor", 0) == floor]
+class _Boxes:
+    """The blocks of one floor, bucketed by area, so "does this spot overlap anything" looks at a few blocks
+    instead of all of them (a world of 500 scenes places a new one in well under a millisecond)."""
+    CELL = 8.0
+
+    def __init__(self, scenes, floor: int):
+        self.buckets: dict[tuple[int, int], list[tuple]] = {}
+        for s in scenes:
+            if s.get("floor", 0) == floor:
+                self.add(_box(s["x"], s["z"], s.get("w") or SIZES[DEFAULT_KIND][0], s.get("d") or SIZES[DEFAULT_KIND][1]))
+
+    def _keys(self, b: tuple):
+        c = self.CELL
+        for i in range(math.floor(b[0] / c), math.floor(b[1] / c) + 1):
+            for j in range(math.floor(b[2] / c), math.floor(b[3] / c) + 1):
+                yield (i, j)
+
+    def add(self, b: tuple) -> None:
+        for k in self._keys(b):
+            self.buckets.setdefault(k, []).append(b)
+
+    def hits(self, b: tuple) -> bool:
+        return any(_overlaps(b, t) for k in self._keys(b) for t in self.buckets.get(k, ()))
+
+
+def free_spot(world: dict, near: tuple[float, float] | None, w: int, d: int, floor: int, boxes: "_Boxes | None" = None) -> tuple[float, float]:
+    """The grid position nearest to `near` where a w × d block on `floor` overlaps no other (as freeSpot in model.js).
+    `boxes`: the floor's blocks already bucketed (placing many scenes at once reuses it)."""
+    boxes = boxes or _Boxes(world["scenes"], floor)
     cx, cz = near if near else (0.0, 0.0)
     cx, cz = snap_axis(cx, w), snap_axis(cz, d)
-    for r in range(0, 80):
+    for r in range(0, 200):
         best, best_d = None, None
         for i in range(-r, r + 1):
             for j in range(-r, r + 1):
                 if max(abs(i), abs(j)) != r:
                     continue
                 x, z = cx + i * GRID, cz + j * GRID
-                if any(_overlaps(_box(x, z, w, d), t) for t in taken):
+                if boxes.hits(_box(x, z, w, d)):
                     continue
                 dist = math.hypot(i, j)
                 if best is None or dist < best_d:
                     best, best_d = (x, z), dist
         if best:
             return best
-    return cx, cz + 40
+    return cx, cz + 200
 
 
-def reconcile(world: dict, game: dict | None) -> bool:
+def reconcile(world: dict, game: dict | None, log: list | None = None) -> bool:
     """Adds what the game has and the plan doesn't (scenes, ways), drops deletions the game has done.
-    Returns True if the plan changed."""
+    Returns True if the plan changed; `log` gets one line per change, in words."""
     if not game:
         return False
+    log = log if log is not None else []
     changed = False
     # the game's phases (GameState.PHASES) are a group of states of every act ("Phase of the game", first);
     # a group of the world's own that has one of them (its old times of day) gives it up to the game's
@@ -449,8 +611,11 @@ def reconcile(world: dict, game: dict | None) -> bool:
         if g["acts"] != acts:
             g["acts"] = acts
             changed = True
+        if changed:
+            log.append(f"The game's phases ({', '.join(gp)}) are the group of states “{g['name']}” of every act.")
     if game.get("start") and world.get("start") != game["start"]:
         world["start"] = game["start"]
+        log.append(f"The start is {game['start']}, where the game starts.")
         changed = True
     by_id = {s["id"]: s for s in world["scenes"]}
     gs = game["scenes"]
@@ -459,10 +624,14 @@ def reconcile(world: dict, game: dict | None) -> bool:
     for e in exits:
         neighbours.setdefault(e["from"], []).append(e["to"])
         neighbours.setdefault(e["to"], []).append(e["from"])
+    boxes: dict[int, _Boxes] = {}
+    added = []
     for sid, g in gs.items():
         if not g.get("exists"):
             continue
         s = by_id.get(sid)
+        known = g.get("kind") in KINDS        # the connector knows how the scene is shown; else the plan decides
+        kind = g["kind"] if known else (g.get("kind_guess") if g.get("kind_guess") in KINDS else DEFAULT_KIND)
         if s is None:
             near = None
             floor = 0
@@ -471,30 +640,41 @@ def reconcile(world: dict, game: dict | None) -> bool:
                     near = (by_id[nb]["x"], by_id[nb]["z"])
                     floor = by_id[nb]["floor"]
                     break
-            w, d = SIZES.get(g["kind"], SIZES[DEFAULT_KIND])
+            w, d = SIZES.get(kind, SIZES[DEFAULT_KIND])
             fr = g.get("frame")
-            if g["kind"] == "outside" and isinstance(fr, list) and len(fr) == 2 and fr[0] > 0:
+            if kind == "outside" and isinstance(fr, list) and len(fr) == 2 and fr[0] > 0:
                 d = max(4, min(9, round(w * fr[1] / fr[0])))      # an outdoor plate keeps its picture's shape
             if near:   # next to the scene it is joined to, not on top of it
                 near = (near[0] + 12, near[1])
-            x, z = free_spot(world, near, w, d, floor)
-            s = {"id": sid, "name": nice_name(sid), "kind": g["kind"], "act": world["acts"][0]["id"], "area": "",
+            if floor not in boxes:
+                boxes[floor] = _Boxes(world["scenes"], floor)
+            x, z = free_spot(world, near, w, d, floor, boxes[floor])
+            boxes[floor].add(_box(x, z, w, d))
+            name = g.get("name") if isinstance(g.get("name"), str) and g.get("name").strip() else nice_name(sid)
+            s = {"id": sid, "name": name[:MAX_NAME], "kind": kind, "act": world["acts"][0]["id"], "area": "",
                  "x": x, "z": z, "w": w, "d": d, "floor": floor, "status": "ready", "open": [], "people": {}, "notes": "",
-                 "delete": False, "parent": "", "charts": []}
+                 "delete": False, "parent": "", "charts": [],
+                 "setting": {"inside": "indoors", "outside": "outdoors"}.get(kind, "") if known else ""}
             world["scenes"].append(s)
             by_id[sid] = s
+            added.append(sid)
             changed = True
-        elif s["kind"] != g["kind"] and s["kind"] != "closeup":
+        elif known and s["kind"] != g["kind"] and s["kind"] != "closeup":
             if (s.get("w"), s.get("d")) == SIZES.get(s["kind"]):     # the old kind's size: take the new one's
                 s["w"], s["d"] = SIZES.get(g["kind"], SIZES[DEFAULT_KIND])
                 s["x"], s["z"] = snap_axis(s["x"], s["w"]), snap_axis(s["z"], s["d"])
+            log.append(f"{s['name']} is shown as the game shows it: {g['kind']}.")
             s["kind"] = g["kind"]
             changed = True
+    if added:
+        log.append(f"Added {len(added)} scene{'s' if len(added) > 1 else ''} the game has: {', '.join(added[:20])}"
+                   + (f" and {len(added) - 20} more" if len(added) > 20 else "") + ".")
     # scenes the plan deleted and the game no longer has
     keep = []
     for s in world["scenes"]:
         if s.get("delete") and not (s["id"] in gs and gs[s["id"]].get("exists")):
             changed = True
+            log.append(f"{s['name']} is gone from the game, as planned: out of the plan too.")
             continue
         keep.append(s)
     if len(keep) != len(world["scenes"]):
@@ -503,11 +683,15 @@ def reconcile(world: dict, game: dict | None) -> bool:
         world["links"] = [l for l in world["links"] if l["from"] in ids and l["to"] in ids]
     game_pairs = {(e["from"], e["to"]) for e in exits}
     have = {(l["from"], l["to"]) for l in world["links"]}
+    new_ways = 0
     for a, b in sorted(game_pairs - have):
-        if a in by_id and b in by_id:
+        if a in by_id and b in by_id and a != b:
             world["links"].append({"id": f"l_{a}_{b}", "from": a, "to": b, "status": "ready", "lock": None,
                                    "open": [], "via": "", "notes": "", "delete": False})
+            new_ways += 1
             changed = True
+    if new_ways:
+        log.append(f"Added {new_ways} way{'s' if new_ways > 1 else ''} the game has.")
     links = []
     for l in world["links"]:
         if l.get("delete") and (l["from"], l["to"]) not in game_pairs:
@@ -519,6 +703,56 @@ def reconcile(world: dict, game: dict | None) -> bool:
         links.append(l)
     world["links"] = links
     return changed
+
+
+def forget_old_read(world: dict, old: dict | None, new: dict | None, used: set | frozenset = frozenset(),
+                    log: list | None = None) -> bool:
+    """After the link changed (another game, connector or mapping): the scenes the old read brought in that the
+    new read doesn't have leave the plan, unless the plan did something with them (notes, people, an area,
+    states, charts, a scene inside, a planned way, steps placed there: `used`). Those stay, as plan, and are
+    named. Returns True if the plan changed; `log` says what happened, by name."""
+    if not old:
+        return False
+    log = log if log is not None else []
+    gone = {sid for sid, g in old.get("scenes", {}).items() if g.get("exists")}
+    gone -= {sid for sid, g in ((new or {}).get("scenes") or {}).items() if g.get("exists")}
+    if not gone:
+        return False
+    old_pairs = {(e["from"], e["to"]) for e in old.get("exits", []) if e.get("to")}
+    parents = {s.get("parent") for s in world["scenes"]}
+    starts = {a.get("start") for a in world["acts"]}
+
+    def worked(s):
+        if s.get("notes") or s.get("area") or s.get("open") or s.get("charts") or s["id"] in used:
+            return True
+        if any(v for v in (s.get("people") or {}).values()) or s["id"] in parents:
+            return True
+        for l in world["links"]:
+            if s["id"] in (l["from"], l["to"]) and ((l["from"], l["to"]) not in old_pairs or l.get("lock")
+                                                    or l.get("open") or l.get("notes")):
+                return True
+        return False
+    drop = [s for s in world["scenes"] if s["id"] in gone and not worked(s)]
+    kept = [s for s in world["scenes"] if s["id"] in gone and s not in drop]
+    if drop:
+        ids = {s["id"] for s in drop}
+        world["scenes"] = [s for s in world["scenes"] if s["id"] not in ids]
+        world["links"] = [l for l in world["links"] if l["from"] not in ids and l["to"] not in ids]
+        for a in world["acts"]:
+            if a.get("start") in ids:
+                a["start"] = ""
+        if world.get("start") in ids:
+            world["start"] = ""
+        names = [s["name"] for s in drop]
+        log.append(f"Out of the plan: {len(drop)} scene{'s' if len(drop) > 1 else ''} the game's old read had and "
+                   f"this one doesn't, with nothing of the plan's: {', '.join(names[:20])}"
+                   + (f" and {len(names) - 20} more" if len(names) > 20 else "") + ".")
+    if kept:
+        log.append(f"Kept as plan: {', '.join(s['name'] for s in kept[:20])}"
+                   + (f" and {len(kept) - 20} more" if len(kept) > 20 else "")
+                   + ": the old read had them, this one doesn't, and the plan has work in them.")
+    del starts
+    return bool(drop)
 
 
 def default_scene_name(sid: str) -> str:

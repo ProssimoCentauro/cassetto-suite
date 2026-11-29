@@ -281,7 +281,11 @@ def import_mcp(project_dirs: list[str] = ()) -> list[dict]:
                                      ("Claude Desktop", home / ".config" / "Claude" / "claude_desktop_config.json"),
                                      ("Claude Desktop", home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"),
                                      ("Cursor", home / ".cursor" / "mcp.json"),
-                                     ("VS Code", home / ".config" / "Code" / "User" / "mcp.json")]
+                                     ("VS Code", home / ".config" / "Code" / "User" / "mcp.json"),
+                                     ("VS Code", home / "Library" / "Application Support" / "Code" / "User" / "mcp.json")]
+    if os.environ.get("APPDATA"):
+        ad = Path(os.environ["APPDATA"])
+        files += [("Claude Desktop", ad / "Claude" / "claude_desktop_config.json"), ("VS Code", ad / "Code" / "User" / "mcp.json")]
     files += [(".mcp.json", Path(d) / ".mcp.json") for d in project_dirs if d]
     out, seen = [], set()
     for src, f in files:
@@ -304,13 +308,16 @@ def import_mcp(project_dirs: list[str] = ()) -> list[dict]:
 
 
 def presets_mcp(godot: str = "") -> list[dict]:
-    """MCP servers worth suggesting: Godot's when the project has a game linked, Blender's."""
-    out = [{"name": "godot", "command": "npx", "args": ["-y", "@coding-solo/godot-mcp"], "env": {}, "on": True,
-            "from": "suggested", "note": "Runs, inspects and edits the linked Godot game.", "found": bool(which("npx"))},
+    """MCP servers worth suggesting: Godot's (on when the linked game is a Godot game), Blender's."""
+    is_godot = bool(godot) and (Path(godot).expanduser() / "project.godot").is_file()
+    out = [{"name": "godot", "command": "npx", "args": ["-y", "@coding-solo/godot-mcp"], "env": {}, "on": is_godot,
+            "from": "suggested", "note": "Runs, inspects and edits a Godot game.", "found": bool(which("npx"))},
            {"name": "blender", "command": "uvx", "args": ["blender-mcp"], "env": {}, "on": True, "from": "suggested",
             "note": "Drives Blender (needs its add-on running in Blender).", "found": bool(which("uvx"))}]
     if not godot:
         out[0]["note"] += " (No game is linked to this project.)"
+    elif not is_godot:
+        out[0]["note"] += " (The linked game isn't a Godot game.)"
     return out
 
 

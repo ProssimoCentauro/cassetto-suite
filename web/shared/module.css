@@ -1,0 +1,98 @@
+/* The modules inside Cassetto: one look for Plastico, Puzzle Charts and Characters.
+ *
+ * Cassetto serves every module page with this file after the page's own styles (core/modules.py,
+ * with_suite_look). Every rule sits under .in-cassetto, so a page on its own (and Puzzle Charts as a
+ * claude.ai artifact) keeps its own look.
+ *
+ *   the header     the shell's tab names the module and its bar the project, so a module's header names what is
+ *                  on screen (the act, the chart, the view), then its tools: one primary action, solid ink;
+ *                  toggles tinted when on, never solid, so "on" never looks like "do this"
+ *   the inspector  sentence-case labels and section titles, quieter than the values they label
+ *   the stage      hints are one quiet line, and the key holds the rest
+ */
+
+/* ---------------------------------------------------------------- header: the same in every module */
+.in-cassetto .head{height:52px;padding-block:0;gap:12px}
+.in-cassetto .head .brand{display:none}
+.in-cassetto #cur-name{display:flex!important;align-items:baseline;gap:9px;flex:1;min-width:0;padding-left:2px;border-left:0;white-space:nowrap;overflow:hidden}
+.in-cassetto #cur-name b{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;font:600 15px/1.2 var(--f-ui);color:var(--ink);letter-spacing:-.005em}
+.in-cassetto #cur-name span{min-width:0;overflow:hidden;text-overflow:ellipsis;font:400 13px/1.2 var(--f-ui);color:var(--muted)}
+.in-cassetto .head-tools{gap:6px}
+.in-cassetto .sep-v{height:20px;margin:0 3px;background:var(--line-2)}
+
+/* the modules' own narrow-window rules hide the buttons' words below 1000px: inside Cassetto the tree and the
+   agent take room beside the module, so the words stay until the module itself is really narrow */
+@media (min-width:720px){
+  .in-cassetto .head .btn .lbl{display:inline}
+  .in-cassetto .head .btn:has(.lbl){padding:0 11px}
+}
+
+/* Characters: its view switch is its title, in the same band */
+.in-cassetto .viewbar{height:52px;padding:0 16px;gap:12px;background:none;border-bottom:0}
+.in-cassetto .work > .viewbar .btn{height:32px;padding:0 12px;font-size:13px}
+.in-cassetto .work > .viewbar .seg button{height:26px;padding:0 11px}
+
+/* ---------------------------------------------------------------- buttons and toggles */
+/* a toggle that is on: tinted, with a firmer edge; the primary action keeps the solid ink */
+.in-cassetto .btn[aria-pressed="true"],
+.in-cassetto .btn.chip[aria-pressed="true"],
+.in-cassetto .btn.chip[aria-pressed="true"]:hover:not(:disabled),
+.in-cassetto .chip[aria-pressed="true"],
+.in-cassetto .zoom #z-key[aria-pressed="true"],
+.in-cassetto .rel-bar .btn[aria-pressed="true"],
+.in-cassetto .acts-pick button[aria-pressed="true"],
+.in-cassetto .choice[aria-pressed="true"],
+.in-cassetto .banner .keys button[aria-pressed="true"]{
+  background:color-mix(in srgb,var(--ink) 9%,var(--surface));color:var(--ink);
+  border-color:color-mix(in srgb,var(--ink) 34%,var(--line));border-style:solid}
+.in-cassetto .btn[aria-pressed="true"]:hover:not(:disabled),
+.in-cassetto .chip[aria-pressed="true"]:hover,
+.in-cassetto .choice[aria-pressed="true"]:hover,
+.in-cassetto .acts-pick button[aria-pressed="true"]:hover{background:color-mix(in srgb,var(--ink) 14%,var(--surface));border-color:color-mix(in srgb,var(--ink) 45%,var(--line))}
+.in-cassetto .btn[aria-pressed="true"] .count{background:var(--accent);color:#fff}
+/* segmented controls (one of several, or a few that can each be on): the pressed ones are lifted */
+.in-cassetto .seg button[aria-pressed="true"],
+.in-cassetto .seg button[aria-pressed="true"]:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 10%,var(--surface));color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 26%,transparent)}
+.in-cassetto .seg button[aria-pressed="true"] .g{color:inherit!important}
+.in-cassetto .seg button[aria-pressed="false"]{color:var(--muted)}
+.in-cassetto .seg button[aria-pressed="false"]:hover:not(:disabled){color:var(--ink)}
+.in-cassetto .seg.plain button[aria-pressed="true"]{border-color:color-mix(in srgb,var(--ink) 34%,var(--line));box-shadow:none}
+/* the primary action, the same in every module */
+.in-cassetto .btn.primary{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.in-cassetto .btn.primary:hover:not(:disabled){background:var(--ink-2);border-color:var(--ink-2)}
+
+/* ---------------------------------------------------------------- inspector: labels read as labels */
+.in-cassetto .insp{padding:16px 16px 20px;gap:16px}
+.in-cassetto .insp-head h2{font:600 16px/1.25 var(--f-display);letter-spacing:-.005em}
+.in-cassetto .f > span,.in-cassetto .f > label{font:500 12px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.in-cassetto .f .help{font-size:12px;color:var(--muted)}
+.in-cassetto .sec{gap:9px;padding-top:14px}
+.in-cassetto .sec h3,.in-cassetto .side-sec h3{font:600 13px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink);margin-bottom:2px}
+.in-cassetto .sec h3 em{font-weight:500;color:var(--muted)}
+/* Characters: the same labels and section titles */
+.in-cassetto .prop > span:first-child{font:500 12px/1.2 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.in-cassetto .from-game > b,.in-cassetto .inverse > b{font:600 12.5px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
+.in-cassetto .card h3,.in-cassetto .rp-sec h3,.in-cassetto .rp-other h3{font:600 13px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
+.in-cassetto .card h3 svg{color:var(--muted)}
+.in-cassetto .card h3 em{font:500 12px/1 var(--f-ui);color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* the overview's numbers: a quiet list, not a wall of tiles */
+.in-cassetto .stats{display:flex;flex-direction:column;gap:0;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.in-cassetto .stat{display:flex;align-items:baseline;gap:10px;padding:8px 11px;border-radius:0;background:none}
+.in-cassetto .stat + .stat{border-top:1px solid var(--line-2)}
+.in-cassetto .stat b{flex:none;min-width:2.2ch;font:600 14px/1.2 var(--f-ui);text-align:right;font-variant-numeric:tabular-nums}
+.in-cassetto .stat span{font-size:13px;color:var(--ink-2)}
+
+/* ---------------------------------------------------------------- stage: one quiet line of help */
+.in-cassetto .hint{max-width:calc(100% - 290px);font-size:12px;line-height:1.4;color:var(--muted)}
+/* the stage measures itself: the hint goes when the stage is too narrow for it beside the zoom */
+.in-cassetto .stage{container-type:inline-size}
+@container (max-width:640px){.in-cassetto .hint{display:none}}
+.in-cassetto .hint.gone{display:none}
+.in-cassetto .keycard h3{font:600 13px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
+.in-cassetto .keycard .how-h{margin-top:12px;padding-top:11px;border-top:1px solid var(--line-2)}
+.in-cassetto .keycard .how{margin:0;padding:0 0 0 14px;display:flex;flex-direction:column;gap:5px;font-size:12px;line-height:1.4;color:var(--ink-2)}
+.in-cassetto .keycard .how li::marker{color:var(--muted)}
+.in-cassetto .keycard .how kbd{font:500 10.5px/1 var(--f-mono);border:1px solid var(--line);border-radius:3px;padding:1px 4px}
+/* a group's name inside a segmented control (Time of day: Morning, Day…) */
+.in-cassetto .seg .seg-label{font:500 12px/1 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--muted)}

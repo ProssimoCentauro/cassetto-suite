@@ -71,10 +71,15 @@ def test_the_catalog_says_who_is_where_and_new_charts_take_an_act(core, home):
     assert cat["people_at"] == {"pub": {"day": ["elda"]}}
     h = {s["id"]: s for s in cat["hierarchy"]}
     assert h["pub"]["in_game"] is False and h["pub"]["status"] == "idea"
-    cid = core.call("puzzles.create_chart", "In act two", 2)
+    with pytest.raises(ValueError, match="no act 2"):        # the world has one act: refused, not put in act 1
+        core.call("puzzles.create_chart", "In act two", 2)
+    w = _world(core)
+    w["acts"].append({"id": "2", "name": "Two", "start": ""})
+    _save_world(core, w)
+    cid = core.call("puzzles.create_chart", "In act two", "2")
     assert dict(core.modules["puzzles"].docs())[cid]["act"] == 2
-    odd = core.call("puzzles.create_chart", "Odd", "x")     # not an act number: act 1
-    assert dict(core.modules["puzzles"].docs())[odd]["act"] == 1
+    with pytest.raises(ValueError, match="act's number"):
+        core.call("puzzles.create_chart", "Odd", "x")
 
 
 def test_who_is_where_follows_the_game_less_the_ones_taken_away():
@@ -99,7 +104,9 @@ def test_adding_to_the_world_what_a_step_names(core, home):
     assert al["people"] == {"any": ["stationmaster"]}
     assert core.call("world.catalog")["people_at"]["alley"] == {"day": ["stationmaster"], "night": ["stationmaster"]}
     assert core.call("world.place_person", "stationmaster", "alley", ["day"]) == []      # already there, always
-    assert core.call("world.place_person", "elda", "pub", ["night", "noon"]) == ["night"]  # unknown times are skipped
+    with pytest.raises(ValueError, match="noon isn’t a state of act 1"):   # an unknown state is refused, not skipped (QA 11)
+        core.call("world.place_person", "elda", "pub", ["night", "noon"])
+    assert core.call("world.place_person", "elda", "pub", ["night"]) == ["night"]
     with pytest.raises(ValueError):
         core.call("world.place_person", "nobody", "pub")
     r = core.call("puzzles.add_to_world", "scene", "station")
@@ -113,10 +120,10 @@ def test_adding_to_the_world_what_a_step_names(core, home):
     assert not refs["missing_people"] and not refs["missing_scenes"]
     doc = dict(core.modules["puzzles"].docs())[key]
     assert {n["id"]: n["who"] for n in doc["nodes"] if n["who"]} == {"s2": "elda", "s4": "stationmaster", "s5": "stationmaster"}
-    # asking again finds the one already there instead of making a second
-    assert core.call("world.add_person", "stationmaster") == "stationmaster"
-    assert core.call("world.add_scene", "Station", "1") == "station"
-    assert len([p for p in _world(core)["people"] if p["id"].startswith("stationmaster")]) == 1
+    # asking again makes a second one: names may repeat, each gets its own id (QA 5: never a match by name)
+    assert core.call("world.add_person", "stationmaster") == "stationmaster_2"
+    assert core.call("world.add_scene", "Station", "1") == "station_2"
+    assert len([p for p in _world(core)["people"] if p["id"].startswith("stationmaster")]) == 2
     with pytest.raises(ValueError):
         core.call("world.add_person", "   ")
 
@@ -144,7 +151,9 @@ def test_groups_of_states_hold_for_one_act_or_several(core, home):
     house = core.call("world.add_scene", "House", "2")
     core.call("world.add_person", "Wife")
     core.call("world.add_person", "Seller")
-    assert core.call("world.place_person", "wife", house, ["before_the_fallout", "day"]) == ["before_the_fallout"]   # "day" is act 1's
+    with pytest.raises(ValueError, match="day isn’t a state of act 2"):     # "day" is act 1's: refused, not skipped
+        core.call("world.place_person", "wife", house, ["before_the_fallout", "day"])
+    assert core.call("world.place_person", "wife", house, ["before_the_fallout"]) == ["before_the_fallout"]
     core.call("world.place_person", "seller", house, ["rain", "before_the_fallout"])
     at = core.call("world.catalog")["people_at"][house]
     assert at == {"sun": ["wife"], "rain": ["wife", "seller"], "before_the_fallout": ["wife", "seller"]}
@@ -160,6 +169,8 @@ def test_groups_of_states_hold_for_one_act_or_several(core, home):
 def test_a_chart_is_active_in_some_states_of_its_act(core, home):
     core.create_project(home / "s", "S")
     pz = core.modules["puzzles"]
+    core.call_tool("world_edit_part", {"part": "group", "id": "story", "fields": {"name": "Story", "acts": ["1"]}})
+    core.call_tool("world_edit_part", {"part": "state", "id": "before", "fields": {"group": "story"}})
     cid = core.call("puzzles.create_chart", "The coffee machine", 1)
     assert core.call("puzzles.charts")["charts"][0]["states"] == []            # new: active in every state
     assert core.call("puzzles.set_states", cid, ["before", "before"]) == {"changed": True}
@@ -167,7 +178,10 @@ def test_a_chart_is_active_in_some_states_of_its_act(core, home):
     assert core.call("puzzles.set_states", cid, ["before"]) == {"changed": False}
     with pytest.raises(ValueError):
         core.call("puzzles.set_states", cid, "before")
+    with pytest.raises(ValueError, match="after isn’t a state of act 1"):     # QA 14: a state the act doesn't have
+        core.call("puzzles.set_states", cid, ["after"])
     assert json.loads((pz.dir / f"{cid}.json").read_text())["v"] == 2
+    core.call_tool("world_edit_part", {"part": "act", "id": "2", "fields": {}})
     core.call("puzzles.set_act", cid, 2)                                       # another act: its states start over
     assert core.call("puzzles.charts")["charts"][0]["states"] == []
 

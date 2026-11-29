@@ -161,10 +161,19 @@ def _root() -> bool:
 
 
 def _chrome() -> str:
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"):
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser",
+                 "chrome", "msedge"):
         p = shutil.which(name)
         if p:
             return p
+    pf = [os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")]
+    for p in [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+              Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+              Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+              *[Path(b) / "Google/Chrome/Application/chrome.exe" for b in pf if b],
+              *[Path(b) / "Microsoft/Edge/Application/msedge.exe" for b in pf if b]]:
+        if p.is_file():
+            return str(p)
     return ""
 
 

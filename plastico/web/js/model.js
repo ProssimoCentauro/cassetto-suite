@@ -4,9 +4,9 @@
 
 // w and d are a new scene's footprint in whole grid cells; h is how tall its block stands.
 export const KINDS = {
-  outside: { label: 'Outside', long: 'Outside (third person)', w: 12, d: 7, h: 0.5 },
-  inside: { label: 'Inside', long: 'Inside (first person)', w: 6, d: 4, h: 3 },
-  closeup: { label: 'Close-up', long: 'Close-up (a view of one thing)', w: 3, d: 2, h: 1.8 },
+  outside: { label: 'Walk around', long: 'A place the player walks in (third person)', w: 12, d: 7, h: 0.5 },
+  inside: { label: 'Picture', long: 'A picture seen first person', w: 6, d: 4, h: 3 },
+  closeup: { label: 'Close-up', long: 'A view of one thing', w: 3, d: 2, h: 1.8 },
 };
 
 // --- the ground grid: one unit per cell from the origin, a heavier line every MAJOR. The grid on screen,
@@ -226,7 +226,7 @@ function takenAway(M, S, id, sel) {
   }
   return false;
 }
-/** The states the plan takes a person out of a scene in (for the "To change in Godot" note). */
+/** The states the plan takes a person out of a scene in (for the "To change in the game" note). */
 export function awayAt(S, phase) {
   const away = S.away || {};
   return new Set(phase ? away[phase] || [] : Object.values(away).flat());
@@ -445,7 +445,7 @@ export function checks(M) {
       add('warn', 'Not there then', `${listNames(x.steps)} ${x.steps.length > 1 ? 'have' : 'has'} ${who} in ${x.S.name}${x.when ? ` in ${now}` : ''}, where the world doesn’t have ${who}${x.when ? ' then' : ' in any state'}.${then} Put ${who} there, or move the step in Puzzle Charts.`,
         [x.S.id], [], { place: { who: x.who, scene: x.S.id, when: x.when }, steps: x.refs });
     }
-    // people the plan takes out of a scene the game puts them in: only Godot can do that
+    // people the plan takes out of a scene the game puts them in: only the game can do that
     const leaving = [];
     for (const S of live) for (const ph of [...sts(S), 'any']) for (const id of awayAt(S, ph)) {
       const gp = (S.g && S.g.people) || {};
@@ -454,7 +454,7 @@ export function checks(M) {
     if (leaving.length) {
       const by = new Map();
       for (const l of leaving) { const k = l.S.id + '|' + l.id; if (!by.has(k)) by.set(k, { S: l.S, id: l.id, phs: [] }); by.get(k).phs.push(l.ph); }
-      add('info', 'To change in Godot', `In the plan, ${listNames([...by.values()].map((b) => `${firstName((M.people.get(b.id) || {}).name) || b.id} leaves ${b.S.name} (${b.phs.includes('any') || b.phs.length === sts(b.S).length ? 'always' : b.phs.map((t) => stName(b.S, t)).join(', ')})`))}. Take them out of those scenes in Godot.`, [...new Set(leaving.map((l) => l.S.id))]);
+      add('info', 'To change in the game', `In the plan, ${listNames([...by.values()].map((b) => `${firstName((M.people.get(b.id) || {}).name) || b.id} leaves ${b.S.name} (${b.phs.includes('any') || b.phs.length === sts(b.S).length ? 'always' : b.phs.map((t) => stName(b.S, t)).join(', ')})`))}. Take them out of those scenes in the game.`, [...new Set(leaving.map((l) => l.S.id))]);
     }
   }
   // one-way ways and hubs

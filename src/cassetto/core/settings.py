@@ -1,6 +1,8 @@
 """The user's own settings that follow them from project to project, kept in Cassetto's config folder.
 
     keybindings.json   {"format": "cassetto.keys", "version": 1, "bindings": {"<action id>": ["Ctrl+B", ...]}}
+    game-search.json   {"format": "cassetto.search", "version": 1, "folders": ["~/Projects", ...], "depth": 3}
+                       where "start from a game" looks for games (default: the home folder, 3 levels down)
 
 Only the keyboard shortcuts that differ from the defaults are kept (the defaults live in
 web/shared/keys.js). An empty list means the action has no keys. Ids this Cassetto doesn't know are
@@ -71,3 +73,39 @@ def save_keys(bindings) -> dict[str, list[str]]:
     load_keys()      # refuses to write over a newer Cassetto's file
     _write_json(keys_path(), {"format": KEYS_FORMAT, "version": KEYS_VERSION, "bindings": b})
     return b
+
+
+SEARCH_FILE = "game-search.json"
+SEARCH_FORMAT = "cassetto.search"
+SEARCH_VERSION = 1
+SEARCH_DEFAULT = {"folders": ["~"], "depth": 3}
+
+
+def clean_search(data) -> dict:
+    """Where to look for games, checked: up to 20 folders (absolute or ~/…) and a depth from 1 to 6."""
+    if not isinstance(data, dict):
+        raise ValueError("The game search is {folders: [...], depth}.")
+    folders = data.get("folders", SEARCH_DEFAULT["folders"])
+    if not isinstance(folders, list) or not folders or len(folders) > 20 or \
+            not all(isinstance(f, str) and f.strip() and (f.startswith(("/", "~")) or (len(f) > 2 and f[1] == ":")) for f in folders):
+        raise ValueError("folders is a list of 1 to 20 folders, each a full path or one starting with ~.")
+    depth = data.get("depth", SEARCH_DEFAULT["depth"])
+    if not isinstance(depth, int) or isinstance(depth, bool) or not 1 <= depth <= 6:
+        raise ValueError("depth is how many folders down to look: 1 to 6.")
+    return {"folders": list(dict.fromkeys(f.strip() for f in folders)), "depth": depth}
+
+
+def load_search() -> dict:
+    try:
+        data = json.loads((config_dir() / SEARCH_FILE).read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("format") == SEARCH_FORMAT:
+            return clean_search(data)
+    except (OSError, ValueError):
+        pass
+    return dict(SEARCH_DEFAULT)
+
+
+def save_search(data) -> dict:
+    s = clean_search(data)
+    _write_json(config_dir() / SEARCH_FILE, {"format": SEARCH_FORMAT, "version": SEARCH_VERSION, **s})
+    return s

@@ -1,4 +1,4 @@
-// Plastico's page: worlds list, the 3D model, the inspector, and the dialogs (Godot build, settings).
+// Plastico's page: worlds list, the 3D model, the inspector, and the dialogs (building into the game, settings).
 import { View3D } from './view3d.js';
 import * as model from './model.js';
 
@@ -420,7 +420,7 @@ function deleteScene(id) {
   if (s.inGame) {
     if (S.M.start === id) { toast('That’s where the game starts: make another scene the start first.'); return; }
     edit((w) => { w.scenes.find((q) => q.id === id).delete = true; });
-    toast(`${s.name} is marked to delete. Nothing changes in the game until you build it from the Godot button.`);
+    toast(`${s.name} is marked to delete. Nothing changes in the game until you build it (the Game button).`);
   } else {
     edit((w) => {
       const gone = w.scenes.find((q) => q.id === id);
@@ -572,12 +572,19 @@ function pendingCount() {
   return n;
 }
 function renderHeader() {
-  $('#cur-name').textContent = S.world ? S.world.name : '';
+  // inside Cassetto the tab names the module and the bar the project: the header names the act on screen
+  if (CS && S.world) {
+    const A = S.ui.act !== 'all' && S.world.acts.find((a) => a.id === S.ui.act);
+    const t = $('#cur-name'); t.textContent = '';
+    if (A) t.append(el('b', '', `Act ${A.id}`), el('span', '', A.name || ''));
+    else t.append(el('b', '', 'Every act'), el('span', '', S.world.acts.length > 1 ? `${S.world.acts.length} acts at once` : ''));
+    t.title = A ? `Act ${A.id}${A.name ? ': ' + A.name : ''}. Pick another act in the project tree.` : 'The whole world at once. Pick an act in the project tree.';
+  } else $('#cur-name').textContent = S.world ? S.world.name : '';
   $('#btn-undo').disabled = !S.undo.length; $('#btn-redo').disabled = !S.redo.length;
   $('#btn-route').setAttribute('aria-pressed', !!S.route); $('#btn-play').setAttribute('aria-pressed', !!S.play);
   const n = pendingCount(); const c = $('#godot-count'); c.hidden = !n; c.textContent = n;
   $('#btn-godot').disabled = !S.world;
-  $('#btn-godot').title = S.world && S.world.godot ? `${n ? `${n} difference${n > 1 ? 's' : ''} between the plan and the game. ` : 'The plan and the game match. '}Open to build them in Godot.` : 'Link this world to a Godot project (World settings) to build it there.';
+  $('#btn-godot').title = S.world && S.world.godot ? `${n ? `${n} difference${n > 1 ? 's' : ''} between the plan and the game. ` : 'The plan and the game match. '}Open to see them, and build them where the game's connector can.` : 'Link this world to a game (World settings) to read it and build into it.';
   for (const id of ['btn-add', 'btn-route', 'btn-play']) $(`#${id}`).disabled = !S.world;
   document.title = S.world ? `${S.world.name} · Plastico` : 'Plastico';
 }
@@ -587,7 +594,7 @@ function renderSide() {
   for (const w of S.worlds) {
     const b = el('button', 'list-item' + (w.id === S.wid ? ' on' : '')); b.type = 'button';
     const cnt = w.id === S.wid && S.world ? S.world.scenes.length : w.scenes;
-    b.append(el('span', 'li-name', w.id === S.wid && S.world ? S.world.name : w.name), el('span', 'li-meta', `${cnt} scene${cnt === 1 ? '' : 's'}${w.godot ? ' · Godot' : ''}`));
+    b.append(el('span', 'li-name', w.id === S.wid && S.world ? S.world.name : w.name), el('span', 'li-meta', `${cnt} scene${cnt === 1 ? '' : 's'}${w.godot ? ' · linked to a game' : ''}`));
     b.addEventListener('click', () => { if (w.id !== S.wid) loadWorld(w.id); closeDrawer(); });
     wl.append(b);
   }
@@ -676,13 +683,13 @@ function updateEmpty() {
   if (!S.worlds.length && !S.world) {
     e.append(el('h2', '', 'Make your first world'),
       el('p', '', 'A world is one game, or one part of a game, seen as a model: its scenes as blocks, the ways between them as paths.'),
-      el('p', '', 'Link it to a Godot project and Plastico reads the scenes and their exits from there; or start empty and sketch.'));
+      el('p', '', 'Link it to a game and Plastico reads its scenes and the ways between them; or start empty and sketch.'));
     const r = el('div', 'row'); r.append(btn('New world', 'btn primary', openNewWorld)); e.append(r);
     e.hidden = false; return;
   }
   if (S.world && !S.world.scenes.length) {
     e.append(el('h2', '', 'An empty world'), el('p', '', 'Double-click the ground to add a scene, or use Add scene. Drag a scene’s dot onto another to join them.'),
-      el('p', '', S.world.godot ? 'The linked Godot project has no scenes Plastico recognises yet.' : 'To bring in a game’s scenes, link its Godot project in World settings.'));
+      el('p', '', S.world.godot ? 'The linked game has no scenes its connector recognises yet (World settings › Game says what it read).' : 'To bring in a game’s scenes, link the game in World settings.'));
     const r = el('div', 'row'); r.append(btn('Add a scene', 'btn primary', () => openAddScene()), btn('World settings', 'btn', openSettings)); e.append(r);
     e.hidden = false; return;
   }
@@ -730,7 +737,7 @@ function renderInspector() {
 function worldInspector(box) {
   const M = S.M, w = S.world, b = S.bundle;
   const head = el('div', 'insp-head'); const h = el('h2', '', w.name);
-  h.append(el('span', 'sub', w.godot ? `Linked to ${w.godot.replace(/^\/home\/[^/]+/, '~')}` : 'Not linked to a Godot project'));
+  h.append(el('span', 'sub', w.godot ? `Linked to ${tilde(w.godot)}` : 'Not linked to a game'));
   head.append(h, btn('Settings', 'btn small', openSettings)); box.append(head);
   const st = model.stats(M);
   const stats = el('div', 'stats');
@@ -742,12 +749,21 @@ function worldInspector(box) {
   box.append(stats);
   if (b.game_error) { const a = el('div', 'alert bad'); a.textContent = b.game_error; box.append(a); }
   if (b.game) {
-    const g = section('Godot');
+    const g = section('Game');
+    const cap = b.capabilities || {};
+    const con = cap.connector || {};
     const when = new Date(b.game.scanned_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const n = pendingCount();
-    g.append(el('p', 'note', `Read at ${when}: ${Object.keys(b.game.scenes).length} scenes, ${b.game.exits.filter((e) => e.to).length} exits. ${n ? `${n} difference${n > 1 ? 's' : ''} with the plan.` : 'The plan matches the game.'}`));
-    if (b.game.editor_open) g.append(el('p', 'note warn', 'Godot has the project open: Plastico reads it, but builds only when Godot is closed.'));
-    const r = el('div', 'chips'); r.append(btn('Read it again', 'btn small', () => refresh(true)), btn(n ? `Build in Godot (${n})` : 'Godot changes', 'btn small' + (n ? ' primary' : ''), openGodot));
+    const rd = cap.read || {};
+    g.append(el('p', 'note', `Read by ${con.name || 'its connector'}${cap.chosen_by === 'set' ? ' (chosen in World settings)' : ''} at ${when}: ${rd.scenes ?? Object.keys(b.game.scenes).length} scenes, ${rd.exits ?? 0} exits${rd.passages ? `, ${rd.passages} scene changes in code` : ''}. ${n ? `${n} difference${n > 1 ? 's' : ''} with the plan.` : 'The plan matches the game.'}`));
+    if (cap.note) g.append(el('p', 'note warn', cap.note));
+    if (rd.level === 'partial') {
+      const d = el('details', 'unread'); d.append(el('summary', '', `${rd.unread_count} thing${rd.unread_count === 1 ? '' : 's'} it couldn’t read`));
+      const ul = el('ul'); for (const u of rd.unread || []) ul.append(el('li', '', u)); d.append(ul); g.append(d);
+    }
+    if (cap.build) g.append(el('p', 'note' + (cap.build.on ? '' : ' muted'), cap.build.on ? `It can build ${cap.build.ops.map((o) => OP_WORDS[o] || o).join(', ')}.` : `Plan only: ${cap.build.reason}`));
+    if (b.game.editor_open) g.append(el('p', 'note warn', 'The game’s editor has it open: Plastico reads it, but builds only when the editor is closed.'));
+    const r = el('div', 'chips'); r.append(btn('Read it again', 'btn small', () => refresh(true)), btn(n && cap.build && cap.build.on ? `Build (${n})` : 'Changes for the game', 'btn small' + (n && cap.build && cap.build.on ? ' primary' : ''), openGodot));
     g.append(r); box.append(g);
   }
   const issues = model.checks(M);
@@ -887,12 +903,14 @@ function sceneInspector(box, s) {
     if (w.scenes.some((q) => q.id === v)) { toast(`There is already a scene called ${v}.`); idIn.value = s.id; return; }
     renameScene(s.id, v, false);
   });
-  box.append(field('Id', idIn, s.inGame ? `In the game: ${s.g.res.replace('res://', '')}` : 'Its folder and name in Godot: scenes/<id>/'));
-  if (!s.inGame) box.append(field('Kind', seg(Object.entries(KINDS).map(([k, v]) => [k, v.label, v.long]), s.kind, (v) => edit((x) => {
+  box.append(field('Id', idIn, s.inGame ? `In the game: ${String(s.g.res || '').replace('res://', '')}` : 'Small Latin letters, digits and _. A build names the scene’s files from it.'));
+  if (s.inGame && s.g.kind_hint) box.append(el('p', 'none', `The game makes it as ${s.g.kind_hint}.`));
+  if (!s.inGame || !KINDS[s.g.kind]) box.append(field('View', seg(Object.entries(KINDS).map(([k, v]) => [k, v.label, v.long]), s.kind, (v) => edit((x) => {
     const sc = ws(), was = model.sizeOf(sc), def = model.sizeOf({ kind: sc.kind });
     sc.kind = v;
     if (was.w === def.w && was.d === def.d) { const n = model.sizeOf({ kind: v }); resizeIn(x, sc, n.w, n.d); }   // still the old kind's size: take the new one's
-  }))));
+  }), 'How the player sees it')));
+  box.append(field('Setting', seg([['indoors', 'Indoors', 'Inside a building'], ['outdoors', 'Outdoors', 'Out in the open'], ['', 'Not said', 'Neither said']], s.setting || '', (v) => edit(() => { ws().setting = v; }))));
   box.append(sizeField(s, ws));
   box.append(parentField(s));
   const r2 = el('div', 'row2');
@@ -923,7 +941,7 @@ function sceneInspector(box, s) {
   flIn.addEventListener('change', () => setFloor(parseInt(flIn.value, 10) || 0));
   box.append(field('Floor', fl, '0 is street level; 1 the floor above; −1 below the street (a cellar, a harbour down the steps).'));
   if (!s.inGame && s.state !== 'delete') {
-    box.append(field('Status', seg([['idea', 'Idea', 'Just thinking about it'], ['ready', 'Ready to build', 'Ticked by default in the Godot build list']], s.status, (v) => edit((x) => { ws().status = v; }))));
+    box.append(field('Status', seg([['idea', 'Idea', 'Just thinking about it'], ['ready', 'Ready to build', 'Ticked by default in the build list']], s.status, (v) => edit((x) => { ws().status = v; }))));
   }
   // start
   const starts = actStarts();
@@ -986,7 +1004,7 @@ function sceneInspector(box, s) {
           l.via = e.hotspot;
         });
       });
-      sec.append(field(`${e.name || e.hotspot}`, sel, `Hotspot ${e.hotspot}: building sets its target to the scene you pick.`));
+      sec.append(field(`${e.name || e.hotspot}`, sel, `Exit ${e.hotspot}: building sets its target to the scene you pick.`));
     }
     box.append(sec);
   }
@@ -1298,11 +1316,11 @@ function peopleSection(s, ws) {
       const name = firstName((M.people.get(id) || {}).name) || id;
       const c = el('span', 'chip game' + (away.has(id) ? ' away' : '')); c.append(whoLabel(id, name));
       if (away.has(id)) {
-        c.title = 'In the game here, but the plan takes them out: change it in Godot';
+        c.title = 'In the game here, but the plan takes them out: change it in the game';
         c.append(btn('↺', 'x', () => setAway(id, false), `Keep ${name} here`));
       } else {
         c.title = 'In the game in this state';
-        c.append(btn('×', 'x', () => setAway(id, true), `Take ${name} out of here (in the plan; you then change it in Godot)`));
+        c.append(btn('×', 'x', () => setAway(id, true), `Take ${name} out of here (in the plan; you then change it in the game)`));
       }
       row.append(c);
     }
@@ -1335,7 +1353,7 @@ function peopleSection(s, ws) {
     grid.append(row);
   }
   sec.append(grid);
-  sec.append(el('span', 'none', (s.inGame ? 'Grey chips come from the game (talk hotspots and characters drawn in the scene); add the ones you plan. × takes someone out; for a grey chip that is a plan to change in Godot, and ↺ undoes it.' : sts.length ? 'Who you plan to put here: always, or in some states (in states of two groups: when both are on). × takes someone out.' : 'Who you plan to put here. × takes someone out. Give the act groups of states (World settings) to say who is here when.') + (CS ? ' A name opens their sheet in Characters.' : '')));
+  sec.append(el('span', 'none', (s.inGame ? 'Grey chips come from the game (as its connector finds them); add the ones you plan. × takes someone out; for a grey chip that is a plan to change in the game, and ↺ undoes it.' : sts.length ? 'Who you plan to put here: always, or in some states (in states of two groups: when both are on). × takes someone out.' : 'Who you plan to put here. × takes someone out. Give the act groups of states (World settings) to say who is here when.') + (CS ? ' A name opens their sheet in Characters.' : '')));
   return sec;
 }
 
@@ -1448,18 +1466,55 @@ function modalHead(box, title, sub) {
   h.append(t, x); box.append(h);
 }
 
+const tilde = (p) => String(p || '').replace(/^\/home\/[^/]+|^\/Users\/[^/]+|^[A-Za-z]:\\Users\\[^\\]+/, '~');
+const OP_WORDS = { create_scene: 'new scenes', add_exit: 'new exits', remove_exit: 'exits taken out', delete_scene: 'scenes deleted' };
+
+/** World settings › Game: which connector reads it, the game's test scene and, for a framework of its own, the mapping. */
+function linkFields(w) {
+  const wrap = el('div', 'link-fields');
+  const cap = (S.bundle && S.bundle.capabilities) || {};
+  const cons = (S.bundle && S.bundle.connectors) || [];
+  const sel = el('select');
+  const best = (cap.detected || [])[0];
+  { const o = el('option', '', `The best fit${best ? `: ${best.name}` : ''}`); o.value = ''; sel.append(o); }
+  for (const c of cons) { const o = el('option', '', c.name + (c.builds.length ? '' : ' (reads only)')); o.value = c.id; o.title = c.about; sel.append(o); }
+  sel.value = w.link.connector || '';
+  const mapF = el('textarea', 'mono'); mapF.rows = 8; mapF.spellcheck = false;
+  mapF.value = Object.keys(w.link.mapping || {}).length ? JSON.stringify(w.link.mapping, null, 1) : '';
+  const mapErr = el('small', 'err'); mapErr.hidden = true;
+  mapF.addEventListener('input', () => {
+    try { w.link.mapping = mapF.value.trim() ? JSON.parse(mapF.value) : {}; mapErr.hidden = true; } catch (e) { mapErr.hidden = false; mapErr.textContent = `Not JSON yet: ${e.message}`; }
+  });
+  const guess = btn('Guess it from the game', 'btn small', async () => {
+    try {
+      const r = await api('GET', `/api/mapping-guess?path=${encodeURIComponent(w.godot)}`);
+      w.link.mapping = r.mapping; mapF.value = JSON.stringify(r.mapping, null, 1); mapErr.hidden = true;
+      toast(r.evidence.length ? `Guessed from: ${r.evidence.join(' ')}` : 'Nothing to guess from: fill it in.');
+    } catch (e) { toast(e.message); }
+  });
+  const mapBox = el('div'); mapBox.append(field('Mapping', mapF, 'Where the scenes are, what an exit is, the call that changes scene, a template for new scenes (see the Plastico README).'), mapErr, guess);
+  const showMap = () => { mapBox.hidden = sel.value !== 'godot-custom'; };
+  sel.addEventListener('change', () => { w.link.connector = sel.value; showMap(); }); showMap();
+  wrap.append(field('Read by', sel, cap.connector ? `Now: ${cap.connector.name}. ${cap.connector.about || ''}` : 'Which connector reads the game'), mapBox);
+  const st = el('input', 'mono'); st.value = w.link.smoke_test || ''; st.placeholder = 'res://tests/test.tscn';
+  st.addEventListener('input', () => { w.link.smoke_test = st.value.trim(); });
+  wrap.append(field('Test scene', st, cap.smoke && cap.smoke.on ? `Runs headless with ${cap.smoke.command}; pass = exit code 0 and no errors.` : `A scene that tests the game headless, run after a build. ${(cap.smoke && cap.smoke.reason) || ''}`));
+  return wrap;
+}
+
 async function openGodot() {
-  if (!S.world.godot) { openSettings(); toast('Link a Godot project first, here in World settings.'); return; }
+  if (!S.world.godot) { openSettings(); toast('Link a game first, here in World settings.'); return; }
   await flushSave();
   await refresh(false);
   openModal((box) => godotDialog(box));
 }
 
 function godotDialog(box, report) {
-  const b = S.bundle, g = b.game;
-  modalHead(box, 'Build in Godot', `The differences between this plan and ${g ? g.name : 'the game'}. Tick what to build; the rest stays a plan.`);
+  const b = S.bundle, g = b.game, cap = b.capabilities || {}, canBuild = !!(cap.build && cap.build.on);
+  modalHead(box, canBuild ? 'Build into the game' : 'The plan and the game', `The differences between this plan and ${g ? g.name : 'the game'}${cap.connector ? `, as ${cap.connector.name} reads it` : ''}. ${canBuild ? 'Tick what to build; the rest stays a plan.' : ''}`);
   const body = el('div', 'modal-body'); box.append(body);
-  if (!g) { body.append(el('div', 'alert bad', b.game_error || 'This world isn’t linked to a Godot project.')); return; }
+  if (!g) { body.append(el('div', 'alert bad', b.game_error || 'This world isn’t linked to a game.')); return; }
+  if (!canBuild) body.append(el('div', 'alert', `Plastico doesn’t build into this game: ${(cap.build && cap.build.reason) || 'its connector reads it only.'} Make these changes in the game; Plastico reads them back.`));
   if (report) {
     const a = el('div', 'alert good');
     a.append(el('b', '', `Built: ${report.done.length} change${report.done.length === 1 ? '' : 's'}. `), document.createTextNode('The files Plastico touched are backed up, so the whole build can be undone.'));
@@ -1471,11 +1526,11 @@ function godotDialog(box, report) {
       const ul2 = el('ul'); for (const x of report.references.slice(0, 30)) { const li = el('li'); li.append(el('code', '', `${x.file}:${x.line}`), document.createTextNode(` ${x.text}`)); ul2.append(li); } r.append(ul2);
       body.append(r);
     }
-    body.append(el('p', 'note', 'New exits are grey stand-ins in the middle of the picture: open the scenes in Godot and move them where they belong. Then run the game’s test.'));
+    body.append(el('p', 'note', `New exits are stand-ins: open the scenes in the game’s editor and put them where they belong.${cap.smoke && cap.smoke.on ? ' Then run the game’s test.' : ''}`));
   }
-  if (g.editor_open) body.append(el('div', 'alert bad', 'Godot has this project open. Close it (editor and game) before building: Godot would write its own copy of the scenes over the changes.'));
+  if (g.editor_open && canBuild) body.append(el('div', 'alert bad', 'The game’s editor has this project open. Close it (editor and game) before building: it would write its own copy of the scenes over the changes.'));
   const changes = b.changes || [];
-  if (!changes.length) body.append(el('p', 'note', 'Nothing to build: the plan and the game match.'));
+  if (!changes.length && canBuild) body.append(el('p', 'note', 'Nothing to build: the game has what the plan has that its connector can make.'));
   const chosen = new Map(), modes = {};
   const groups = [['create_scene', 'New scenes'], ['add_exit', 'New ways'], ['remove_exit', 'Ways to remove'], ['delete_scene', 'Scenes to delete'], ['manual', 'Change by hand']];
   const wrap = el('div', 'changes');
@@ -1487,7 +1542,7 @@ function godotDialog(box, report) {
     for (const c of list) {
       const row = el('label', 'change' + (c.blocked || op === 'manual' ? ' off' : ''));
       const cb = el('input'); cb.type = 'checkbox';
-      cb.disabled = !!c.blocked || op === 'manual';
+      cb.disabled = !!c.blocked || op === 'manual' || !canBuild;
       cb.checked = !cb.disabled && c.ready;
       chosen.set(c.id, cb);
       const t = el('span'); t.append(document.createTextNode(c.text));
@@ -1496,7 +1551,7 @@ function godotDialog(box, report) {
       if (c.files && c.files.length) t.append(el('span', 'files', c.files.join('  ·  ')));
       if (op === 'remove_exit' || op === 'delete_scene') {
         const sel = el('select');
-        for (const [v, txt] of [['remove', 'Remove the exit hotspots'], ['nowhere', 'Keep the hotspots, leading nowhere']]) { const o = el('option', '', txt); o.value = v; sel.append(o); }
+        for (const [v, txt] of [['remove', 'Remove the exits'], ['nowhere', 'Keep the exits, leading nowhere']]) { const o = el('option', '', txt); o.value = v; sel.append(o); }
         sel.addEventListener('change', () => { modes[c.id] = sel.value; });
         sel.addEventListener('click', (e) => e.preventDefault());
         t.append(sel);
@@ -1507,10 +1562,16 @@ function godotDialog(box, report) {
     sec.append(col); wrap.append(sec);
   }
   body.append(wrap);
+  const po = b.plan_only || [];
+  if (po.length) {       // locks and states: the plan's, not in any file the connector writes
+    const d = el('details', 'plan-only'); d.append(el('summary', '', `Plan only · ${po.length}`));
+    const ul = el('ul'); for (const x of po.slice(0, 200)) ul.append(el('li', '', `${x.text}${x.reason ? ` (${x.reason})` : ''}`)); d.append(ul);
+    body.append(d);
+  }
   const smoke = el('div'); smoke.id = 'smoke-out'; body.append(smoke);
   const foot = el('div', 'modal-foot'); const l = el('div', 'l'), r = el('div', 'r');
   if (b.last_build) l.append(btn('Undo the last build', 'btn small', undoBuild, `Built ${new Date(b.last_build.time).toLocaleString()}`));
-  if (g.has_smoke_test) l.append(btn('Test the game', 'btn small', () => runSmoke(smoke), 'Runs tests/smoke_test.tscn headless (about a minute)'));
+  if (cap.smoke && cap.smoke.on) l.append(btn('Test the game', 'btn small', () => runSmoke(smoke), `Runs ${cap.smoke.scene} headless`));
   const go = btn('Build', 'btn primary', async () => {
     const ids = [...chosen].filter(([, cb]) => cb.checked).map(([id]) => id);
     go.disabled = true; go.textContent = 'Building…';
@@ -1522,7 +1583,8 @@ function godotDialog(box, report) {
   });
   r.append(btn('Close', 'btn', closeModal), go);
   foot.append(l, r); box.append(foot);
-  function upd() { const n = [...chosen.values()].filter((cb) => cb.checked).length; go.textContent = n ? `Build ${n} change${n > 1 ? 's' : ''}` : 'Build'; go.disabled = !n || g.editor_open; }
+  if (!canBuild) go.hidden = true;
+  function upd() { const n = [...chosen.values()].filter((cb) => cb.checked).length; go.textContent = n ? `Build ${n} change${n > 1 ? 's' : ''}` : 'Build'; go.disabled = !n || g.editor_open || !canBuild; }
   upd();
 }
 
@@ -1541,7 +1603,7 @@ async function runSmoke(out) {
     const st = await api('POST', `/api/worlds/${S.wid}/smoke`);
     if (st.error) { out.append(el('div', 'alert bad', st.error)); return; }
   } catch (e) { out.append(el('div', 'alert bad', e.message)); return; }
-  const a = el('div', 'alert', 'Testing the game: importing, then running the smoke test…'); out.append(a);
+  const a = el('div', 'alert', 'Testing the game: importing, then running its test…'); out.append(a);
   clearInterval(S.smokePoll);
   S.smokePoll = setInterval(async () => {
     const st = await api('GET', `/api/worlds/${S.wid}/smoke`).catch(() => null);
@@ -1551,13 +1613,10 @@ async function runSmoke(out) {
     out.textContent = '';
     if (st.error) { out.append(el('div', 'alert bad', st.error)); return; }
     const res = el('div', 'alert ' + (st.passed ? 'good' : 'bad'));
-    res.append(el('b', '', st.passed ? `The game passes: ${st.checks} checks, 0 failed.` : `The test found problems${st.checks != null ? `: ${st.failed} of ${st.checks} checks failed` : ''}${st.errors.length ? `, ${st.errors.length} errors` : ''}.`));
+    res.append(el('b', '', st.passed ? `The game passes its test${st.checks != null ? `: ${st.checks} checks, 0 failed` : ''}.` : `The test found problems${st.checks != null ? `: ${st.failed} of ${st.checks} checks failed` : ''}${st.errors.length ? `, ${st.errors.length} errors` : ''}${st.exit ? ` (exit code ${st.exit})` : ''}.`));
     if (!st.passed) {
-      const undrawn = st.fails.map((f) => (f.match(/^FAIL: (\w+) is drawn for/) || [])[1]);
       if (st.timed_out) res.append(document.createTextNode(' It didn’t finish within 4 minutes: something it waits for never happened, often because a way it walks now leads somewhere else.'));
-      else if (st.fails.length && !st.errors.length && undrawn.every(Boolean)) {
-        res.append(document.createTextNode(` The only failures are pictures: ${[...new Set(undrawn)].join(', ')} ${new Set(undrawn).size > 1 ? 'have' : 'has'} no art for every time of day yet. Expected for new stand-in scenes; it passes once they are drawn.`));
-      } else res.append(document.createTextNode(' Changes to the ways often break checks written for the old ones: ask Claude to update the test or fix the scenes.'));
+      else res.append(document.createTextNode(' Changes to the ways often break checks written for the old ones: update the test, or fix the scenes (an agent can help with either).'));
       const log = el('div', 'log', [...st.fails, ...st.errors].slice(0, 60).join('\n') || st.log_tail.join('\n'));
       out.append(res, log); return;
     }
@@ -1568,24 +1627,26 @@ async function runSmoke(out) {
 async function openSettings() {
   const w = JSON.parse(JSON.stringify(S.world));
   let projects = [];
-  try { projects = (await api('GET', '/api/godot-projects')).projects; } catch { /* offline */ }
+  try { projects = (await api('GET', '/api/games')).games; } catch { /* offline */ }
   openModal((box) => {
     modalHead(box, 'World settings', 'Saved when you press Save; Undo goes back.');
     const body = el('div', 'modal-body'); box.append(body);
     const name = el('input'); name.value = w.name; if (!CS) body.append(field('Name', name));
     const proj = el('select');
     { const o = el('option', '', 'Not linked: a plan only'); o.value = ''; proj.append(o); }
-    for (const p of projects) { const o = el('option', '', `${p.name} (${p.path.replace(/^\/home\/[^/]+/, '~')})`); o.value = p.path; proj.append(o); }
+    for (const p of projects) { const o = el('option', '', `${p.name} (${tilde(p.path)})`); o.value = p.path; proj.append(o); }
     if (w.godot && !projects.some((p) => p.path === w.godot)) { const o = el('option', '', w.godot); o.value = w.godot; proj.append(o); }
     { const o = el('option', '', 'Another folder…'); o.value = '__other'; proj.append(o); }
     proj.value = w.godot || '';
-    const other = el('input', 'mono'); other.placeholder = '/home/you/Projects/my-game'; other.hidden = true;
+    const other = el('input', 'mono'); other.placeholder = 'The game’s folder'; other.hidden = true;
     proj.addEventListener('change', () => { other.hidden = proj.value !== '__other'; });
-    const pf = field('Godot project', proj, 'Linked, Plastico reads its scenes and exits (a new scene in the game shows up here by itself) and can build the plan there.'); pf.append(other); body.append(pf);
+    const pf = field('Game', proj, 'Linked, Plastico reads its scenes and the ways between them (a new scene in the game shows up here by itself), and builds the plan into it where its connector knows how.'); pf.append(other); body.append(pf);
+    w.link = w.link || { connector: '', smoke_test: '', mapping: {} };
+    if (w.godot) body.append(linkFields(w));
     const linked = !!w.godot;
     const gamePhases = (S.bundle && S.bundle.game && S.bundle.game.phases) || [];
     let startSel = null;
-    if (linked) body.append(el('p', 'none', `The start comes from the game: ${(S.M.scenes.get(w.start) || {}).name || '?'}.${gamePhases.length ? ` The game’s phases (${gamePhases.join(', ')}) are a group of states of every act.` : ''}`));
+    if (linked && S.bundle.game && S.bundle.game.start) body.append(el('p', 'none', `The start comes from the game: ${(S.M.scenes.get(w.start) || {}).name || '?'}.${gamePhases.length ? ` The game’s states (${gamePhases.join(', ')}) are a group of states of every act.` : ''}`));
     w.groups = w.groups || [];
     // a state taken away (or a group from an act): nothing points at it any more there (a step in Puzzle
     // Charts that names it counts as any state; a chart naming it is active in every state of that group)
@@ -1739,7 +1800,7 @@ async function openSettings() {
 
 async function openNewWorld() {
   let projects = [];
-  try { projects = (await api('GET', '/api/godot-projects')).projects; } catch { /* offline */ }
+  try { projects = (await api('GET', '/api/games')).games; } catch { /* offline */ }
   openModal((box) => {
     modalHead(box, 'New world', 'A new game, or a part of one you want to plan apart from the rest.');
     const body = el('div', 'modal-body'); box.append(body);
@@ -1747,7 +1808,7 @@ async function openNewWorld() {
     const proj = el('select');
     { const o = el('option', '', 'Start empty: a plan only'); o.value = ''; proj.append(o); }
     for (const p of projects) { const o = el('option', '', `Read the scenes of ${p.name}`); o.value = p.path; proj.append(o); }
-    body.append(field('Start from', proj, 'Linked to a Godot project, the world shows its scenes and exits and can build into it. You can link it later.'));
+    body.append(field('Start from', proj, 'Linked to a game, the world shows its scenes and the ways between them, and can build into it where its connector knows how. You can link it later.'));
     const foot = el('div', 'modal-foot'); const r = el('div', 'r');
     const go = btn('Create', 'btn primary', async () => {
       go.disabled = true;
@@ -1771,6 +1832,7 @@ function showAct(a, announce = true) {
   S.ui.act = a;
   if (announce && CS && CS.setAct) CS.setAct(a);
   renderPhases();          // the state buttons are the act's
+  renderHeader();
 }
 const onScreen = () => { try { return !window.frameElement || !window.frameElement.hidden; } catch { return true; } };
 
@@ -1802,12 +1864,12 @@ async function refresh(say) {
   if (!S.wid) return;
   if (S.dirty || S.saving) await flushSave();
   try {
-    const b = await api('GET', `/api/worlds/${S.wid}`);
+    const b = say ? await api('POST', `/api/worlds/${S.wid}/refresh`) : await api('GET', `/api/worlds/${S.wid}`);
     const before = JSON.stringify([S.bundle.game && S.bundle.game.exits, S.bundle.game && Object.keys(S.bundle.game.scenes), S.rev, chartKey(S.bundle.charts)]);
     const after = JSON.stringify([b.game && b.game.exits, b.game && Object.keys(b.game.scenes), b.world.rev, chartKey(b.charts)]);
     if (before !== after || say) { const sel = S.sel; applyBundle(b, {}); S.sel = sel; derive(); renderPhases(); renderInspector(); refreshHighlight(); }
-    else { S.bundle.changes = b.changes; S.bundle.last_build = b.last_build; S.bundle.game = b.game; }
-    if (say) toast(b.game ? `Read ${b.game.name} again: ${Object.keys(b.game.scenes).length} scenes, ${b.game.exits.filter((e) => e.to).length} exits.` : 'Reloaded.');
+    else { for (const k of ['changes', 'last_build', 'game', 'capabilities', 'plan_only']) S.bundle[k] = b[k]; }
+    if (say) toast(b.game ? `Read ${b.game.name} again: ${Object.keys(b.game.scenes).length} scenes, ${b.game.exits.filter((e) => e.to).length} exits.${(b.merged || []).length ? ' ' + b.merged.join(' ') : ''}` : (b.game_error || 'Reloaded.'));
   } catch (e) { if (say) toast(e.message); }
 }
 function chartKey(c) { return c && c.charts ? c.charts.map((x) => [x.id, x.name, x.act, x.states, x.nodes, x.edges]) : null; }
@@ -1871,6 +1933,13 @@ function keyOn(on) { $('#keycard').hidden = !on; $('#z-key').setAttribute('aria-
 $('#z-key').addEventListener('click', (e) => { e.stopPropagation(); keyOn($('#keycard').hidden); });
 document.addEventListener('pointerdown', (e) => { if (!$('#keycard').hidden && !(e.target.closest && e.target.closest('#z-key, #keycard'))) keyOn(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#keycard').hidden) keyOn(false); });
+// inside Cassetto the stage's hint is one line; the whole of it is in the key
+if (CS) {
+  const how = $('#hint').textContent.split(' · ').map((t) => t.charAt(0).toUpperCase() + t.slice(1));
+  $('#hint').textContent = 'Double-click the ground to add a scene · drag a scene’s dot onto another to join them · Key for the rest';
+  const ul = el('ul', 'how'); for (const t of how) ul.append(el('li', '', t));
+  $('#keycard').insertBefore(el('h3', 'how-h', 'With the mouse'), $('#keycard p')); $('#keycard').insertBefore(ul, $('#keycard p'));
+}
 $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') closeModal(); });
 function toggleTop() { S.ui.top = !S.ui.top; $('#z-top').setAttribute('aria-pressed', S.ui.top); view.setTop(S.ui.top); }
 
@@ -1976,6 +2045,13 @@ if (CS) {
         const a = t.add.act;
         if (a && a !== S.ui.act && S.world.acts.some((x) => x.id === a)) { showAct(a); select(null); renderSide(); renderView(); view.fit(); }
         if ($('#modal').hidden) openAddScene();
+        return;
+      }
+      if (t.way && t.way.from && t.way.to) {        // a way, from an agent: picked and in view
+        const sc = S.M && S.M.scenes.get(t.way.from);
+        if (sc && S.ui.act !== 'all' && sc.act !== S.ui.act) { showAct(sc.act); renderSide(); renderView(); }
+        if (S.M && S.M.pairs.has(model.pairKey(t.way.from, t.way.to))) { select({ type: 'pair', key: model.pairKey(t.way.from, t.way.to) }); view.focus(t.way.from); }
+        else toast(`There’s no way from ${t.way.from} to ${t.way.to} in this world.`);
         return;
       }
       if (t.act && !t.scene) {

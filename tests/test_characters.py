@@ -108,7 +108,9 @@ def test_a_new_id_reaches_the_world_the_steps_the_sheet_and_the_relations(core, 
     ch = _setup(core, home)
     ch.write("elda", {"role": "Informant"})
     ch.write("grondo", {"relations": [{"to": "elda", "kind": "friend of"}]})
-    r = ch.change_id("elda", "Elda Vendor")
+    with pytest.raises(ValueError, match="can't be a character's id"):     # refused, not tidied into another id
+        ch.change_id("elda", "Elda Vendor")
+    r = ch.change_id("elda", "elda_vendor")
     assert r == {"id": "elda_vendor", "steps": 2, "charts": 1}
     w = _world(core)
     assert {"id": "elda_vendor", "name": "Elda, the vendor"} in w["people"]
@@ -181,7 +183,9 @@ def test_the_game_s_figures_and_conversations_are_read(core, home):
     assert dlg["file"] == "shopkeeper.json" and dlg["lines"] == 2 and dlg["sample"] == ["Hello.", "Keys."]
     assert dlg["topics"] == [{"text": "What do you sell?", "if": []}, {"text": "The key?", "if": ["met"]}]
     assert dlg["sets"] == ["asked", "met"] and dlg["needs"] == ["met"] and dlg["gives"] == ["key"] and dlg["speakers"] == ["player"]
-    assert shop["where"] == {}       # the world has none of the game's scenes yet: Plastico adds them when it saves
+    # the game was read when the project opened: its scenes are in the world, and the shop has the shopkeeper
+    assert shop["where"] == {"1": {"day": ["shop"], "night": ["shop"]}}
+    assert any("characters/shopkeeper/" in f for f in shop["found_in_game"])
     ghost = next(c for c in cast["characters"] if c["id"] == "ghost")
     assert ghost["in_game"] and not ghost["in_world"] and not ghost["dialogues"]
     # adding them to the world keeps the game's id

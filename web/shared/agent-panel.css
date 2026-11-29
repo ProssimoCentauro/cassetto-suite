@@ -1,43 +1,18 @@
-/* The agent panel (agent-panel.js). It uses the tokens every module page defines (--ink, --surface, --line…),
-   so it follows each page's theme, light, dark and black. */
+/* The agent panel (agent-panel.js), in the shell's dock. It uses the suite's tokens (--ink, --surface, --line…),
+   so it follows the theme, light, dark and black. */
 :root{--ag-accent:var(--accent,#C2410C);--ag-ok:var(--ok,#15766A);--ag-warn:var(--warn,#B7791F)}
 
-/* --- where it goes: under the inspector (Plastico, Puzzle Charts) --- */
-.ag-split{grid-area:insp;display:flex;flex-direction:column;min-height:0;min-width:0;--ag-share:.5}
-.ag-split>.insp{flex:calc(1 - var(--ag-share)) 1 0;min-height:96px}
-.ag-split>.ag-panel{flex:var(--ag-share) 1 0;min-height:150px}
-.ag-folded .ag-split>.insp{flex:1 1 0}
-.ag-folded .ag-split>.ag-panel{flex:0 0 auto;min-height:0}
-.ag-handle{flex:none;height:12px;cursor:row-resize;position:relative;touch-action:none;outline:none}
-.ag-handle::after{content:"";position:absolute;left:50%;top:50%;width:36px;height:4px;margin:-2px 0 0 -18px;border-radius:2px;background:var(--line);opacity:0;transition:opacity .15s}
-.ag-split:hover .ag-handle::after,.ag-handle:focus-visible::after,.ag-handle.on::after{opacity:1}
-.ag-handle.on::after,.ag-handle:focus-visible::after{background:var(--ink-2)}
-.ag-folded .ag-handle{cursor:default;pointer-events:none}
-
-/* --- a column of its own (Characters) --- */
-.ag-has-col .app{flex-direction:row}
-.ag-has-col .app>.work{flex:1;min-width:0}
-.ag-col{--ag-w:360px;width:var(--ag-w);flex:none;display:flex;position:relative;min-height:0;border-left:1px solid var(--line);background:var(--surface)}
-.ag-col>.ag-panel{flex:1;min-width:0}
-.ag-has-col .ag-head{height:51px}
-.ag-col{transition:width .18s ease}
-.ag-col:has(.ag-edge.on){transition:none}
+/* --- where it goes: the shell's dock, a column on the right of the window, in every module --- */
+.ag-dock{--ag-w:380px;width:var(--ag-w);flex:none;display:flex;position:relative;min-height:0;border-left:1px solid var(--line);background:var(--surface)}
+.ag-dock>.ag-panel{flex:1;min-width:0}
 .ag-edge{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:2;touch-action:none;outline:none}
 .ag-edge:hover,.ag-edge.on,.ag-edge:focus-visible{background:linear-gradient(90deg,transparent 3px,var(--line) 3px,var(--line) 5px,transparent 5px)}
-.ag-has-col.ag-folded .ag-col{width:44px}
-.ag-has-col.ag-folded .ag-edge{display:none}
-.ag-has-col.ag-folded .ag-col .ag-head{flex-direction:column;height:auto;padding:10px 0;gap:10px;border-bottom:0}
-.ag-has-col.ag-folded .ag-col .ag-who{flex-direction:column;gap:10px}
-.ag-has-col.ag-folded .ag-col .ag-who-line{writing-mode:vertical-rl;transform:rotate(180deg)}
-.ag-has-col.ag-folded .ag-col .ag-model,.ag-has-col.ag-folded .ag-col .ag-state,.ag-has-col.ag-folded .ag-col .ag-tools>:not(.ag-fold){display:none}
-.ag-has-col.ag-folded .ag-col .ag-tools{flex-direction:column}
+.ag-edge.on,.ag-edge:focus-visible{background:linear-gradient(90deg,transparent 3px,var(--ink-2) 3px,var(--ink-2) 5px,transparent 5px)}
 
 /* --- the panel --- */
 .ag-panel{display:flex;flex-direction:column;overflow:hidden;min-height:0;background:var(--surface);font:400 13px/1.45 var(--f-ui);color:var(--ink)}
-.ag-panel.folded .ag-list,.ag-panel.folded .ag-foot{display:none}
 .ag-panel svg{width:15px;height:15px;flex:none}
 .ag-head{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 6px 0 10px;border-bottom:1px solid var(--line-2);user-select:none}
-.ag-panel.folded .ag-head{border-bottom:0}
 .ag-who{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
 .ag-who-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
 .ag-who-line{display:flex;align-items:baseline;gap:6px;min-width:0}
@@ -122,7 +97,7 @@
 .ag-tool.bare summary{cursor:default}
 .ag-tool-body{padding:4px 0 8px 21px;display:flex;flex-direction:column;gap:5px}
 .ag-loc{font:400 11px/1.35 var(--f-mono);color:var(--muted)}
-.ag-label{font:600 10px/1.2 var(--f-ui);letter-spacing:.11em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+.ag-label{font:600 11.5px/1.2 var(--f-ui);color:var(--muted);margin-top:2px}
 .ag-pre{margin:0;font:400 11.5px/1.45 var(--f-mono);white-space:pre-wrap;background:var(--surface-2);border-radius:5px;padding:6px 8px;max-height:200px;overflow:auto;color:var(--ink-2)}
 .ag-pre.tall{max-height:60vh}
 .ag-diff pre{margin:3px 0 0;font:400 11.5px/1.45 var(--f-mono);background:var(--surface-2);border-radius:5px;padding:5px 0;max-height:260px;overflow:auto}
@@ -224,7 +199,7 @@
 .ag-modal-body{overflow:auto;padding:0 18px 16px;display:flex;flex-direction:column;gap:18px}
 .ag-modal-body p{margin:0}
 .ag-sec{display:flex;flex-direction:column;gap:8px}
-.ag-sec h3{margin:0;font:600 10px/1.2 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.ag-sec h3{margin:0;font:600 13px/1.2 var(--f-ui);color:var(--ink)}
 .ag-agents,.ag-mcps,.ag-found{display:flex;flex-direction:column;gap:2px}
 .ag-agent,.ag-mcp{display:flex;align-items:flex-start;gap:9px;padding:7px 8px;border-radius:7px;cursor:pointer}
 .ag-mcp{align-items:center}
@@ -244,24 +219,4 @@
 .ag-check input{margin-top:3px;accent-color:var(--ink)}
 .ag-modal-foot{display:flex;justify-content:flex-end;gap:6px;position:sticky;bottom:-16px;background:var(--surface);padding:10px 0 2px;margin-top:-6px;border-top:1px solid var(--line-2)}
 
-/* --- narrow: a button opens the agent over the page --- */
-.ag-fab{display:none;position:fixed;right:16px;bottom:16px;z-index:30;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:var(--shadow);cursor:pointer;place-items:center}
-.ag-fab svg{width:18px;height:18px}
-.ag-sheet .ag-fab{background:var(--ink);color:var(--surface);border-color:var(--ink)}
-@media (max-width:719px){
-  .ag-has-split .ag-split{display:contents}
-  .ag-has-split .ag-handle{display:none}
-  .ag-has-split .ag-split>.ag-panel{display:none}
-  .ag-has-split.ag-sheet .ag-split>.ag-panel{display:flex;position:fixed;z-index:25;right:12px;top:12px;bottom:66px;width:min(420px,calc(100% - 24px));box-shadow:var(--shadow);border-color:var(--line)}
-  .ag-has-split .ag-fab{display:grid}
-  .ag-has-split .ag-panel.folded .ag-list,.ag-has-split .ag-panel.folded .ag-foot{display:flex}
-  .ag-has-split .ag-fold{display:none}
-}
-@media (max-width:899px){
-  .ag-has-col .ag-col{display:none}
-  .ag-has-col.ag-sheet .ag-col{display:flex;position:fixed;z-index:25;right:0;top:0;bottom:0;width:min(420px,100%);box-shadow:var(--shadow)}
-  .ag-has-col .ag-edge,.ag-has-col .ag-fold{display:none}
-  .ag-has-col .ag-fab{display:grid}
-  .ag-has-col .ag-panel.folded .ag-list,.ag-has-col .ag-panel.folded .ag-foot{display:flex}
-}
-@media (prefers-reduced-motion:reduce){.ag-dot.starting,.ag-dot.busy,.ag-spin,.ag-mark svg,.ag-dots{animation:none}.ag-col{transition:none}.ag-handle::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.ag-spin,.ag-mark svg,.ag-dots{animation:none}}

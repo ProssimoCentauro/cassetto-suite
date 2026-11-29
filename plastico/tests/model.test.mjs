@@ -79,7 +79,7 @@ test('someone the game puts in a scene can be taken out of it in the plan', () =
   w.scenes[1].away = { day: ['amy'] };
   M = model.derive(w, game, null);
   assert.ok(!heads(M).includes('In two places'));
-  assert.ok(heads(M).includes('To change in Godot'));
+  assert.ok(heads(M).includes('To change in the game'));
   assert.deepEqual(model.peopleAt(M, M.scenes.get('b'), 'day'), []);
 });
 

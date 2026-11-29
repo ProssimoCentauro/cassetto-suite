@@ -92,20 +92,46 @@
         setState: (g, st) => setState(g, st, id),
         error: (msg) => toast(msg, 'bad'),
         settings: (pane) => openSettings(pane || 'keys'),
-        // the agent panel (/shared/agent-panel.js) draws the same conversation in every module: what it keeps
-        // between them (open or folded, its size, what is being written) lives here
-        agentUi: {
-          get: () => ({ ...S.agentUi }),
-          set(patch) {
-            Object.assign(S.agentUi, patch || {});
-            const { draft, ...keep } = S.agentUi; lsSet('cassetto:agent-ui', JSON.stringify(keep));
-            for (const mid of S.links.keys()) if (mid !== id) emitTo(mid, 'agent.ui', { ...S.agentUi });
-          },
-        },
       };
     },
     flushAll,
   };
+  // The agent panel (/shared/agent-panel.js) lives in the shell's dock, beside every module: its link is this one.
+  // It follows the module on screen ("module" event), the act, the states and the project's events.
+  const shellSubs = new Map();
+  function emitShell(type, ev) { for (const key of [type, '*']) for (const fn of shellSubs.get(key) || []) { try { fn(ev); } catch (e) { console.error(e); } } }
+  window.cassetto = {
+    embedded: true,
+    get module() { return S.active || ''; },
+    project, api,
+    on(type, fn) { if (!shellSubs.has(type)) shellSubs.set(type, new Set()); shellSubs.get(type).add(fn); return () => shellSubs.get(type).delete(fn); },
+    navigate: (mod, target) => show(mod, target),
+    act: () => S.act,
+    error: (msg) => toast(msg, 'bad'),
+    // what the panel keeps (open or hidden, its width, what is being written)
+    agentUi: {
+      get: () => ({ ...S.agentUi }),
+      set(patch) {
+        Object.assign(S.agentUi, patch || {});
+        const { draft, ...keep } = S.agentUi; lsSet('cassetto:agent-ui', JSON.stringify(keep));
+        renderAgent();
+      },
+    },
+  };
+  const agentOpen = () => S.agentUi.open === true;      // hidden until asked for: the work gets the room
+  function renderAgent() {
+    const on = !!project();
+    $('#btn-agent').hidden = !on;
+    $('#btn-agent').setAttribute('aria-pressed', String(on && agentOpen()));
+    $('#agent-dock').hidden = !on || !agentOpen();
+  }
+  function toggleAgent(open) {
+    if (!project()) return false;
+    window.cassetto.agentUi.set({ open: open == null ? !agentOpen() : open });
+    emitShell('agent.ui', { ...S.agentUi });
+    return true;
+  }
+  $('#btn-agent').addEventListener('click', () => toggleAgent());
   // The act on screen, one for the whole suite: Plastico's act and the act of the chart open in Puzzle
   // Charts ("all": every act). A module that changes it tells the others ("act" event). `follow` is for a
   // chart being opened: it moves the act along, but doesn't narrow "every act" down to one.
@@ -115,6 +141,7 @@
     S.act = a;
     if (project()) lsSet(`cassetto:act:${project().id}`, a);
     for (const id of S.links.keys()) if (id !== from) emitTo(id, 'act', { act: a });
+    emitShell('act', { act: a });
     renderTree(); reportScreen();
   }
   // The state on screen of a group of states (Weather: rain; Story: after the fallout), one for the whole suite
@@ -126,6 +153,7 @@
     if (st) S.states[group] = st; else delete S.states[group];
     if (project()) lsSet(`cassetto:states:${project().id}`, JSON.stringify(S.states));
     for (const id of S.links.keys()) if (id !== from) emitTo(id, 'state', { group, state: st });
+    emitShell('state', { group, state: st });
     renderTree(); reportScreen();
   }
   const treeGroups = () => (S.tree && S.tree.cat && S.tree.cat.groups) || [];
@@ -161,6 +189,7 @@
     renderTabs();
     if (prev && prev !== id) emitTo(prev, 'deactivate', {});
     emitTo(id, 'activate', {});
+    if (prev !== id) emitShell('module', { module: id });
     if (target) { S.pendingNav.set(id, target); deliverNav(id); }
     try { f.contentWindow && f.contentWindow.focus(); } catch (e) { /* not ready */ }
     reportScreen();
@@ -193,7 +222,8 @@
   }
   const SUITE = {
     'suite.settings': () => { if (S.settings) closeModal(); else openSettings(); },
-    'suite.agent': () => { if (!project() || !S.active) return false; emitTo(S.active, 'agent.focus', {}); return true; },
+    'suite.agent': () => { if (!project()) return false; emitShell('agent.focus', {}); return true; },
+    'suite.agentPanel': () => toggleAgent(),
     'suite.shortcuts': () => openSettings('keys'),
     'suite.tree': () => toggleTree(),
     'suite.find': () => (project() ? focusFind() : false),
@@ -236,7 +266,7 @@
       b.append(icon(ICONS[m.id] || ICONS.plastico), document.createTextNode(m.title));
       if ((S.statuses.get(m.id) || {}).state === 'err') b.append(el('span', 'bad'));
       const k = K.label(`suite.go.${m.id}`);
-      if (k && lsGet('cassetto:tabkeys') !== 'off') b.append(el('kbd', '', k));
+      if (k && lsGet('cassetto:tabkeys') === 'on') b.append(el('kbd', '', k));
       b.title = k ? `${m.title} (${k})` : m.title;
       b.addEventListener('click', () => show(m.id));
       t.append(b);
@@ -244,13 +274,14 @@
   }
   function renderStatus() {
     const st = $('#status'), tx = $('#status-text');
+    st.hidden = !project() && !S.down;
     if (S.down) { st.dataset.s = 'err'; tx.textContent = 'Not connected'; st.title = 'Cassetto’s server isn’t answering. It will keep trying.'; renderTabs(); return; }
     const all = [...S.statuses.entries()];
     const bad = all.filter(([, s]) => s.state === 'err'), busy = all.filter(([, s]) => s.state === 'busy' || s.state === 'dirty');
     if (bad.length) { st.dataset.s = 'err'; tx.textContent = `Not saved: ${bad.map(([id]) => titleOf(id)).join(', ')}`; }
     else if (busy.length) { st.dataset.s = 'busy'; tx.textContent = 'Saving'; }
     else { st.dataset.s = 'ok'; tx.textContent = project() ? 'Saved' : 'Ready'; }
-    st.title = all.map(([id, s]) => `${titleOf(id)}: ${s.text || s.state}`).join('\n');
+    st.title = all.length ? all.map(([id, s]) => `${titleOf(id)}: ${s.text || s.state}`).join('\n') : 'Every change is saved as you make it';
     renderTabs();
   }
   // a development build (0.2.0.dev1) is a test version: it says so in the bar, the title and Settings
@@ -266,16 +297,17 @@
     const puz = modules().find((m) => m.id === 'puzzles');
     const missing = p && puz && puz.summary ? puz.summary.missing || 0 : 0;
     const lb = $('#btn-links'); lb.hidden = !missing; lb.className = 'chip warn';
-    lb.textContent = ''; lb.append(el('span', 'd'), document.createTextNode(`${missing} broken link${missing === 1 ? '' : 's'}`));
+    lb.textContent = ''; lb.append(el('span', 'd'), el('span', 'chip-t', `${missing} broken link${missing === 1 ? '' : 's'}`));
     lb.title = 'Puzzle steps placed in scenes or with characters the world doesn’t have';
     const g = $('#btn-godot'), gs = S.godot;
     g.hidden = !p || !gs || !gs.linked;
     if (gs && gs.linked) {
       g.className = 'chip' + (gs.found ? '' : ' bad'); g.textContent = '';
-      g.append(el('span', 'd'), document.createTextNode(gs.found ? `Godot: ${gs.name}` : 'Godot project missing'));
-      g.title = gs.found ? `Linked to ${home(gs.path)}${gs.editor_open ? ' (open in Godot now)' : ''}` : gs.problem || '';
+      g.append(el('span', 'd'), el('span', 'chip-t', gs.found ? `Game: ${gs.name}` : 'Linked game missing'));
+      g.setAttribute('aria-label', gs.found ? `Game: ${gs.name}` : 'Linked game missing');
+      g.title = gs.found ? `Linked to ${home(gs.path)}, read by ${(gs.connector || {}).name || 'its connector'}${gs.editor_open ? ' (open in its editor now)' : ''}` : gs.problem || '';
     }
-    renderTabs(); renderStatus();
+    renderTabs(); renderStatus(); renderAgent();
   }
   async function renderWelcome() {
     const w = $('#welcome'); w.hidden = !!project(); $('#frames').hidden = !project();
@@ -322,7 +354,7 @@
     }
     renderHead(); renderWelcome();
   }
-  async function loadGodot() { try { S.godot = await api('GET', '/api/core/godot'); } catch (e) { S.godot = null; } renderHead(); }
+  async function loadGodot() { try { S.godot = await api('GET', '/api/core/game'); } catch (e) { S.godot = null; } renderHead(); }
   function refreshSoon() {
     clearTimeout(S.refsTimer);
     S.refsTimer = setTimeout(async () => { try { const st = await api('GET', '/api/core/state'); if (S.state && st.project && project() && st.project.path === project().path) { S.state = st; renderHead(); } } catch (e) { /* offline */ } }, 400);
@@ -373,8 +405,13 @@
     else if (ev.type === 'project.renamed') { if (S.state && S.state.project) S.state.project.name = ev.data.name; renderHead(); loadTreeSoon(); }
     else if (ev.type === 'world.changed') { refreshSoon(); loadGodot(); loadTreeSoon(); }
     else if (ev.type.endsWith('.changed')) { refreshSoon(); loadTreeSoon(); }
-    else if (ev.type === 'agent.show' && ev.data && ev.data.module) { show(ev.data.module, ev.data.target || null); }
+    else if (ev.type === 'agent.show' && ev.data && ev.data.module) {
+      if (ev.data.act) setAct(ev.data.act, 'shell');
+      for (const [g, st] of Object.entries(ev.data.states || {})) setState(g, st, 'shell');
+      show(ev.data.module, ev.data.target && Object.keys(ev.data.target).length ? ev.data.target : null);
+    }
     for (const id of S.links.keys()) emitTo(id, ev.type, ev);
+    emitShell(ev.type, ev);
   }
   setInterval(() => { api('POST', '/api/core/heartbeat').catch(() => {}); }, 10000);
   api('POST', '/api/core/heartbeat').catch(() => {});
@@ -717,7 +754,8 @@
     const chartLeaf = (q, cid, depth) => {
       const c = charts.get(cid);
       const here = (q.charts_from_steps || {})[cid] || 0;
-      const n = treeNode(`chart:${q.id}:${cid}`, 'chart' + (c ? '' : ' missing') + (c && offNow(c) ? ' off' : '') + (sel.chart === cid ? ' sel' : ''), IC.chart,
+      // the chart picked shows as picked under its act; here, under each scene it has steps in, it is only marked
+      const n = treeNode(`chart:${q.id}:${cid}`, 'chart' + (c ? '' : ' missing') + (c && offNow(c) ? ' off' : '') + (sel.chart === cid ? ' echo' : ''), IC.chart,
         c ? c.name : 'Missing chart', c ? (here || null) : null, depth, null, false,
         () => { if (!c) { toast('That chart isn’t in the project any more: take it off the scene in Plastico.', 'bad'); return; } treeSelect({ chart: cid }); show('puzzles', { chart: cid }); },
         c ? `${c.name} · act ${c.act} · ${here ? `${plural(here, 'step')} in ${q.name}, of ${stepsOf(c)}` : `pinned to ${q.name}, no steps there yet`}${stuckNote(c)}${offNote(c)}` : `Chart ${cid} was deleted`,
@@ -868,7 +906,7 @@
       box.append(mi('Rename…', project().name, openRename));
       box.append(mi('Export the project…', 'The whole project in one .cassetto file, to keep or send', openExport));
       box.append(mi('Import puzzle charts…', 'From the Puzzle Charts page’s “Copy as JSON”, or a file', openImport));
-      box.append(mi('About this project', 'Its folder, format, modules and the link to Godot', openInfo));
+      box.append(mi('About this project', 'Its folder, format, modules and the linked game', openInfo));
       box.append(el('div', 'mi-sep'));
       box.append(mi('Close the project', '', closeProject));
     }
@@ -911,7 +949,7 @@
     for (const f of S.frames.values()) { try { f.contentWindow.CassettoTheme.apply(t); } catch (e) { /* not loaded yet */ } }
     renderTheme();
   }
-  function renderTheme() { $('#theme-name').textContent = THEMES[window.CassettoTheme.get()][0]; }
+  function renderTheme() { const t = `Theme: ${THEMES[window.CassettoTheme.get()][0]}`; $('#btn-theme').title = t; $('#btn-theme').setAttribute('aria-label', t); }
   window.addEventListener('storage', (e) => { if (e.key === 'cassetto:theme') renderTheme(); });
   menu($('#btn-theme'), $('#menu-theme'), (box) => {
     box.append(el('div', 'mi-head', 'Theme'));
@@ -998,7 +1036,7 @@
       list.textContent = '';
       for (const x of d.dirs) {
         const b = el('button'); b.type = 'button'; b.append(icon(FOLDER), document.createTextNode(x.name));
-        if (x.project) b.append(el('span', 'tag p', 'Cassetto project')); else if (x.godot) b.append(el('span', 'tag', 'Godot project'));
+        if (x.project) b.append(el('span', 'tag p', 'Cassetto project')); else if (x.godot) b.append(el('span', 'tag', 'Godot game'));
         b.addEventListener('click', () => go(x.path));
         b.addEventListener('dblclick', () => { if (kind === 'project' && x.project) onPick(x.path); });
         list.append(b);
@@ -1016,9 +1054,9 @@
   }
 
   async function openNew() {
-    let worlds = [], games = [];
+    let worlds = [], games = [], found = { searched: [], stopped: '' };
     try { worlds = (await api('GET', '/api/core/plastico-worlds')).worlds; } catch (e) { /* none */ }
-    try { games = (await api('GET', '/api/core/godot-games')).games; } catch (e) { /* none */ }
+    try { found = await api('GET', '/api/core/games'); games = found.games; } catch (e) { /* none */ }
     const base = (S.state && S.state.app.projects_dir) || '~/Cassetto';
     openModal((box) => {
       head(box, 'New project', 'A folder for one game: its world (Plastico), its puzzles (Puzzle Charts) and its characters.');
@@ -1036,17 +1074,17 @@
         const d = el('div'); d.append(el('b', '', title), el('small', '', sub)); if (more) { more.classList.add('more'); d.append(more); }
         l.append(r, d); choices.append(l); return r;
       };
-      radio('empty', 'An empty plan', 'Sketch the world and its puzzles first. You can link a Godot game later.');
-      // the games found in ~/Desktop/Projects, to pick from; "Another folder…" for one somewhere else
+      radio('empty', 'An empty plan', 'Sketch the world and its puzzles first. You can link a game later.');
+      // the games found in the folders set in Settings › Games, to pick from; "Another folder…" for one elsewhere
       const gs = el('select');
       for (const g of games) { const o = el('option', '', `${g.name} · ${home(g.path)}`); o.value = g.path; gs.append(o); }
       const otherGame = el('option', '', 'Another folder…'); otherGame.value = ''; gs.append(otherGame);
       gs.hidden = !games.length;
       const godot = pathInput('', 'folder'); godot.hidden = !!games.length;
       const gbox = el('div'); gbox.append(gs, godot);
-      const godotRadio = radio('godot', 'A Godot game', games.length
-        ? 'Read its scenes, exits and characters (it isn’t changed until you build). These are the games in ~/Desktop/Projects.'
-        : 'Read its scenes, exits and characters (it isn’t changed until you build).', gbox);
+      const lookedIn = (found.searched || []).map(home).join(', ');
+      const godotRadio = radio('godot', 'A game', `Read its scenes, exits and characters (it isn’t changed until you build). ${games.length
+        ? `These are the games found in ${lookedIn}` : `No games found in ${lookedIn || 'your folders'}`}${found.stopped ? ` (${found.stopped})` : ''}: Settings › Games says where to look.`, gbox);
       const gameName = () => { const g = games.find((x) => x.path === gs.value); return g ? g.name : ''; };
       const nameFromGame = () => {   // a project named after the game, unless a name was typed
         if (name.value.trim() && !name.dataset.fromGame) return;
@@ -1070,7 +1108,7 @@
       const go = btn('Create', 'btn primary', async () => {
         const how = (box.querySelector('input[name=start]:checked') || {}).value;
         const start = {};
-        if (how === 'godot') { const gpath = gs.value || godot.input.value.trim(); if (!gpath) { err.hidden = false; err.textContent = 'Choose the Godot game’s folder.'; return; } start.plastico = { godot: gpath }; }
+        if (how === 'godot') { const gpath = gs.value || godot.input.value.trim(); if (!gpath) { err.hidden = false; err.textContent = 'Choose the game’s folder.'; return; } start.plastico = { godot: gpath }; }
         if (how === 'world') {
           const file = ws.value || wfile.input.value.trim();
           if (!file) { err.hidden = false; err.textContent = 'Choose the world file.'; return; }
@@ -1212,13 +1250,21 @@
       const ul = el('ul', 'caps');
       for (const i of S.state.interfaces) { const li = el('li'); li.append(el('span', 'st works', titleOf(i.owner))); const t = el('span'); t.append(el('b', '', i.name + ' '), document.createTextNode(i.doc)); li.append(t); ul.append(li); }
       body.append(ul);
-      body.append(el('h3', 'sec-h', 'Godot'));
+      body.append(el('h3', 'sec-h', 'The game'));
       const g = S.godot || {};
-      body.append(el('p', '', !g.linked ? 'Not linked. Cassetto works without Godot; link a game in Plastico (⋯ → World settings → Godot project).'
-        : g.found ? `Linked to ${g.name} in ${home(g.path)}.${g.editor_open ? ' Godot has it open now: builds wait until it’s closed.' : ''}${g.godot_command ? '' : ' The godot command isn’t on the PATH, so the smoke test can’t run.'}`
+      body.append(el('p', '', !g.linked ? 'Not linked. Cassetto works without a game; link one in Plastico (⋯ → World settings → Game).'
+        : g.found ? `Linked to ${g.name} in ${home(g.path)}, read by ${(g.connector || {}).name || 'its connector'}${g.chosen_by === 'set' ? ' (chosen by hand)' : ''}.${g.editor_open ? ' Its editor has it open now: builds wait until it’s closed.' : ''}`
           : (g.problem || 'The linked folder is missing.')));
       const caps = el('ul', 'caps');
-      for (const c of g.capabilities || []) { const li = el('li'); li.append(el('span', `st ${c.state}`, c.state === 'works' ? 'Works' : 'Planned'), el('span', '', c.text)); caps.append(li); }
+      const cap = (ok, text) => { const li = el('li'); li.append(el('span', `st ${ok ? 'works' : 'planned'}`, ok ? 'Works' : 'Not here'), el('span', '', text)); caps.append(li); };
+      if (g.linked && g.found) {
+        const rd = g.read || {};
+        cap(rd.level !== 'none', `Reading: ${rd.level === 'full' ? 'all of it' : rd.level === 'partial' ? `most of it (${rd.unread_count} thing${rd.unread_count === 1 ? '' : 's'} it couldn’t read)` : 'nothing'}: ${rd.scenes || 0} scenes, ${rd.exits || 0} exits, ${rd.characters || 0} characters, ${rd.states || 0} states.`);
+        cap(g.build && g.build.on, g.build && g.build.on ? `Building: ${(g.build.ops || []).join(', ').replace(/_/g, ' ')}.` : `Building: ${(g.build || {}).reason || 'no'}`);
+        cap(g.smoke && g.smoke.on, g.smoke && g.smoke.on ? `The game’s test: ${g.smoke.scene}.` : `The game’s test: ${(g.smoke || {}).reason || 'none'}`);
+        cap(g.puzzle_ids && g.puzzle_ids.on, g.puzzle_ids && g.puzzle_ids.on ? `Items and flags: ${g.puzzle_ids.items} items, ${g.puzzle_ids.flags} flags.` : `Items and flags: ${(g.puzzle_ids || {}).reason || 'none found'}`);
+      }
+      for (const c of g.planned || []) cap(false, `Planned: ${c.text}`);
       body.append(caps);
       foot(box, [], [btn('Done', 'btn primary', closeModal)]);
     });
@@ -1267,6 +1313,7 @@
       };
       tab('look', 'Appearance', SI.look);
       tab('keys', 'Keyboard shortcuts', SI.keys);
+      tab('games', 'Games', SI.search);
       const nf = el('div', 'set-nav-foot', `Cassetto ${versionLabel()}`); nf.title = appVersion(); nav.append(nf);
       paneBox = el('section', 'set-pane'); wrap.append(nav, paneBox);
       const x = btn('', 'set-close', closeModal, 'Close (Esc)'); x.innerHTML = SVG(SI.close, 1.6); x.setAttribute('aria-label', 'Close'); wrap.append(x);
@@ -1277,7 +1324,7 @@
     function box() { return $('#modal-box'); }
     function go(id) {
       stopRec(); ST.pending = null; ST.note = null;
-      ST.pane = id === 'look' ? 'look' : 'keys'; lsSet('cassetto:settings-pane', ST.pane);
+      ST.pane = ['look', 'games'].includes(id) ? id : 'keys'; lsSet('cassetto:settings-pane', ST.pane);
       buildPane();
     }
     function navState() {
@@ -1285,6 +1332,7 @@
       const n = K.changes(), bd = navBtns.keys.querySelector('.set-badge');
       bd.textContent = n ? String(n) : ''; bd.hidden = !n; bd.title = n ? `${n} changed from the defaults` : '';
       navBtns.look.querySelector('.set-badge').hidden = true;
+      navBtns.games.querySelector('.set-badge').hidden = true;
     }
     function paneHead(title, sub) { const h = el('header', 'set-head'); h.append(el('h3', '', title), el('p', '', sub)); return h; }
 
@@ -1311,7 +1359,7 @@
       body.append(grid);
       body.append(el('h4', 'set-sec', 'Hints'));
       const lab = el('label', 'set-switch');
-      const cb = el('input'); cb.type = 'checkbox'; cb.checked = lsGet('cassetto:tabkeys') !== 'off';
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = lsGet('cassetto:tabkeys') === 'on';
       cb.addEventListener('change', () => { lsSet('cassetto:tabkeys', cb.checked ? 'on' : 'off'); renderTabs(); });
       const t = el('span'); t.append(el('b', '', 'Show the keys on the module tabs'), el('small', '', 'The shortcut that opens each module, next to its name at the top.'));
       lab.append(cb, el('span', 'sw'), t);
@@ -1570,7 +1618,25 @@
     function buildPane() {
       paneBox.textContent = ''; listBox = null; search = null; resetAllBtn = null;
       navState();
-      if (ST.pane === 'look') buildLook(); else buildKeys();
+      if (ST.pane === 'look') buildLook(); else if (ST.pane === 'games') buildGames(); else buildKeys();
+    }
+    /* --- where "start from a game" looks */
+    async function buildGames() {
+      paneBox.append(paneHead('Games', 'Where New project › A game looks for games on this computer: these folders and a few levels down (hidden folders and very big ones are skipped).'));
+      const body = el('div', 'set-body'); paneBox.append(body);
+      let cur = { folders: ['~'], depth: 3 };
+      try { cur = await api('GET', '/api/core/game-search'); } catch (e) { /* defaults */ }
+      const ta = el('textarea', 'mono'); ta.rows = 5; ta.value = cur.folders.join('\n'); ta.setAttribute('aria-label', 'Folders, one a line');
+      const dep = el('input'); dep.type = 'number'; dep.min = '1'; dep.max = '6'; dep.value = String(cur.depth);
+      const msg = el('p', 'set-note');
+      const save = btn('Save', 'btn primary', async () => {
+        try {
+          const r = await api('PUT', '/api/core/game-search', { folders: ta.value.split('\n').map((x) => x.trim()).filter(Boolean), depth: parseInt(dep.value, 10) || 0 });
+          ta.value = r.folders.join('\n'); dep.value = String(r.depth); msg.textContent = 'Saved.';
+          const f = await api('GET', '/api/core/games'); msg.textContent = `Saved. ${f.games.length} game${f.games.length === 1 ? '' : 's'} found${f.stopped ? ` (${f.stopped})` : ''}.`;
+        } catch (e) { msg.textContent = e.message; }
+      });
+      body.append(el('h4', 'set-sec', 'Folders, one a line'), ta, el('h4', 'set-sec', 'Levels down'), dep, save, msg);
     }
     S.settings = {
       get pane() { return ST.pane; },

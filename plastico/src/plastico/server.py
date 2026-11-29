@@ -12,7 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import WEB, WORLDS, apply, godot, pictures, smoke, store
+from . import WEB, WORLDS, apply, connectors, link, pictures, smoke, store
+from .connectors.godot_files import is_godot_project
 
 PORT = 8766
 _scan_lock = threading.Lock()
@@ -39,28 +40,36 @@ def set_charts_source(fn) -> None:
     _charts_source = fn or _synced_charts
 
 
-def world_bundle(wid: str) -> dict:
-    """The plan, the game as it is now, the puzzle charts and the changes waiting to be built."""
+def world_bundle(wid: str, fresh: bool = False) -> dict:
+    """The plan, the game as it is now (read by its connector, the plan brought in step with it), the puzzle
+    charts, the changes waiting to be built and the ones that stay a plan, and what the link can do."""
     with _wlock(wid):
         world = store.load(wid)
-        game = None
-        game_error = ""
-        if world.get("godot"):
-            proj = Path(world["godot"])
-            if godot.is_godot_project(proj):
-                try:
-                    game = godot.scan(proj)
-                except Exception as e:  # noqa: BLE001 - shown in the app
-                    game_error = f"Couldn't read the Godot project: {e}"
-            else:
-                game_error = f"{proj} isn't a Godot project (no project.godot)."
-        if game and store.reconcile(world, game):
+        r = link.read(world, fresh=fresh)
+        game = r["game"]
+        log: list[str] = []
+        if game and store.reconcile(world, game, log):
             world = store.save(world)
-    changes = apply.plan_changes(world, game)
+    p = apply.plan(world, game, settings=link.settings_of(world)) if game else {"changes": [], "plan_only": [], "build": None}
     last = apply.last_backup(wid)
-    return {"world": world, "game": game, "game_error": game_error, "charts": _charts_source(wid),
-            "changes": changes, "last_build": ({"time": last["time"], "report": last["report"]} if last else None),
+    return {"world": world, "game": game, "game_error": r["error"] if world.get("godot") else "", "charts": _charts_source(wid),
+            "changes": p["changes"], "plan_only": p["plan_only"], "capabilities": link.capabilities(world, r),
+            "connectors": [c.info() for c in connectors.REGISTRY], "merged": log,
+            "last_build": ({"time": last["time"], "report": last["report"]} if last else None),
             "uploads": sorted(p.stem for p in store.files_dir(wid).glob("*.jpg")) if store.files_dir(wid).exists() else []}
+
+
+def game_search_folders() -> list[Path]:
+    """Where "start from a game" looks: set by a host app (Cassetto keeps the person's choice); home by default."""
+    return [Path.home()]
+
+
+_search = game_search_folders
+
+
+def set_game_search(fn) -> None:
+    global _search
+    _search = fn or game_search_folders
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -163,13 +172,18 @@ def api(h, method: str, path: str, q: dict):
     if parts == ["worlds"] and method == "POST":
         b = h._jbody()
         proj = (b.get("godot") or "").strip()
-        if proj and not godot.is_godot_project(Path(proj)):
-            return h._err(400, f"{proj} isn't a Godot project (no project.godot in it).")
+        if proj and not connectors.detect(Path(proj).expanduser()):
+            return h._err(400, f"{proj} isn't a game Cassetto can read (no connector recognises it).")
         w = store.create(str(b.get("name") or "New world"), proj)
         return h._json(world_bundle(w["id"]))
-    if parts == ["godot-projects"]:
-        base = Path.home() / "Desktop" / "Projects"
-        return h._json({"projects": godot.find_godot_projects(base)})
+    if parts in (["godot-projects"], ["games"]):
+        found = connectors.find_games(_search())
+        return h._json({"projects": found["games"], **found})
+    if parts == ["mapping-guess"]:
+        proj = Path(str((q.get("path") or [""])[0])).expanduser()
+        if not is_godot_project(proj):
+            return h._err(400, f"{proj} isn't a Godot project.")
+        return h._json(connectors.suggest(proj))
     if len(parts) >= 2 and parts[0] == "worlds":
         wid = parts[1]
         if not store.ID_RE.match(wid):
@@ -185,36 +199,62 @@ def api(h, method: str, path: str, q: dict):
                 w = b.get("world") or {}
                 w["id"] = wid
                 proj = (w.get("godot") or "").strip()
-                if proj and not godot.is_godot_project(Path(proj)):
-                    return h._err(400, f"{proj} isn't a Godot project.")
+                if proj and not Path(proj).expanduser().is_dir():
+                    return h._err(400, f"There is no folder {proj}.")
+                lk = w.get("link") if isinstance(w.get("link"), dict) else {}
+                if lk.get("connector") and not connectors.get(lk["connector"]):
+                    return h._err(400, f"No connector called {lk['connector']} (there are: {', '.join(connectors.ids())}).")
+                _, errs = connectors.clean_mapping(lk.get("mapping"))
+                if errs:
+                    return h._err(400, "The mapping has problems: " + " ".join(errs))
                 with _wlock(wid):
+                    old = store.load(wid)
                     saved = store.save(w, b.get("rev"))
+                relinked = old.get("godot") != saved.get("godot") or old.get("link") != saved.get("link")
+                if relinked and (saved.get("godot") or old.get("godot")):
+                    with _wlock(wid):
+                        ch = _charts_source(wid) or {}
+                        used = {n.get("scene") for c in ch.get("charts", []) for n in c.get("nodes", []) if n.get("scene")}
+                        res = link.relink(wid, old, used=used)
+                    return h._json({"rev": store.load(wid)["rev"], "updated": saved["updated"], "merged": res["log"]})
                 return h._json({"rev": saved["rev"], "updated": saved["updated"]})
             if method == "DELETE":
                 trash = store.remove(wid)
                 return h._json({"ok": True, "trash": str(trash)})
         if rest == ["build"] and method == "POST":
             b = h._jbody()
-            bundle = world_bundle(wid)
+            bundle = world_bundle(wid, fresh=True)
             if not bundle["game"]:
-                return h._err(400, "This world isn't linked to a Godot project.")
-            report = apply.build(Path(bundle["world"]["godot"]), bundle["world"], bundle["game"],
-                                 list(b.get("ids") or []), dict(b.get("modes") or {}))
-            out = world_bundle(wid)
+                return h._err(400, bundle["game_error"] or "This world isn't linked to a game.")
+            bc = bundle["capabilities"].get("build") or {}
+            if not bc.get("on"):
+                return h._err(400, f"Nothing was built: {bc.get('reason', 'its connector does not build into this game.')}")
+            with _wlock(wid):
+                report = apply.build(Path(bundle["world"]["godot"]), bundle["world"], bundle["game"],
+                                     list(b.get("ids") or []), dict(b.get("modes") or {}),
+                                     settings=link.settings_of(bundle["world"]))
+            out = world_bundle(wid, fresh=True)
             out["report"] = report
             return h._json(out)
         if rest == ["undo-build"] and method == "POST":
             res = apply.undo_last(wid)
-            out = world_bundle(wid)
+            out = world_bundle(wid, fresh=True)
             out["undone"] = res
             return h._json(out)
         if rest == ["smoke"]:
             w = store.load(wid)
             if method == "POST":
                 if not w.get("godot"):
-                    return h._err(400, "This world isn't linked to a Godot project.")
-                return h._json(smoke.start(Path(w["godot"])))
+                    return h._err(400, "This world isn't linked to a game.")
+                cap = link.capabilities(w)
+                return h._json(smoke.start(Path(w["godot"]), (cap.get("smoke") or {}).get("scene", "")))
             return h._json(smoke.status())
+        if rest == ["refresh"] and method == "POST":
+            with _wlock(wid):
+                res = link.refresh(wid)
+            out = world_bundle(wid)
+            out["merged"] = res["log"]
+            return h._json(out)
         if len(rest) >= 2 and rest[0] == "pictures":
             return picture(h, method, wid, rest[1:], q)
     return h._err(404, "no such API")
@@ -236,14 +276,16 @@ def picture(h, method: str, wid: str, rest: list[str], q: dict):
     width = int((q.get("w") or ["0"])[0] or 0)
     data = None
     w = store.load(wid)
-    if w.get("godot") and godot.is_godot_project(Path(w["godot"])) and not up.exists():
-        proj = Path(w["godot"])
-        res = (godot.router_scenes(proj) or {}).get(sid) or f"res://scenes/{sid}/{sid}.tscn"
-        f = godot.res_to_path(proj, res)
-        if f.exists():
-            from .tscn import Scene
-            kind = godot.scene_kind(proj, Scene.load(f))
-            data = pictures.render(proj, f, kind, phase)
+    if w.get("godot") and not up.exists():
+        r = link.read(w)
+        g = r["game"]
+        con = connectors.get(g["connector"]) if g else None
+        gs = (g or {}).get("scenes", {}).get(sid)
+        if con and con.pictures(g) and gs and gs.get("exists") and Path(gs["file"]).is_file():
+            try:
+                data = pictures.render(Path(g["project"]), Path(gs["file"]), gs.get("kind") or "inside", phase)
+            except Exception:  # noqa: BLE001 - a scene Plastico can't draw: no picture, not an error
+                data = None
     if data is None and up.exists():
         data = up.read_bytes()
     if data is None:
@@ -296,7 +338,8 @@ def _open(url: str) -> None:
             subprocess.Popen([chrome, f"--app={url}", "--new-window"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
         else:
-            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
+            import webbrowser
+            if not webbrowser.open(url):
+                print(f"Open {url} in your browser.")
     except OSError:
         print(f"Open {url} in your browser.")
