@@ -443,6 +443,20 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     keys = lambda where, aid: where.evaluate(f"CassettoKeys.keys({json.dumps(aid)})")  # noqa: E731
     on_disk = lambda: json.loads((home / "config" / "keybindings.json").read_text())["bindings"]  # noqa: E731
 
+    def saved(want, timeout=5.0):
+        """The keys reach the disk a moment after the page has them: wait for them, not for a fixed time."""
+        import time
+        end, got = time.monotonic() + timeout, None
+        while time.monotonic() < end:
+            try:
+                got = on_disk()
+                if got == want:
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.05)
+        assert got == want
+
     # Ctrl+, opens the settings, from the module page too; the shortcuts are listed by where they work
     pl.click("#stage", position={"x": 40, "y": 300})
     pl.press("body", "Control+,")
@@ -469,8 +483,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.keyboard.press("g")
     page.wait_for_selector('.kb-row[data-id="plastico.add"].changed')
     assert keys(page, "plastico.add") == ["G"] and keys(pl, "plastico.add") == ["G"]   # the module page has it at once
-    page.wait_for_timeout(500)
-    assert on_disk() == {"plastico.add": ["G"]}
+    saved({"plastico.add": ["G"]})
 
     # a key that works everywhere needs Ctrl or Alt; Ctrl+B is the tree's: take it, after asking
     page.fill(".kb-search input", "next theme")
@@ -518,8 +531,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.click("text=Reset 3 changes?")
     page.wait_for_function("CassettoKeys.changes() === 0")
     assert keys(page, "suite.tree") == ["Ctrl+B"] and keys(pl, "plastico.add") == ["N"]
-    page.wait_for_timeout(500)
-    assert on_disk() == {}
+    saved({})
     page.click(".set-tab >> text=Appearance")
     page.wait_for_selector(".theme-card")
     shot(page, "22-settings-look")
