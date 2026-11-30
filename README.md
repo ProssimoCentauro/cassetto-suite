@@ -355,6 +355,11 @@ to make it wider.
 - **Context.** Each message carries what is on screen (the module, the act and states, the scene, chart or
   character picked), shown under it; click the eye under the box to stop that. Esc stops the agent; Ctrl+L
   goes to the box from anywhere.
+- **Files with a message.** The paperclip under the box attaches photos, videos or any file (several at once):
+  in the app it opens the system's own picker and the files are linked where they are; files dropped on the box,
+  pasted, or picked in a browser are kept in `~/.cache/cassetto/agent-uploads/` (for two weeks). A photo goes to
+  an agent that takes images as an image it can look at; anything else as a link to the file. They show as chips
+  under the message, a photo with its thumbnail.
 - **Where things are kept.** The choices in `~/.config/cassetto/agent.json`; each project's conversation in
   `~/.config/cassetto/agent/<project id>.json`, so it is there next time (an agent that can load sessions picks
   it up where it was). The project's own files don't change.
@@ -370,6 +375,7 @@ to make it wider.
 src/cassetto/core/agent/acp.py       the JSON-RPC connection to the agent's process (ACP)
 src/cassetto/core/agent/session.py   the session and its conversation, which every panel draws (/api/agent/*)
 src/cassetto/core/agent/registry.py  the agents to pick from, the MCP servers to give them, agent.json
+src/cassetto/core/agent/attach.py    files attached to a message: checked, kept if dropped, sent as ACP blocks
 src/cassetto/core/tools.py           the core's tools (the project, what is on screen, show)
 src/cassetto/mcp.py                  `cassetto mcp`: the tools over MCP (each module adds its own: Module.tools)
 web/shared/agent-panel.js, .css      the panel, put by itself where each module page has room

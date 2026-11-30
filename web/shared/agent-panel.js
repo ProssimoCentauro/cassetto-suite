@@ -38,7 +38,12 @@
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
     down: 'M4 6l4 4 4-4',
     up: 'M4 10l4-4 4 4',
-    gear: 'M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1',
+    gear: 'M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3',
+    clip: 'M13 7.4 8.1 12.3a3.2 3.2 0 0 1-4.5-4.5l5-5a2.1 2.1 0 0 1 3 3l-5 5a1 1 0 0 1-1.5-1.5L9.7 4.7',
+    image: 'M2.5 3h11v10h-11z M2.5 10.5l3.2-3.2 3 3 1.8-1.8 3 3 M10.5 6.2h.01',
+    video: 'M2 4h8.5v8H2z M10.5 7l3.5-2v6l-3.5-2',
+    audio: 'M6 11.5V3.5l7-1.5v8 M6 11.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z M13 10a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z',
+    file: 'M4 1.8h5l3 3v9.4H4z M9 1.8v3h3',
     read: 'M2 3.5h4.5a1.5 1.5 0 0 1 1.5 1.5v8a1.2 1.2 0 0 0-1.2-1.2H2z M14 3.5H9.5A1.5 1.5 0 0 0 8 5v8a1.2 1.2 0 0 1 1.2-1.2H14z',
     edit: 'M10.5 2.5l3 3L6 13H3v-3z',
     del: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9',
@@ -67,7 +72,8 @@
   /* ------------------------------------------------------------------ markdown, a little */
   function inline(text, into) {
     // `code`, **bold**, *italic*, [text](https://…), bare links; everything else as text
-    const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*|_[^_\n]+_)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+    // _italic_ only as a word of its own: the underscores inside ids and paths (cinema_street) stay as written
+    const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w/\\.-])_[^_\s][^_\n]*_(?![\w]))|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
     let last = 0, m;
     while ((m = re.exec(text))) {
       if (m.index > last) into.append(document.createTextNode(text.slice(last, m.index)));
@@ -135,6 +141,7 @@
     root: null, list: null, input: null, sendBtn: null, head: null, ctxChip: null,
     seq: 0, epoch: '', meta: null, items: new Map(), nodes: new Map(), open: new Set(),
     polling: false, settings: null, stick: true, gen: 0, abort: null, autoTried: false, busySince: 0,
+    files: [],      // attached to the next message: {path, name, size, kind, thumb?}
   };
 
   /* ------------------------------------------------------------------ where the panel goes: the shell's dock */
@@ -148,10 +155,11 @@
     dragWidth(dock, edge);
     build();
     applyUi();
-    C.on('agent.ui', () => { applyUi(); autoConnect(); });
+    C.on('agent.ui', () => { applyUi(); requestAnimationFrame(grow); autoConnect(); });
     C.on('agent.focus', () => { if (ui().open !== true) setOpen(true); focusInput(); });
     // another module on screen: what goes with a message, and what to try, follow it
     C.on('module', () => { renderContext(); if (A.list) { const c = A.list.querySelector('.ag-status'); if (c) c._key = ''; renderStatusCard(); } });
+    C.on('screen', () => renderContext());
     for (const t of ['act', 'state', 'world.changed', 'characters.changed', 'puzzles.changed']) C.on(t, () => setTimeout(renderContext, 400));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); else { A.gen++; if (A.abort) A.abort.abort(); } });
     poll();
@@ -170,7 +178,7 @@
     if (b) { b.replaceChildren(svg(big ? I.small : I.big)); b.title = big ? 'Make the agent narrower' : 'Give the agent more room'; b.setAttribute('aria-label', b.title); }
     if (A.input && document.activeElement !== A.input && typeof u.draft === 'string' && u.draft !== A.input.value) { A.input.value = u.draft; grow(); }
   }
-  function setOpen(open) { setUi({ open }); applyUi(); if (open) { scrollDown(true); autoConnect(); } }
+  function setOpen(open) { setUi({ open }); applyUi(); if (open) { requestAnimationFrame(grow); scrollDown(true); autoConnect(); } }
   // the agent picked before gets ready as the panel shows (once)
   function autoConnect() {
     if (A.autoTried || !A.meta || A.meta.status !== 'off' || !A.meta.agent || ui().open !== true) return;
@@ -224,11 +232,30 @@
     const top = el('div', 'ag-row top');
     A.ctxChip = button('', 'ag-ctx', () => toggleContext()); A.ctxChip.setAttribute('aria-pressed', 'true');
     top.append(A.ctxChip);
+    A.atts = el('div', 'ag-atts'); A.atts.hidden = true; A.atts.setAttribute('aria-label', 'Files attached to the message');
     const row = el('div', 'ag-row');
     A.pills = el('div', 'ag-pills');
+    A.attachBtn = button(svg(I.clip), 'ag-icon ag-attach', pickFiles, 'Attach photos, videos or files');
+    A.picker = el('input'); A.picker.type = 'file'; A.picker.multiple = true; A.picker.hidden = true;
+    A.picker.addEventListener('change', () => { const fl = [...A.picker.files]; A.picker.value = ''; uploadFiles(fl); });
     A.sendBtn = button(svg(I.send), 'ag-send', () => (busy() ? stop() : send()), 'Send (Enter)');
-    row.append(A.pills, el('span', 'ag-grow'), A.sendBtn);
-    box.append(A.slash, top, A.input, row);
+    row.append(A.attachBtn, A.pills, el('span', 'ag-grow'), A.sendBtn);
+    box.append(A.slash, top, A.atts, A.input, row, A.picker);
+    A.input.addEventListener('paste', (e) => {
+      const fl = [...((e.clipboardData && e.clipboardData.files) || [])];
+      if (fl.length) { e.preventDefault(); uploadFiles(fl); }
+    });
+    // files dragged from the desktop or a file manager onto the message box
+    let depth = 0;
+    const hasFiles = (e) => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+    box.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; box.classList.add('drop'); });
+    box.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    box.addEventListener('dragleave', () => { if (depth && --depth === 0) box.classList.remove('drop'); });
+    box.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); depth = 0; box.classList.remove('drop');
+      uploadFiles([...e.dataTransfer.files]);
+    });
     foot.append(box);
     A.root.append(foot);
     A.root.addEventListener('keydown', (e) => {
@@ -238,7 +265,11 @@
     renderHead(); renderContext(); grow();
   }
   const busy = () => A.meta && A.meta.status === 'busy';
-  function grow() { if (!A.input) return; A.input.style.height = 'auto'; A.input.style.height = `${Math.min(170, A.input.scrollHeight)}px`; }
+  // the box fits what is written (up to 170 px); while the panel is hidden there is nothing to measure, so it waits
+  function grow() {
+    if (!A.input || !A.input.offsetParent) return;
+    A.input.style.height = 'auto'; A.input.style.height = `${Math.min(170, Math.max(A.input.scrollHeight, 38))}px`;
+  }
   function focusInput() { if (A.input) setTimeout(() => A.input.focus(), 30); }
 
   function onKey(e) {
@@ -277,10 +308,12 @@
     const on = contextOn();
     A.ctxChip.setAttribute('aria-pressed', String(on));
     A.ctxChip.replaceChildren(svg(on ? I.eye : I.noeye), el('span', '', on ? screenLabel() : 'Not sending what is on screen'));
-    A.ctxChip.title = on ? 'What is on screen goes with your message. Click to stop sending it.' : 'Click to send what is on screen with your messages';
+    A.ctxChip.title = on ? `Goes with your message: ${screenLabel()}. Click to stop sending it.` : 'Click to send what is on screen with your messages';
   }
   function screenLabel() {
-    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters' };
+    const said = C.screenLabel && C.screenLabel();      // what the server sends with a message, in the panel's words
+    if (said) return said;
+    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters', assets: 'Assets' };
     const bits = [names[mod()] || mod() || 'Cassetto'];
     const act = C.act && C.act();
     if (act && act !== 'all') bits.push(`Act ${act}`);
@@ -413,7 +446,8 @@
       card.append(el('p', 'ag-sub', `${m.agent ? m.agent.name : 'The agent'} sees the project through Cassetto${(m.mcp || []).length > 1 ? ` and ${m.mcp.filter((x) => x !== 'cassetto').join(', ')}` : ''}. Try:`));
       const ex = { plastico: ['Which scenes can’t the player reach yet?', 'Add a back room to the pub, with a locked way in', 'Build the planned scenes into the game'],
         puzzles: ['Check this act’s puzzle charts for dead ends', 'Add a step where the player needs the key first', 'Which steps have no scene yet?'],
-        characters: ['Who has no relations yet?', 'Write a voice and two sample lines for this character', 'Where is everyone in act 1?'] }[mod()] || [];
+        characters: ['Who has no relations yet?', 'Write a voice and two sample lines for this character', 'Where is everyone in act 1?'],
+        assets: ['Which scenes have no picture yet?', 'List the files with no licence', 'Which assets does no scene use?'] }[mod()] || [];
       const row = el('div', 'ag-examples');
       for (const t of ex) row.append(button(t, 'ag-ex', () => { A.input.value = t; grow(); setUi({ draft: t }); A.input.focus(); }));
       card.append(row);
@@ -489,13 +523,14 @@
     let w = A.list.querySelector('.ag-working');
     if (!busy() && !(A.meta && A.meta.queued)) { if (w) w.remove(); clearInterval(A.tick); A.tick = 0; A.busySince = 0; return; }
     if (!A.busySince) A.busySince = Date.now();
-    if (!w) { w = el('div', 'ag-working'); w.append(el('span', 'ag-dots'), el('span', 'ag-w-text'), el('span', 'ag-w-time')); }
+    if (!w) { w = el('div', 'ag-working'); const d = el('span', 'ag-dots'); d.append(el('i'), el('i'), el('i')); w.append(d, el('span', 'ag-w-text'), el('span', 'ag-w-time')); }
     if (w !== A.list.lastElementChild) A.list.append(w);
     const items = [...A.items.values()];
     const last = items[items.length - 1];
     const what = !busy() ? 'Waiting for the agent'
       : last && last.type === 'thought' ? 'Thinking'
-      : last && last.type === 'tool' && (last.status === 'pending' || last.status === 'in_progress') && !last.hidden ? `${toolTitle(last)}${last.target ? ` ${last.target}` : ''}`
+      : last && last.type === 'tool' && (last.status === 'pending' || last.status === 'in_progress') && !last.hidden
+        ? ({ read: 'Reading', edit: 'Changing', delete: 'Deleting', move: 'Moving', search: 'Searching', execute: 'Running a command', fetch: 'Fetching', think: 'Thinking' }[last.kind] || 'Using a tool')
       : last && last.type === 'agent' ? 'Writing' : 'Working';
     w.querySelector('.ag-w-text').textContent = what + '…';
     const tickNow = () => { const s = Math.round((Date.now() - A.busySince) / 1000); const t = w.querySelector('.ag-w-time'); if (t) t.textContent = s >= 3 ? `${s}s` : ''; };
@@ -527,7 +562,8 @@
     switch (it.type) {
       case 'user': {
         const n = el('div', 'ag-item ag-user');
-        n.append(el('div', 'ag-bubble', it.text));
+        if (it.text) n.append(el('div', 'ag-bubble', it.text));
+        if ((it.files || []).length) { const fs = el('div', 'ag-user-files'); for (const f of it.files) fs.append(fileChip(f)); n.append(fs); }
         if (it.context || it.label) {
           const said = it.label || it.context.replace(/^\[Cassetto: |\]$/g, '').replace(/^project "[^"]*"(; )?/, '').replace(/^looking at /, '').split('; ').filter(Boolean).join(' · ');
           if (said) { const c = el('div', 'ag-ctxline'); c.append(svg(I.eye), el('span', '', said)); c.title = 'Sent with the message: ' + it.context; n.append(c); }
@@ -597,7 +633,7 @@
     if (it.label) return it.label;
     const t = it.title || 'A tool';
     const m = t.match(/^mcp__(.+?)__(.+)$/);
-    return m ? m[2].replace(/_/g, ' ') : t;
+    return m ? m[2].replace(/_/g, ' ') : t.replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~');
   }
   const short = (p) => String(p || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~');
   function drawContent(c) {
@@ -802,11 +838,90 @@
     catch (e) { C.error(e.message); return null; }
   }
   async function send() {
-    const text = A.input.value.trim(); if (!text) return;
+    const text = A.input.value.trim();
+    if (A.uploading) { C.error('Wait a moment: a file is still being attached.'); return; }
+    const files = A.files;
+    if (!text && !files.length) return;
     A.input.value = ''; grow(); setUi({ draft: '' }); A.slash.hidden = true; A.stick = true;
-    const r = await call('prompt', { text, context: contextOn() });
-    if (!r) { A.input.value = text; grow(); setUi({ draft: text }); }
+    A.files = []; renderFiles();
+    const r = await call('prompt', { text, context: contextOn(), files: files.map((f) => f.path) });
+    if (!r) { A.input.value = text; grow(); setUi({ draft: text }); A.files = files; renderFiles(); }
+    else for (const f of files) if (f.blob) URL.revokeObjectURL(f.blob);
     poll();
+  }
+
+  /* ------------------------------------------------------------------ attached files */
+  const KIND_FILE_ICON = { image: I.image, video: I.video, audio: I.audio, file: I.file };
+  function size(n) {
+    if (n == null) return '';
+    return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+  }
+  const thumbUrl = (path) => `/api/agent/attachment?path=${encodeURIComponent(path)}`;
+  function addFiles(list) {
+    const have = new Set(A.files.map((f) => f.path));
+    let skipped = 0;
+    for (const f of list) {
+      if (have.has(f.path)) continue;
+      if (A.files.length >= 12) { skipped++; continue; }
+      A.files.push(f); have.add(f.path);
+    }
+    if (skipped) C.error(`Up to 12 files go with one message: ${skipped} left out.`);
+    renderFiles(); focusInput();
+  }
+  async function pickFiles() {
+    if (C.hasFilePicker && C.hasFilePicker()) {      // the app window: the system's dialog, the files linked where they are
+      let paths = null;
+      try { paths = await C.pickFiles(); } catch (e) { C.error(`Couldn’t open the file picker: ${e.message || e}`); return; }
+      if (!paths || !paths.length) return;
+      const r = await call('files', { paths });
+      if (r && r.files) addFiles(r.files);
+      return;
+    }
+    A.picker.click();                                 // a plain browser: the file's bytes go to Cassetto
+  }
+  async function uploadFiles(list) {
+    if (!list.length) return;
+    A.uploading = (A.uploading || 0) + 1; A.atts.classList.add('busy'); renderFiles();
+    const done = [];
+    try {
+      for (const file of list.slice(0, 12)) {
+        try {
+          const res = await fetch(`/api/agent/upload?name=${encodeURIComponent(file.name || 'pasted')}`, {
+            method: 'POST', body: file, headers: { 'X-Cassetto': '1', 'Content-Type': 'application/octet-stream' } });
+          const r = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(r.error || `HTTP ${res.status}`);
+          const f = r.file;
+          if (f.kind === 'image' && /^image\//.test(file.type || '')) f.blob = URL.createObjectURL(file);
+          done.push(f);
+        } catch (e) { C.error(`Couldn’t attach ${file.name || 'the file'}: ${e.message}`); }
+      }
+    } finally {
+      A.uploading--; if (!A.uploading) A.atts.classList.remove('busy');
+      addFiles(done);
+    }
+  }
+  function fileChip(f, onRemove) {
+    const chip = el('div', `ag-file ${f.kind}`); chip.title = f.path + (f.size != null ? ` (${size(f.size)})` : '');
+    if (f.kind === 'image') {
+      const im = el('img', 'ag-file-thumb'); im.alt = ''; im.loading = 'lazy';
+      im.src = f.blob || thumbUrl(f.path);
+      im.addEventListener('error', () => im.replaceWith(svg(I.image, 'ag-file-ic')), { once: true });
+      chip.append(im);
+    } else chip.append(svg(KIND_FILE_ICON[f.kind] || I.file, 'ag-file-ic'));
+    const t = el('span', 'ag-file-txt'); t.append(el('span', 'ag-file-name', f.name));
+    if (f.size != null) t.append(el('span', 'ag-file-size', size(f.size)));
+    chip.append(t);
+    if (onRemove) chip.append(button(svg(I.bad), 'ag-file-x', onRemove, `Remove ${f.name}`));
+    return chip;
+  }
+  function renderFiles() {
+    if (!A.atts) return;
+    A.atts.replaceChildren(...A.files.map((f) => fileChip(f, () => {
+      A.files = A.files.filter((x) => x !== f); if (f.blob) URL.revokeObjectURL(f.blob); renderFiles(); focusInput();
+    })));
+    if (A.uploading) { const w = el('div', 'ag-file wait'); w.append(el('span', 'ag-spin small'), el('span', 'ag-file-txt', 'Attaching…')); A.atts.append(w); }
+    A.atts.hidden = !A.atts.childNodes.length;
+    A.attachBtn.classList.toggle('on', A.files.length > 0);
   }
   function stop() { call('cancel', {}); }
   async function newConversation() {

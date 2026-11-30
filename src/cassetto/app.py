@@ -88,6 +88,19 @@ class _Api:
             return self._dialog("open", start, ("Cassetto projects (*.cassetto)", "All files (*.*)"))
         return self._dialog("open", start, ("JSON files (*.json)", "All files (*.*)"))
 
+    def pick_files(self, start: str = ""):
+        """Files to go with a message to the agent (photos, videos, anything): the system's own Open dialog, several
+        at once. Their paths, or [] if none was picked."""
+        import webview
+        fd = getattr(webview, "FileDialog", None)
+        k = getattr(fd, "OPEN", None) if fd else getattr(webview, "OPEN_DIALOG", 10)
+        res = self.window.create_file_dialog(k, directory=start or str(Path.home()), allow_multiple=True, file_types=(
+            "All files (*.*)", "Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.svg)",
+            "Videos (*.mp4;*.webm;*.mov;*.mkv;*.avi)"))
+        if not res:
+            return []
+        return [str(x) for x in (res if isinstance(res, (list, tuple)) else [res])]
+
     def pick_save(self, start: str = "", name: str = ""):
         """Where to save an exported project: the system's own Save dialog."""
         return self._dialog("save", start, ("Cassetto projects (*.cassetto)", "All files (*.*)"), save_as=name)

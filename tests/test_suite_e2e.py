@@ -1130,6 +1130,54 @@ def test_the_agent_panel_works_beside_every_module(server, browser, home, monkey
     assert not [e for e in errors if "favicon" not in e], errors
 
 
+def test_files_attached_in_the_agent_panel(server, browser, home, monkeypatch, tmp_path):
+    """The paperclip: files picked (a browser has no system dialog, so their bytes go to Cassetto), shown as chips with
+    a thumbnail for a picture, one taken off again, sent with the message (a message of files alone too), and shown
+    under it; the chip above the text says what goes with the message as the server sends it."""
+    import base64
+    import sys
+    from cassetto.core.agent import registry
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(home / "cache"))
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake agent", "command": sys.executable,
+                                                "args": [str(Path(__file__).with_name("fake_acp_agent.py"))]}]})
+    png = tmp_path / "photo.png"
+    png.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    (tmp_path / "clip.mp4").write_bytes(b"\x00" * 80)
+    (tmp_path / "notes.txt").write_text("hello", encoding="utf-8")
+    core, srv = server()
+    core.create_project(home / "p", "P")
+    page, errors = open_shell(browser, srv.url)
+    frame(page, "plastico").wait_for_selector("#insp .insp-head")
+    page.keyboard.press("Control+l")
+    page.wait_for_selector(".ag-state.ready")
+    page.wait_for_function("document.querySelector('.ag-ctx').textContent.includes('Plastico')")
+    assert page.get_attribute(".ag-attach", "aria-label") == "Attach photos, videos or files"
+    # the message box built while the panel was hidden still shows its lines once it opens (it was cut to a sliver)
+    assert page.eval_on_selector(".ag-input", "e => e.getBoundingClientRect().height") >= 34
+    with page.expect_file_chooser() as fc:
+        page.click(".ag-attach")
+    fc.value.set_files([str(png), str(tmp_path / "clip.mp4"), str(tmp_path / "notes.txt")])
+    page.wait_for_function("document.querySelectorAll('.ag-atts .ag-file:not(.wait)').length === 3")
+    page.wait_for_function("document.querySelector('.ag-atts .ag-file.image img').naturalWidth > 0")   # its thumbnail
+    assert page.locator(".ag-atts .ag-file.video svg.ag-file-ic").count() == 1
+    shot(page, "agent-attach-1-picked")
+    page.click(".ag-atts .ag-file.file .ag-file-x")      # one taken off again
+    page.wait_for_function("document.querySelectorAll('.ag-atts .ag-file').length === 2")
+    page.fill(".ag-input", "")
+    page.click(".ag-send")                                # files alone are a message
+    page.wait_for_selector(".ag-reply >> text=Got")
+    reply = page.text_content(".ag-reply")
+    assert "link photo.png image/png" in reply and "link clip.mp4 video/mp4" in reply and "notes.txt" not in reply
+    assert page.locator(".ag-reply em").count() == 0     # the underscores in the paths aren't italics
+    assert page.is_hidden(".ag-atts")
+    assert page.locator(".ag-user .ag-user-files .ag-file").count() == 2 and page.locator(".ag-user .ag-bubble").count() == 0
+    page.wait_for_function("document.querySelector('.ag-user .ag-file.image img') && document.querySelector('.ag-user .ag-file.image img').naturalWidth > 0")
+    shot(page, "agent-attach-2-sent")
+    assert not [e for e in errors if "favicon" not in e], errors
+
+
 def test_contribute_from_the_panel_in_a_browser(server, browser, home, monkeypatch, tmp_path, github):  # noqa: F811
     """/contribute as a person meets it: the strip under the header, Keep changing and Open the pull request under each
     answer, the pull request shown to confirm, and the link once it is open (dry: tests/fake_gh.py and local repos)."""

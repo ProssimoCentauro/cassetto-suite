@@ -108,6 +108,11 @@
     on(type, fn) { if (!shellSubs.has(type)) shellSubs.set(type, new Set()); shellSubs.get(type).add(fn); return () => shellSubs.get(type).delete(fn); },
     navigate: (mod, target) => show(mod, target),
     act: () => S.act,
+    // what goes with a message to the agent, in the words its panel shows (the server's: "Plastico · Act 1 · Sunset")
+    screenLabel: () => S.screenLabel || '',
+    // the system's own Open dialog for files to attach (in the app window; none in a plain browser)
+    hasFilePicker: () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_files),
+    pickFiles: async () => { const p = window.pywebview && window.pywebview.api; return p && p.pick_files ? p.pick_files('') : null; },
     error: (msg) => toast(msg, 'bad'),
     // what the panel keeps (open or hidden, its width, what is being written)
     agentUi: {
@@ -206,7 +211,9 @@
       if (t.scene) { sel.scene = t.scene; const sc = (cat.hierarchy || []).find((x) => x.id === t.scene); if (sc) sel.scene_name = sc.name; }
       if (t.chart) { sel.chart = t.chart; const c = S.tree && S.tree.charts && S.tree.charts.get(t.chart); if (c) sel.chart_name = c.name; }
       if (t.character) { sel.character = t.character; const p = ((S.tree && S.tree.cast) || []).find((x) => x.id === t.character); if (p) sel.character_name = p.name; }
-      api('POST', '/api/core/screen', { module: S.active || '', act: S.act, states: S.states, selected: sel }).catch(() => {});
+      api('POST', '/api/core/screen', { module: S.active || '', act: S.act, states: S.states, selected: sel })
+        .then((r) => { if (r && typeof r.label === 'string' && r.label !== S.screenLabel) { S.screenLabel = r.label; emitShell('screen', { label: r.label }); } })
+        .catch(() => {});
     }, 300);
   }
   function resetFrames() {

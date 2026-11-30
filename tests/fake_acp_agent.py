@@ -87,7 +87,12 @@ def prompt(mid, p):
         s["first"] = text
     msg = f"m{s['turns']}"
     stop = "end_turn"
-    if last.startswith("hello"):
+    files = [b for b in p["prompt"] if b.get("type") in ("image", "resource_link")]
+    if files:       # attached files: says what came, as an agent would look at them
+        got = [f"image {b['mimeType']} {len(b['data'])} {b.get('uri', '')}" if b["type"] == "image"
+               else f"link {b['name']} {b['mimeType']} {b['uri']}" for b in files]
+        say(sid, "Got " + " | ".join(got), msg)
+    elif last.startswith("hello"):
         update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "They said hello."}})
         say(sid, "Hello! I can see your project.", msg)
     elif last == "edit":
@@ -175,6 +180,10 @@ def new_session(mid, p, sid=None):
         for t in ("You are working inside Cassetto, a desktop suite (…). Keep answers short: the panel is narrow.",
                   '[Cassetto: project "Town"; looking at Plastico; act 1; states time: night_time]', "an old question"):
             update(sid, {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": t}})
+        att = os.environ.get("FAKE_AGENT_ATTACHED")
+        if att:         # the files that went with it: the line naming them, then the file itself
+            update(sid, {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": f"[Attached: {att}]"}})
+            update(sid, {"sessionUpdate": "user_message_chunk", "content": {"type": "resource_link", "uri": "file://" + att, "name": "x"}})
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "old", "content": {"type": "text", "text": "an old answer"}})
     send({"jsonrpc": "2.0", "id": mid, "result": res})
 
@@ -191,7 +200,8 @@ def main():
         if method == "initialize":
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "protocolVersion": 1, "agentInfo": {"name": "fake", "title": "Fake agent", "version": "1"},
-                "agentCapabilities": {"loadSession": os.environ.get("FAKE_AGENT_LOAD") == "1"},
+                "agentCapabilities": {"loadSession": os.environ.get("FAKE_AGENT_LOAD") == "1",
+                                      "promptCapabilities": {"image": os.environ.get("FAKE_AGENT_IMAGES") == "1"}},
                 "authMethods": [{"id": "fake-login", "name": "Sign in"}]}})
         elif method == "authenticate":
             signed_in[0] = True
