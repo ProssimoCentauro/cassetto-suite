@@ -69,8 +69,8 @@ export class View3D {
     this.renderer.setAnimationLoop(() => this.frame());
     const retheme = () => { this.readTheme(); this.rebuild(); };
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
-    // the suite's theme switch sets data-theme on the page
-    new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    // the suite's theme switch sets data-theme on the page (and data-phosphor, the colour of its Phosphor theme)
+    new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-phosphor'] });
   }
 
   readTheme() {

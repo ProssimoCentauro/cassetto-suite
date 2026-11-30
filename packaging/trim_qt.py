@@ -18,7 +18,7 @@ roots = [p for p in (internal / "PyQt6").glob("*.so")] + list((qt / "plugins").r
 env = {**os.environ, "LD_LIBRARY_PATH": f"{lib}:{internal}"}
 need: set[str] = set()
 for r in roots:
-    out = subprocess.run(["ldd", str(r)], capture_output=True, text=True, env=env).stdout
+    out = subprocess.run(["ldd", str(r)], capture_output=True, text=True, env=env, encoding="utf-8", errors="replace").stdout
     for line in out.splitlines():
         if "=>" in line:
             target = line.split("=>")[1].strip().split(" ")[0]

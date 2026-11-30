@@ -73,7 +73,7 @@ def _ps_command(pid: int) -> str | None:
     """The command line of `pid` as ps tells it ("" if there is no such process), None if ps can't say."""
     import subprocess
     try:
-        p = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5)
+        p = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     return p.stdout.strip().lower() if p.returncode == 0 else ""
@@ -164,21 +164,21 @@ class Project:
         f = self.path / LOCK
         if f.exists():
             try:
-                pid = int(f.read_text().strip() or 0)
+                pid = int(f.read_text(encoding="utf-8").strip() or 0)
             except (OSError, ValueError):
                 pid = 0
             if pid != os.getpid() and _pid_alive(pid):
                 raise ProjectError(f"{self.name} is already open in another Cassetto window (process {pid}). "
                                    "Close it there first.")
         try:
-            f.write_text(str(os.getpid()))
+            f.write_text(str(os.getpid()), encoding="utf-8")
         except OSError as e:
             raise ProjectError(f"Can't write to {self.path}: {e.strerror}. Is the folder read-only?") from e
 
     def unlock(self) -> None:
         f = self.path / LOCK
         try:
-            if f.exists() and f.read_text().strip() == str(os.getpid()):
+            if f.exists() and f.read_text(encoding="utf-8").strip() == str(os.getpid()):
                 f.unlink()
         except OSError:
             pass

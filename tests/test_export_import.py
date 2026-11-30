@@ -28,9 +28,9 @@ def test_export_then_import_brings_back_the_whole_project(core, home):
     assert q.path == (home / "projects" / "Lighthouse 2").resolve() and core.project is q
     assert q.name == "Lighthouse" and q.id == p.id
     assert (q.path / "plastico" / "world.files" / "sketch.png").read_bytes() == b"\x89PNG fake"
-    assert [s["id"] for s in json.loads((q.path / "plastico" / "world.json").read_text())["scenes"]] == ["harbour", "lighthouse"]
+    assert [s["id"] for s in json.loads((q.path / "plastico" / "world.json").read_text(encoding="utf-8"))["scenes"]] == ["harbour", "lighthouse"]
     assert [c for c, _ in core.modules["puzzles"].docs()] == ["c1"]
-    assert (q.path / ".cassetto.lock").read_text() == str(__import__("os").getpid())
+    assert (q.path / ".cassetto.lock").read_text(encoding="utf-8") == str(__import__("os").getpid())
 
 
 def test_export_names_and_places(core, home):
@@ -52,7 +52,7 @@ def _zip(path, files):
 def test_import_refuses_what_isnt_a_project(core, home):
     from cassetto.core.project import ProjectError
     (home / "projects").mkdir()
-    (home / "plain.cassetto").write_text("not a zip")
+    (home / "plain.cassetto").write_text("not a zip", encoding="utf-8")
     with pytest.raises(ProjectError, match="isn't an exported Cassetto project"):
         core.import_project(home / "plain.cassetto", home / "projects")
     with pytest.raises(ProjectError, match="no Cassetto project"):
@@ -71,9 +71,9 @@ def test_import_writes_nothing_outside_the_new_folder(core, home):
                                         "Evil/.cassetto.lock": "1", "Evil/plastico/ok.txt": "fine"})
     q = core.import_project(src, home / "projects")
     assert q.path == (home / "projects" / "Evil").resolve()
-    assert (q.path / "plastico" / "ok.txt").read_text() == "fine"
+    assert (q.path / "plastico" / "ok.txt").read_text(encoding="utf-8") == "fine"
     assert not (home / "escaped.txt").exists() and not (home.parent / "escaped.txt").exists()
-    assert (q.path / ".cassetto.lock").read_text() == str(__import__("os").getpid())
+    assert (q.path / ".cassetto.lock").read_text(encoding="utf-8") == str(__import__("os").getpid())
 
 
 def test_import_and_export_through_the_api(core, home):

@@ -235,7 +235,8 @@
     'suite.shortcuts': () => openSettings('keys'),
     'suite.tree': () => toggleTree(),
     'suite.find': () => (project() ? focusFind() : false),
-    'suite.theme': () => { const t = window.CassettoTheme.themes; setTheme(t[(t.indexOf(window.CassettoTheme.get()) + 1) % t.length]); toast(`Theme: ${THEMES[window.CassettoTheme.get()][0]}.`); },
+    // the next of the four usual themes (a retro theme goes on to System; Settings › Retro themes picks those)
+    'suite.theme': () => { const t = window.CassettoTheme.base; setTheme(t[(t.indexOf(window.CassettoTheme.get()) + 1) % t.length]); toast(`Theme: ${THEMES[window.CassettoTheme.get()][0]}.`); },
     'suite.next': () => cycleModule(1),
     'suite.prev': () => cycleModule(-1),
     'suite.new': () => openNew(),
@@ -1222,22 +1223,49 @@
     }
     box.append(el('div', 'mi-note', 'Add what is missing to the world, or open a step to change it in Puzzle Charts.'));
   });
-  const THEMES = { system: ['System', 'Light or dark, as the system is'], light: ['Light', ''], dark: ['Dark', ''], oled: ['Black', 'Dark on true black, for OLED screens'] };
+  const BASE_THEMES = { system: ['System', 'Light or dark, as the system is'], light: ['Light', ''], dark: ['Dark', ''], oled: ['Black', 'Dark on true black, for OLED screens'] };
+  // the retro themes (/shared/retro.css), in Settings › Retro themes
+  const RETRO_THEMES = {
+    cartridge: ['Cartridge', 'An 8-bit console: pixel outlines, sixteen colours'],
+    pocket: ['Pocket LCD', 'Four greens on a handheld’s screen'],
+    quest: ['Quest menu', 'A 16-bit RPG: blue windows, white borders'],
+    arcade: ['Neon arcade', 'A cabinet’s glow: pink and cyan on black'],
+    tape: ['Tape deck', '70s and 80s hi-fi: aluminium keys, a paper card'],
+    beige: ['Beige desktop', 'A 90s computer: grey bevelled windows'],
+    onebit: ['One-bit', 'Black and white, the first desktops'],
+    homepage: ['Homepage ’98', 'The early web: stars, links, Times and Comic'],
+    phosphor: ['Phosphor', 'A text terminal: amber, green or white'],
+  };
+  const THEMES = { ...BASE_THEMES, ...RETRO_THEMES };
+  // every page of the suite follows the shell's choice at once (the storage event would bring it a moment later)
+  function themeFrames() {
+    for (const f of S.frames.values()) { try { f.contentWindow.CassettoTheme.apply(window.CassettoTheme.get()); } catch (e) { /* not loaded yet */ } }
+  }
   function setTheme(t) {
     window.CassettoTheme.set(t);
-    for (const f of S.frames.values()) { try { f.contentWindow.CassettoTheme.apply(t); } catch (e) { /* not loaded yet */ } }
+    themeFrames();
     renderTheme();
+  }
+  function setThemeOpt(name, v) {
+    window.CassettoTheme.setOpt(name, v);
+    themeFrames();
   }
   function renderTheme() { const t = `Theme: ${THEMES[window.CassettoTheme.get()][0]}`; $('#btn-theme').title = t; $('#btn-theme').setAttribute('aria-label', t); }
   window.addEventListener('storage', (e) => { if (e.key === 'cassetto:theme') renderTheme(); });
   menu($('#btn-theme'), $('#menu-theme'), (box) => {
     box.append(el('div', 'mi-head', 'Theme'));
     const cur = window.CassettoTheme.get();
-    for (const [t, [label, sub]] of Object.entries(THEMES)) {
+    for (const [t, [label, sub]] of Object.entries(BASE_THEMES)) {
       const b = mi(label, sub, () => setTheme(t));
       if (t === cur) { b.classList.add('on'); b.setAttribute('aria-current', 'true'); }
       box.append(b);
     }
+    box.append(el('div', 'mi-sep'));
+    if (RETRO_THEMES[cur]) {
+      const b = mi(RETRO_THEMES[cur][0], 'Retro', () => {});
+      b.classList.add('on'); b.setAttribute('aria-current', 'true'); box.append(b);
+    }
+    box.append(mi('Retro themes…', 'Nine looks from old games, computers and the early web', () => openSettings('retro')));
   });
   renderTheme();
   $('#btn-godot').addEventListener('click', () => openInfo());
@@ -1557,6 +1585,7 @@
     look: 'M8 2.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 0 0 0-11.6Z M8 2.2v11.6 M8 5h5 M8 8h5.8 M8 11h5',
     keys: 'M1.8 4.5h12.4v7H1.8z M4 6.8h.01 M6.5 6.8h.01 M9 6.8h.01 M11.5 6.8h.01 M5 9.3h6',
     search: 'M7 2.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Z M10.2 10.2l3.3 3.3',
+    retro: 'M1.8 3.8h12.4v8.4H1.8z M4.6 8a1.2 1.2 0 1 0 0 .01 M11.4 8a1.2 1.2 0 1 0 0 .01 M5.8 8h4.4 M4.2 12.2l1-2h5.6l1 2',
     reset: 'M3 8a5 5 0 1 0 1.5-3.6 M3 2.8v2.4h2.4',
     plus: 'M8 3.5v9M3.5 8h9',
     lock: 'M4.5 7.2h7v6h-7z M6 7.2V5.4a2 2 0 0 1 4 0v1.8',
@@ -1566,7 +1595,18 @@
     light: { p: '#E8EDF0', s: '#FAFBFC', i: '#14202A', l: '#C6D0D7', a: '#C2410C' },
     dark: { p: '#0D141A', s: '#151E26', i: '#E2E9EE', l: '#2D3B46', a: '#F08A4B' },
     oled: { p: '#000000', s: '#0A0A0A', i: '#E6E6E6', l: '#262626', a: '#F08A4B' },
+    // the retro themes, as retro.css has them; f: the font their card's sample is written in
+    cartridge: { p: '#1A1C2C', s: '#333C57', i: '#F4F4F4', l: '#0D0E1A', a: '#FFCD75', f: '"Press Start 2P"' },
+    pocket: { p: '#8BAC0F', s: '#9BBC0F', i: '#0F380F', l: '#0F380F', a: '#306230', f: '"Silkscreen"' },
+    quest: { p: '#120F1F', s: '#1C2C88', i: '#FFFFFF', l: '#E8ECF8', a: '#FFE08A', f: '"Pixelify Sans"' },
+    arcade: { p: '#0A0612', s: '#140B24', i: '#ECE6FF', l: '#2DE2E6', a: '#FF3EA5', f: '"Orbitron"' },
+    tape: { p: '#23201D', s: '#D4D0C8', i: '#2A2622', l: '#57504A', a: '#E8833A', f: '"Audiowide"' },
+    beige: { p: '#FFFFFF', s: '#C0C0C0', i: '#000000', l: '#808080', a: '#000080', f: 'Tahoma, Verdana, sans-serif' },
+    onebit: { p: '#FFFFFF', s: '#FFFFFF', i: '#000000', l: '#000000', a: '#000000', f: '"Pixelify Sans"' },
+    homepage: { p: '#E6F0FF', s: '#000033', i: '#FFFF00', l: '#C0C0C0', a: '#0000EE', f: '"Comic Neue"' },
+    phosphor: { p: '#0B0A07', s: '#0F0D08', i: '#FFB000', l: '#8A6A1C', a: '#FFB000', f: '"VT323"' },
   };
+  const PHOSPHOR = { amber: ['Amber', '#FFB000'], green: ['Green', '#33FF66'], white: ['White', '#E8EEF2'] };
   const kbdOf = (c, cls) => { const s = el('span', cls || 'keycap'); for (const p of K.parts(c)) s.append(el('kbd', '', K.show(p))); return s; };
 
   function openSettings(pane) {
@@ -1591,6 +1631,7 @@
         b.append(el('span', 'set-badge')); navBtns[id] = b; nav.append(b);
       };
       tab('look', 'Appearance', SI.look);
+      tab('retro', 'Retro themes', SI.retro);
       tab('keys', 'Keyboard shortcuts', SI.keys);
       tab('games', 'Games', SI.search);
       const nf = el('div', 'set-nav-foot', `Cassetto ${versionLabel()}`); nf.title = appVersion(); nav.append(nf);
@@ -1603,7 +1644,7 @@
     function box() { return $('#modal-box'); }
     function go(id) {
       stopRec(); ST.pending = null; ST.note = null;
-      ST.pane = ['look', 'games'].includes(id) ? id : 'keys'; lsSet('cassetto:settings-pane', ST.pane);
+      ST.pane = ['look', 'retro', 'games'].includes(id) ? id : 'keys'; lsSet('cassetto:settings-pane', ST.pane);
       buildPane();
     }
     function navState() {
@@ -1611,6 +1652,7 @@
       const n = K.changes(), bd = navBtns.keys.querySelector('.set-badge');
       bd.textContent = n ? String(n) : ''; bd.hidden = !n; bd.title = n ? `${n} changed from the defaults` : '';
       navBtns.look.querySelector('.set-badge').hidden = true;
+      navBtns.retro.querySelector('.set-badge').hidden = true;
       navBtns.games.querySelector('.set-badge').hidden = true;
     }
     function paneHead(title, sub) { const h = el('header', 'set-head'); h.append(el('h3', '', title), el('p', '', sub)); return h; }
@@ -1622,20 +1664,14 @@
       body.append(el('h4', 'set-sec', 'Theme'));
       const grid = el('div', 'theme-grid'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Theme');
       const cur = window.CassettoTheme.get();
-      for (const [t, [label, sub]] of Object.entries(THEMES)) {
-        const b = btn('', 'theme-card', () => { setTheme(t); buildPane(); });
-        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(t === cur));
-        const pv = el('span', 'theme-pv' + (t === 'system' ? ' split' : ''));
-        for (const look of t === 'system' ? [THEME_LOOK.light, THEME_LOOK.dark] : [THEME_LOOK[t]]) {
-          const w = el('span', 'pv');
-          w.style.cssText = `--p:${look.p};--s:${look.s};--i:${look.i};--l:${look.l};--a:${look.a}`;
-          w.innerHTML = '<span class="pv-bar"><i></i><i></i><i></i></span><span class="pv-side"></span><span class="pv-card"><b></b><i></i><i></i></span>';
-          pv.append(w);
-        }
-        const txt = el('span', 'theme-txt'); txt.append(el('b', '', label)); txt.append(el('small', '', sub || (t === 'light' ? 'Ink on paper' : 'Easy on the eyes at night')));
-        b.append(pv, txt); grid.append(b);
+      for (const [t, [label, sub]] of Object.entries(BASE_THEMES)) {
+        grid.append(themeCard(t, label, sub || (t === 'light' ? 'Ink on paper' : 'Easy on the eyes at night'), cur));
       }
       body.append(grid);
+      const more = el('div', 'set-retro-link');
+      const now = RETRO_THEMES[cur] ? `Now: ${RETRO_THEMES[cur][0]}, a retro theme. ` : '';
+      more.append(el('span', '', `${now}Nine more looks, from old games, computers and the early web.`), btn('Retro themes…', 'btn small', () => go('retro')));
+      body.append(more);
       body.append(el('h4', 'set-sec', 'Hints'));
       const lab = el('label', 'set-switch');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = lsGet('cassetto:tabkeys') === 'on';
@@ -1643,6 +1679,63 @@
       const t = el('span'); t.append(el('b', '', 'Show the keys on the module tabs'), el('small', '', 'The shortcut that opens each module, next to its name at the top.'));
       lab.append(cb, el('span', 'sw'), t);
       body.append(lab);
+      paneBox.append(body);
+      setTimeout(() => { const on = grid.querySelector('[aria-checked="true"]'); if (on) on.focus({ preventScroll: true }); }, 0);
+    }
+    // a theme as a card: a small picture of the suite in its colours (and, for a retro theme, its font)
+    function themeCard(t, label, sub, cur) {
+      const b = btn('', 'theme-card', () => { setTheme(t); buildPane(); });
+      b.dataset.theme = t;
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(t === cur));
+      const pv = el('span', 'theme-pv' + (t === 'system' ? ' split' : ''));
+      for (const look of t === 'system' ? [THEME_LOOK.light, THEME_LOOK.dark] : [THEME_LOOK[t]]) {
+        const w = el('span', 'pv');
+        w.style.cssText = `--p:${look.p};--s:${look.s};--i:${look.i};--l:${look.l};--a:${look.a}`;
+        w.innerHTML = '<span class="pv-bar"><i></i><i></i><i></i></span><span class="pv-side"></span><span class="pv-card"><b></b><i></i><i></i></span>';
+        if (look.f) { const s = el('span', 'pv-font', 'Aa'); s.style.fontFamily = look.f; w.append(s); }
+        pv.append(w);
+      }
+      const txt = el('span', 'theme-txt'); txt.append(el('b', '', label)); txt.append(el('small', '', sub));
+      b.append(pv, txt);
+      return b;
+    }
+
+    /* --- the retro themes and their options */
+    function buildRetro() {
+      paneBox.append(paneHead('Retro themes', 'Nine looks from old games, computers and the early web, for the whole suite. A theme in Appearance takes you back.'));
+      const body = el('div', 'set-body');
+      body.append(el('h4', 'set-sec', 'Theme'));
+      const grid = el('div', 'theme-grid'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Retro theme');
+      const cur = window.CassettoTheme.get();
+      for (const [t, [label, sub]] of Object.entries(RETRO_THEMES)) grid.append(themeCard(t, label, sub, cur));
+      body.append(grid);
+
+      body.append(el('h4', 'set-sec', 'Options'));
+      const sw = (name, title, sub) => {
+        const lab = el('label', 'set-switch');
+        const cb = el('input'); cb.type = 'checkbox'; cb.checked = window.CassettoTheme.opt(name) === 'on'; cb.dataset.opt = name;
+        cb.addEventListener('change', () => setThemeOpt(name, cb.checked ? 'on' : 'off'));
+        const t = el('span'); t.append(el('b', '', title), el('small', '', sub));
+        lab.append(cb, el('span', 'sw'), t);
+        return lab;
+      };
+      const opts = el('div', 'set-opts');
+      opts.append(sw('fonts', 'Retro fonts', 'Pixel, typewriter and terminal fonts. Off keeps each theme’s colours and shapes with Cassetto’s usual fonts, easier to read for long.'));
+      opts.append(sw('effects', 'Screen effects', 'Scanlines, glow, the LCD’s dots and dither, in the themes that have them.'));
+      body.append(opts);
+
+      body.append(el('h4', 'set-sec', 'Phosphor’s colour'));
+      const seg = el('div', 'set-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Phosphor’s colour');
+      const ph = window.CassettoTheme.opt('phosphor');
+      for (const [v, [label, c]] of Object.entries(PHOSPHOR)) {
+        const b = btn('', 'set-seg-btn', () => { setThemeOpt('phosphor', v); buildPane(); });
+        b.dataset.phosphor = v;
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(v === ph));
+        const dot = el('span', 'set-seg-dot'); dot.style.background = c;
+        b.append(dot, el('span', '', label));
+        seg.append(b);
+      }
+      body.append(seg);
       paneBox.append(body);
       setTimeout(() => { const on = grid.querySelector('[aria-checked="true"]'); if (on) on.focus({ preventScroll: true }); }, 0);
     }
@@ -1897,7 +1990,7 @@
     function buildPane() {
       paneBox.textContent = ''; listBox = null; search = null; resetAllBtn = null;
       navState();
-      if (ST.pane === 'look') buildLook(); else if (ST.pane === 'games') buildGames(); else buildKeys();
+      if (ST.pane === 'look') buildLook(); else if (ST.pane === 'retro') buildRetro(); else if (ST.pane === 'games') buildGames(); else buildKeys();
     }
     /* --- where "start from a game" looks */
     async function buildGames() {

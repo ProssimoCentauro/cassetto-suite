@@ -83,5 +83,5 @@ def test_refresh_and_link_say_what_they_did(core, home):
     assert any("Added" in x for x in out["merged"]) or out["changed"]
     ids = {s for s, _ in core.call("world.catalog")["scenes"]}
     assert {"piazza", "caffe", "campanile"} <= ids
-    w = json.loads((home / "p" / "plastico" / "world.json").read_text())
+    w = json.loads((home / "p" / "plastico" / "world.json").read_text(encoding="utf-8"))
     assert w["link"]["connector"] == "godot-custom" and w["link"]["mapping"]["exit_property"] == "to"

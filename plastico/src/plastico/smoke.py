@@ -86,12 +86,12 @@ def _run(project: Path, cmd: list[str], scene: str) -> None:
     keep, kept = _keep(project)
     try:
         subprocess.run([*cmd, "--headless", "--path", str(project), "--import"], cwd=project,
-                       capture_output=True, text=True, timeout=900)
+                       capture_output=True, text=True, timeout=900, encoding="utf-8", errors="replace")
         with _lock:
             _state["step"] = "Running the test"
         try:
             p = subprocess.run([*cmd, "--headless", "--path", str(project), scene], cwd=project,
-                               capture_output=True, text=True, timeout=240)
+                               capture_output=True, text=True, timeout=240, encoding="utf-8", errors="replace")
             out, code = p.stdout + p.stderr, p.returncode
         except subprocess.TimeoutExpired as e:
             def text(x):

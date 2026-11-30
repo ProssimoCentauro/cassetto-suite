@@ -209,7 +209,13 @@ assets/              Assets' page (index.html, app.css, app.js, preview3d.js wit
 - **The theme.** The shell's theme menu switches the whole suite between System, Light, Dark and
   Black (OLED, dark on true black). The choice is kept per browser profile (`web/shared/theme.js`)
   and reaches every module page at once.
-- **Settings** (the gear at the top right, Ctrl+,) holds the theme and the **keyboard shortcuts**.
+- **Retro themes.** Nine more looks in a section of their own, Settings › Retro themes: Cartridge (an 8-bit
+  console), Pocket LCD, Quest menu (a 16-bit RPG), Neon arcade, Tape deck, Beige desktop (90s), One-bit,
+  Homepage ’98 and Phosphor (a terminal: amber, green or white). Options there turn the retro fonts and the
+  screen effects (scanlines, glow, dither) off. They are one stylesheet, `web/shared/retro.css`: each theme
+  sets every token the modules read (so Plastico's 3D view follows too) and restyles the shell's parts; its
+  fonts are in `web/shared/fonts` (OFL, `RETRO-FONTS-OFL.txt`).
+- **Settings** (the gear at the top right, Ctrl+,) holds the theme, the retro themes and the **keyboard shortcuts**.
   - Every shortcut is an action in `web/shared/keys.js`. Each action has an id (`plastico.fit`), the
     place it works (*Everywhere*, or one module) and its default keys. The pages ask
     `CassettoKeys.find(event, scope)` which action a key press means, instead of checking keys

@@ -180,7 +180,7 @@ def test_a_chart_is_active_in_some_states_of_its_act(core, home):
         core.call("puzzles.set_states", cid, "before")
     with pytest.raises(ValueError, match="after isn’t a state of act 1"):     # QA 14: a state the act doesn't have
         core.call("puzzles.set_states", cid, ["after"])
-    assert json.loads((pz.dir / f"{cid}.json").read_text())["v"] == 2
+    assert json.loads((pz.dir / f"{cid}.json").read_text(encoding="utf-8"))["v"] == 2
     core.call_tool("world_edit_part", {"part": "act", "id": "2", "fields": {}})
     core.call("puzzles.set_act", cid, 2)                                       # another act: its states start over
     assert core.call("puzzles.charts")["charts"][0]["states"] == []
@@ -192,4 +192,4 @@ def test_the_world_saves_keep_a_history(core, home):
     core.call("world.add_scene", "Pub", "1")
     hist = p.path / "plastico" / ".history" / "world"
     assert len(list(hist.glob("*.json"))) >= 2
-    assert json.loads((p.path / "plastico" / "world.json").read_text())["people"] == [{"id": "elda", "name": "Elda"}]
+    assert json.loads((p.path / "plastico" / "world.json").read_text(encoding="utf-8"))["people"] == [{"id": "elda", "name": "Elda"}]

@@ -71,8 +71,9 @@ def schema(props: dict | None = None, required: tuple[str, ...] = ()) -> dict:
 def with_suite_look(html: str) -> str:
     """A module page as Cassetto serves it: with /shared/module.css after the page's own styles, so the three
     modules share one header, one kind of button and toggle and one inspector inside the suite (its rules only
-    apply under .in-cassetto). The agent panel is the shell's, beside every module, never in a module page."""
-    css = '<link rel="stylesheet" href="/shared/module.css">\n'
+    apply under .in-cassetto), then /shared/retro.css, the retro themes' tokens and looks, so a retro theme reaches
+    every module too. The agent panel is the shell's, beside every module, never in a module page."""
+    css = '<link rel="stylesheet" href="/shared/module.css">\n<link rel="stylesheet" href="/shared/retro.css">\n'
     i = html.rfind("</body>")
     return html[:i] + css + html[i:] if i >= 0 else html + css
 

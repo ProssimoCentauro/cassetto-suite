@@ -166,7 +166,7 @@ def github(tmp_path, monkeypatch):
     git(src, "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A")
     git(src, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "chore: start")
     git(tmp_path, "clone", "-q", "--bare", str(src), str(d / "remotes" / "cristianorocchi" / "cassetto-suite.git"))
-    (d / "signed_in").write_text("yes")
+    (d / "signed_in").write_text("yes", encoding="utf-8")
     monkeypatch.setenv("FAKE_GH_DIR", str(d))
     monkeypatch.setattr("webbrowser.open", lambda *a, **k: True)
     return d
@@ -534,10 +534,10 @@ def test_the_agent_works_without_github_credentials(tmp_path, github):
     env = {k: v for k, v in {**os.environ, "GH_TOKEN": "t", **ws.agent_env()}.items() if v is not None}
     assert "GH_TOKEN" not in env and env["GH_CONFIG_DIR"].endswith("agent-gh") and not os.listdir(env["GH_CONFIG_DIR"])
     helpers = subprocess.run(["git", "config", "--get-all", "credential.helper"], cwd=ws.repo, capture_output=True,
-                             text=True, env=env).stdout.splitlines()
+                             text=True, env=env, encoding="utf-8", errors="replace").stdout.splitlines()
     assert helpers and helpers[-1] == ""                       # the empty value takes every helper away
     ssh = subprocess.run(["git", "ls-remote", "git@example.invalid:x/y.git"], cwd=ws.repo, capture_output=True,
-                         text=True, env=env, timeout=60)
+                         text=True, env=env, timeout=60, encoding="utf-8", errors="replace")
     assert ssh.returncode != 0 and "pushes go through the agent panel" in ssh.stderr
     creds = ws._with_gh_credentials()
     assert creds[:2] == ["-c", "credential.helper="] and creds[3].endswith(" auth git-credential")

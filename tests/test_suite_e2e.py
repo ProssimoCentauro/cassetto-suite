@@ -93,11 +93,11 @@ def tree_tool(page, row, last=False):
 
 
 def charts_on_disk(project: Path) -> list[dict]:
-    return [json.loads(f.read_text()) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
+    return [json.loads(f.read_text(encoding="utf-8")) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
 
 
 def world_on_disk(project: Path) -> dict:
-    return json.loads((project / "plastico" / "world.json").read_text())
+    return json.loads((project / "plastico" / "world.json").read_text(encoding="utf-8"))
 
 
 def on_grid(s: dict) -> bool:
@@ -319,7 +319,7 @@ def test_shell_reports_a_project_it_cannot_open(server, browser, home):
     core, srv = server()
     bad = home / "broken"
     bad.mkdir()
-    (bad / "cassetto.json").write_text('{"format": "cassetto.project", "version": 42}')
+    (bad / "cassetto.json").write_text('{"format": "cassetto.project", "version": 42}', encoding="utf-8")
     page, _ = open_shell(browser, srv.url)
     page.wait_for_selector("#welcome:not([hidden])")
     page.click("text=Open a project…")
@@ -385,7 +385,7 @@ def test_add_scene_inside_lists_only_the_act_on_screen(server, browser, home):
     for s in w["scenes"]:
         if s["id"] in ("lighthouse", "lamp_room"):
             s["act"] = "2"
-    (project / "plastico" / "world.json").write_text(json.dumps(w))
+    (project / "plastico" / "world.json").write_text(json.dumps(w), encoding="utf-8")
     core.open_project(project)
 
     page, errors = open_shell(browser, srv.url)
@@ -457,7 +457,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl = frame(page, "plastico")
     pl.wait_for_selector("#empty:not([hidden])")
     keys = lambda where, aid: where.evaluate(f"CassettoKeys.keys({json.dumps(aid)})")  # noqa: E731
-    on_disk = lambda: json.loads((home / "config" / "keybindings.json").read_text())["bindings"]  # noqa: E731
+    on_disk = lambda: json.loads((home / "config" / "keybindings.json").read_text(encoding="utf-8"))["bindings"]  # noqa: E731
 
     def saved(want, timeout=5.0):
         """The keys reach the disk a moment after the page has them: wait for them, not for a fixed time."""
@@ -1350,3 +1350,58 @@ def test_try_the_contribution_s_version_in_a_browser(server, browser, home, monk
     assert not [e for e in errors if "favicon" not in e], errors
     for d in (relaunch.TRYING, relaunch.ARRIVAL, relaunch.LAUNCH):
         d.clear()
+
+
+def test_retro_themes_are_picked_in_their_own_settings_section(server, browser, home):
+    """Settings › Retro themes: nine themes as cards, the fonts, the screen effects and Phosphor's colour. A choice
+    reaches the shell and every module page at once (the tokens there change too), and the usual themes take it back."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Retro Island")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#empty:not([hidden])")
+    token = "n => getComputedStyle(document.documentElement).getPropertyValue(n).trim()"
+
+    # the theme menu in the top bar leads there
+    page.click("#btn-theme")
+    page.click("#menu-theme >> text=Retro themes…")
+    page.wait_for_selector(".set-tab[data-pane=retro][aria-current=true]")
+    cards = page.eval_on_selector_all(".theme-card", "bs => bs.map(b => b.dataset.theme)")
+    assert cards == ["cartridge", "pocket", "quest", "arcade", "tape", "beige", "onebit", "homepage", "phosphor"]
+    shot(page, "40-retro-themes")
+
+    page.click(".theme-card[data-theme=phosphor]")
+    page.wait_for_selector(".theme-card[data-theme=phosphor][aria-checked=true]")
+    for doc in (page, pl):
+        doc.wait_for_function("document.documentElement.dataset.theme === 'phosphor'")
+        assert doc.evaluate(token, "--paper") == "#0B0A07" and doc.evaluate(token, "--ink") == "#FFB000"
+        assert doc.evaluate(token, "--f-ui").startswith('"VT323"')
+    assert page.evaluate("localStorage.getItem('cassetto:theme')") == "phosphor"
+
+    # Phosphor's colour, then the fonts and the effects off: every page follows
+    page.click(".set-seg-btn[data-phosphor=green]")
+    page.wait_for_selector(".set-seg-btn[data-phosphor=green][aria-checked=true]")
+    pl.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() === '#33FF66'")
+    page.click(".set-switch:has(input[data-opt=fonts])")
+    page.click(".set-switch:has(input[data-opt=effects])")
+    for doc in (page, pl):
+        doc.wait_for_function("document.documentElement.dataset.retroFonts === 'off' && document.documentElement.dataset.retroFx === 'off'")
+        assert "VT323" not in doc.evaluate(token, "--f-ui")
+    assert page.evaluate("getComputedStyle(document.body, '::after').content") in ("none", "normal")
+    shot(page, "41-retro-plain")
+
+    # Appearance says a retro theme is on, and a usual theme takes it back everywhere
+    page.click(".set-tab[data-pane=look]")
+    assert "Now: Phosphor, a retro theme." in page.text_content(".set-retro-link")
+    page.click(".theme-card[data-theme=light]")
+    for doc in (page, pl):
+        doc.wait_for_function("document.documentElement.dataset.theme === 'light'")
+        assert doc.evaluate(token, "--paper") == "#E8EDF0"
+    page.click(".set-retro-link >> text=Retro themes…")
+    page.wait_for_selector(".set-tab[data-pane=retro][aria-current=true]")
+    assert page.eval_on_selector_all(".theme-card[aria-checked=true]", "bs => bs.length") == 0
+    assert not errors, errors

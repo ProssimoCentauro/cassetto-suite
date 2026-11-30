@@ -132,9 +132,9 @@ def test_a_custom_framework_is_read_and_built_through_its_mapping(tmp_path, worl
     assert {c["op"] for c in p["changes"]} == {"create_scene", "add_exit"}
     report = apply.build(game, w, r["game"], ids, {}, settings=link.settings_of(w))
     assert report["recorded"]
-    made = (game / "maps" / "torre_nuova" / "room.tscn").read_text()
+    made = (game / "maps" / "torre_nuova" / "room.tscn").read_text(encoding="utf-8")
     assert 'name="TorreNuova"' in made and "uid://tmpl1" not in made
-    camp = (game / "maps" / "campanile" / "room.tscn").read_text()
+    camp = (game / "maps" / "campanile" / "room.tscn").read_text(encoding="utf-8")
     assert 'parent="Portals"' in camp and 'to = "torre_nuova"' in camp and 'path="res://engine/portal.gd"' in camp
     g2 = connectors.get("godot-custom").scan(game, {"mapping": CUSTOM_MAPPING})         # read back the same way
     assert ("campanile", "torre_nuova") in {(e["from"], e["to"]) for e in g2["exits"]} and "torre_nuova" in g2["scenes"]
@@ -199,18 +199,18 @@ def test_godot_move_rewrites_every_path_and_undo_puts_back_every_byte(tmp_path, 
     (game / "art").mkdir()
     (game / "art/coin.png").write_bytes(b"\x89PNG fake")
     (game / "art/coin.png.import").write_text('[remap]\nuid="uid://coin"\npath="res://.godot/imported/coin.png-1.ctex"\n\n'
-                                              '[deps]\nsource_file="res://art/coin.png"\n')
+                                              '[deps]\nsource_file="res://art/coin.png"\n', encoding="utf-8")
     (game / "pieces/coin.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Texture2D" path="res://art/coin.png" id="1"]\n'
-                                           '[ext_resource type="Texture2D" path="res://art/coin.png.bak" id="2"]\n\n[node name="Coin" type="Area2D"]\n')
+                                           '[ext_resource type="Texture2D" path="res://art/coin.png.bak" id="2"]\n\n[node name="Coin" type="Area2D"]\n', encoding="utf-8")
     before = files_of(game)
     c = connectors.get("godot-generic")
     monkeypatch.setattr(apply, "BACKUPS", tmp_path / "backups")
     bk = apply.Backup(game, "assets")
     changed = c.asset_move(game, [("art/coin.png", "art/pickups/coin_gold.png")], {"art/coin.png": ["pieces/coin.tscn"]}, bk)
     bk.finish({"op": "move", "text": "moved"})
-    t = (game / "pieces/coin.tscn").read_text()
+    t = (game / "pieces/coin.tscn").read_text(encoding="utf-8")
     assert 'path="res://art/pickups/coin_gold.png"' in t and 'path="res://art/coin.png.bak"' in t    # a longer name isn't touched
-    assert 'source_file="res://art/pickups/coin_gold.png"' in (game / "art/pickups/coin_gold.png.import").read_text()
+    assert 'source_file="res://art/pickups/coin_gold.png"' in (game / "art/pickups/coin_gold.png.import").read_text(encoding="utf-8")
     assert set(changed) >= {"pieces/coin.tscn", "art/pickups/coin_gold.png", "art/pickups/coin_gold.png.import"}
     assert not (game / "art/coin.png").exists() and not (game / "art/coin.png.import").exists()
     apply.undo_last("assets")
@@ -223,3 +223,26 @@ def test_godot_refuses_to_change_files_while_the_editor_is_open(tmp_path, monkey
     monkeypatch.setattr(godot_assets, "editor_open", lambda p: True)
     ok, why = connectors.get("popochiu").asset_write_check(game)
     assert not ok and "editor has it open" in why
+
+
+def test_another_godot_open_does_not_count_as_this_game_open(tmp_path):
+    """A game in a folder called "g" counted as open whenever any Godot ran ("g" is in "godot-bin"), so builds were
+    refused: only a whole path to the game, or Godot's working folder, says it is the game's."""
+    from plastico.connectors.godot_files import godot_holds
+    game = tmp_path / "g"
+    game.mkdir()
+    (game / "project.godot").write_text("", encoding="utf-8")
+    other = tmp_path / "the-going-game"
+    other.mkdir()
+    exe = "/app/bin/godot-bin"
+    assert not godot_holds([exe, "--path", str(other), "--editor"], tmp_path, game)
+    assert not godot_holds([exe, "--path", str(other), "--scene", "res://g/room.tscn"], other, game)
+    assert godot_holds([exe, "--path", str(game), "--editor"], tmp_path, game)
+    assert godot_holds([exe, "--path", str(game) + "/", "-e"], tmp_path, game)
+    assert godot_holds([exe, "--path=" + str(game)], tmp_path, game)
+    assert godot_holds([exe, "--path", "g", "-e"], tmp_path, game)                   # relative to its folder
+    assert godot_holds([exe, str(game / "project.godot")], tmp_path, game)
+    assert godot_holds([exe, "-e"], game, game)                                     # from the Project Manager
+    assert godot_holds(["flatpak", "run", "org.godotengine.Godot", "--path", str(game)], tmp_path, game)
+    assert not godot_holds([exe, "--headless", "--path", str(game)], tmp_path, game)   # a test run
+    assert not godot_holds(["node", "godot-mcp"], game, game)                       # not Godot

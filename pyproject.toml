@@ -1,6 +1,6 @@
 [project]
 name = "cassetto"
-version = "0.7.0.dev2"
+version = "0.7.0.dev3"
 description = "A desktop suite for designing narrative and point-and-click games: Plastico (the world), Puzzle Charts (the puzzles) and Characters, in one project, with an AI agent beside them (ACP and MCP)."
 readme = "README.md"
 license = "MIT"
