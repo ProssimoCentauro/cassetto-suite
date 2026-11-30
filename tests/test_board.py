@@ -261,6 +261,11 @@ def test_http(board, core):
         assert req("POST", "api/production/nope", {})[0] == 404
         assert req("POST", "api/production/undo", {})[1]["result"] == {"undone": "Added a card"}
         assert req("GET", "api/production/board")[1]["cards"] == {}
+        assert req("GET", "api/production/refs") == (200, {"refs": {}})
+        # a file that breaks between the page's two reads: both say so the same way, neither is an error
+        board.file.write_text("{oops", encoding="utf-8")
+        st, out = req("GET", "api/production/refs")
+        assert st == 200 and "can't be read" in out["damaged"] and out == req("GET", "api/production/board")[1]
     finally:
         srv.shutdown()
         srv.server_close()

@@ -291,9 +291,9 @@ class BoardModule(Module):
                 have[f"asset:{k}"] = {"name": x["name"], "act": ""}
         return have
 
-    def refs(self) -> dict:
-        """Every link of the cards (the archived ones too): {ref: {name, act, there}}."""
-        used = {r for c in self.board()["cards"].values() for r in c.get("links", [])}
+    def refs(self, d: dict | None = None) -> dict:
+        """Every link of the cards (the archived ones too): {ref: {name, act, there}}. `d`: the board, when it was read."""
+        used = {r for c in (d or self.board())["cards"].values() for r in c.get("links", [])}
         have = self._known(used)
         return {r: {**have.get(r, {"name": r.partition(":")[2].rsplit("/", 1)[-1], "act": ""}), "there": r in have} for r in used}
 
@@ -715,7 +715,11 @@ class BoardModule(Module):
             if rest == ["board"]:
                 return h._json(self.index())
             if rest == ["refs"]:
-                return h._json({"refs": self.refs()})
+                try:
+                    d = self.board()
+                except ValueError as e:     # the file broke after the page read the board: said as index() says it
+                    return h._json({"damaged": str(e)})
+                return h._json({"refs": self.refs(d)})
             if rest == ["targets"]:
                 return h._json({"targets": self.find_targets((q.get("q") or [""])[0])})
         if method == "POST" and len(rest) == 1:

@@ -85,6 +85,7 @@
   async function loadRefs() {
     try {
       const [r, cat] = await Promise.all([api('GET', '/api/production/refs'), CS.call('world.catalog').catch(() => null)]);
+      if (r.damaged) { adopt(r); return; }    // the file broke since the board was read
       const json = JSON.stringify([r.refs, (cat && cat.acts) || []]);
       if (json === S.refsJson) return;       // nothing to draw again
       S.refsJson = json; S.refs = r.refs; S.acts = (cat && cat.acts) || [];
