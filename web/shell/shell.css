@@ -345,6 +345,15 @@ button,input,select,textarea{font:inherit;color:inherit}
 .theme-txt b{display:flex;align-items:center;gap:6px;font-weight:500;font-size:13px}
 .theme-card[aria-checked="true"] .theme-txt b::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .theme-txt small{color:var(--muted);font-size:11.5px;line-height:1.3}
+/* a retro theme's card also shows its font; the card keeps the suite's own font-size-adjust out (Phosphor's) */
+.pv-font{position:absolute;right:7px;bottom:5px;font-size:15px;line-height:1;color:var(--a);font-size-adjust:none}
+.set-retro-link{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;color:var(--ink-2);font-size:12.5px}
+.set-opts{display:flex;flex-direction:column;gap:8px}
+.set-seg{display:inline-flex;flex-wrap:wrap;gap:6px}
+.set-seg-btn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-ui)}
+.set-seg-btn:hover{background:var(--surface-2)}
+.set-seg-btn[aria-checked="true"]{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.set-seg-dot{width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .set-switch{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:9px;cursor:pointer;max-width:560px}
 .set-switch input{position:absolute;opacity:0;pointer-events:none}
 .set-switch .sw{position:relative;flex:none;width:32px;height:18px;margin-top:1px;border-radius:9px;background:var(--line);transition:background .15s}

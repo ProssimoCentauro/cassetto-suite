@@ -22,7 +22,7 @@ wheels = [
 
 [[package]]
 name = "cassetto"
-version = "0.7.0.dev2"
+version = "0.7.0.dev3"
 source = { editable = "." }
 dependencies = [
     { name = "pillow" },
