@@ -102,19 +102,19 @@ def test_reads_the_game_by_kind_with_what_uses_what(assets, game):
 
 def test_move_follows_every_reference_and_undo_puts_it_back(assets, game):
     assets.set_meta(["game/art/bg.png"], {"status": "draft", "tags": ["backdrop"]})
-    before = (game / "levels/level_1.tscn").read_text()
+    before = (game / "levels/level_1.tscn").read_text(encoding="utf-8")
     out = assets.move("game", [["art/bg.png", "art/backdrops/bg_day.png"]])
     assert out["references_changed"] == ["levels/level_1.tscn"]
-    t = (game / "levels/level_1.tscn").read_text()
+    t = (game / "levels/level_1.tscn").read_text(encoding="utf-8")
     assert 'path="res://art/backdrops/bg_day.png"' in t and "res://art/bg.png" not in t
     assert (game / "art/backdrops/bg_day.png.import").is_file() and not (game / "art/bg.png.import").exists()
-    assert 'source_file="res://art/backdrops/bg_day.png"' in (game / "art/backdrops/bg_day.png.import").read_text()
+    assert 'source_file="res://art/backdrops/bg_day.png"' in (game / "art/backdrops/bg_day.png.import").read_text(encoding="utf-8")
     a = by(assets)
     assert a["game/art/backdrops/bg_day.png"]["status"] == "draft" and a["game/art/backdrops/bg_day.png"]["tags"] == ["backdrop"]
     assert a["game/art/backdrops/bg_day.png"]["used_by"] == ["game/levels/level_1.tscn"]
     assert assets.last_change()["op"] == "move"
     assets.undo()
-    assert (game / "levels/level_1.tscn").read_text() == before
+    assert (game / "levels/level_1.tscn").read_text(encoding="utf-8") == before
     assert (game / "art/bg.png").is_file() and (game / "art/bg.png.import").is_file() and not (game / "art/backdrops").exists()
     assert by(assets)["game/art/bg.png"]["status"] == "draft"         # what was written about it came back too
     with pytest.raises(ValueError, match="no change"):

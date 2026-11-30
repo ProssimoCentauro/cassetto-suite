@@ -7,9 +7,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ROOT / "web" / "shared"
-CSS = (SHARED / "retro.css").read_text()
-THEME_JS = (SHARED / "theme.js").read_text()
-SHELL_JS = (ROOT / "web" / "shell" / "shell.js").read_text()
+CSS = (SHARED / "retro.css").read_text(encoding="utf-8")
+THEME_JS = (SHARED / "theme.js").read_text(encoding="utf-8")
+SHELL_JS = (ROOT / "web" / "shell" / "shell.js").read_text(encoding="utf-8")
 
 # every token some module reads: a retro theme that left one out would show the page's own light value in it
 TOKENS = ("--paper --surface --surface-2 --ink --ink-2 --muted --line --line-2 --accent --danger --danger-bg --ok --warn "
@@ -60,7 +60,7 @@ def test_the_fonts_the_themes_use_are_there_with_their_licence():
     assert len(files) == 12
     for f in files:
         assert (SHARED / "fonts" / f).is_file(), f
-    lic = (SHARED / "fonts" / "RETRO-FONTS-OFL.txt").read_text()
+    lic = (SHARED / "fonts" / "RETRO-FONTS-OFL.txt").read_text(encoding="utf-8")
     for name in ("Press Start 2P", "Pixelify Sans", "Silkscreen", "Orbitron", "Share", "Audiowide", "Courier Prime", "Comic Neue", "VT323"):
         assert name in lic, name
     assert lic.count("SIL OPEN FONT LICENSE") >= 9
@@ -82,5 +82,5 @@ def test_every_module_page_gets_the_retro_themes_after_the_suite_look():
     from cassetto.core.modules import with_suite_look
     html = with_suite_look("<html><body><p>x</p></body></html>")
     assert html.index("/shared/module.css") < html.index("/shared/retro.css") < html.index("</body>")
-    shell = (ROOT / "web" / "shell" / "index.html").read_text()
+    shell = (ROOT / "web" / "shell" / "index.html").read_text(encoding="utf-8")
     assert shell.index("/shell/shell.css") < shell.index("/shared/retro.css")

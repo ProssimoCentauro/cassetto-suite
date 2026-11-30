@@ -80,7 +80,7 @@ def test_a_huge_folder_is_counted_past_the_limit(linked, monkeypatch):
     from cassetto.integrations import game_files
     core, g, _ = linked
     for i in range(30):
-        (g / "levels" / f"extra_{i:02}.tscn").write_text("")
+        (g / "levels" / f"extra_{i:02}.tscn").write_text("", encoding="utf-8")
     monkeypatch.setattr(game_files, "MAX_ENTRIES", 10)
     r = game_files.list_folder(core, "levels")
     assert len(r["entries"]) == 10 and r["more"] == 23
@@ -89,7 +89,7 @@ def test_a_huge_folder_is_counted_past_the_limit(linked, monkeypatch):
 def test_nothing_outside_the_game_folder(linked, home):
     from cassetto.integrations import game_files
     core, g, started = linked
-    (home / "secret.txt").write_text("no")
+    (home / "secret.txt").write_text("no", encoding="utf-8")
     for bad in ("..", "../secret.txt", "art/../../secret.txt", str(home / "secret.txt"), "/etc"):
         with pytest.raises(game_files.GameFilesError):
             game_files.list_folder(core, bad)

@@ -228,7 +228,7 @@ def test_http_routes(app):
 def test_mcp_server_over_stdio(app, core):
     port = app.server_address[1]
     p = subprocess.Popen([sys.executable, "-m", "cassetto.mcp", "--port", str(port)], stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, text=True, cwd=str(Path(__file__).parents[1] / "src"))
+                         stdout=subprocess.PIPE, text=True, cwd=str(Path(__file__).parents[1] / "src"), encoding="utf-8", errors="replace")
 
     def rpc(i, method, params=None):
         p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params or {}}) + "\n")
@@ -272,7 +272,7 @@ def test_agents_to_pick_from_and_mcp_servers_found(home, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(home))         # Path.home() on Windows
     (home / ".claude.json").write_text(json.dumps({"mcpServers": {
         "godot": {"type": "stdio", "command": "npx", "args": ["-y", "@coding-solo/godot-mcp"], "env": {"GODOT_PATH": "/x/godot"}},
-        "web": {"type": "http", "url": "https://example.com/mcp"}}}))
+        "web": {"type": "http", "url": "https://example.com/mcp"}}}), encoding="utf-8")
     found = registry.import_mcp()
     assert [m["name"] for m in found] == ["godot"] and found[0]["env"] == {"GODOT_PATH": "/x/godot"}
     ids = [a["id"] for a in registry.agents()]

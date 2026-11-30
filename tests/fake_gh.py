@@ -36,7 +36,7 @@ def main(args):
         print("! First copy your one-time code: ABCD-1234")
         print("Open this URL to continue in your web browser: https://github.com/login/device")
         sys.stdout.flush()
-        (D / "signed_in").write_text("yes")
+        (D / "signed_in").write_text("yes", encoding="utf-8")
         return 0
     if args[:2] == ["auth", "setup-git"]:
         return 0

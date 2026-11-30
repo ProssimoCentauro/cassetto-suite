@@ -14,7 +14,7 @@ from conftest import make_godot_game
 
 def test_new_project_has_manifest_and_module_folders(core, home):
     p = core.create_project(home / "projects" / "Tiny", "Tiny")
-    m = json.loads((p.path / "cassetto.json").read_text())
+    m = json.loads((p.path / "cassetto.json").read_text(encoding="utf-8"))
     assert m["format"] == "cassetto.project" and m["version"] == 1 and m["name"] == "Tiny"
     assert m["modules"] == {"plastico": {"version": 4}, "puzzles": {"version": 2}, "characters": {"version": 1}, "assets": {"version": 1}}
     assert (p.path / "assets" / "library").is_dir()
@@ -32,18 +32,18 @@ def test_refuses_newer_formats_and_damaged_files(core, home):
     from cassetto.core.project import ProjectError
     p = core.create_project(home / "p1", "P1")
     core.close_project()
-    m = json.loads((p.path / "cassetto.json").read_text())
+    m = json.loads((p.path / "cassetto.json").read_text(encoding="utf-8"))
     m["version"] = 99
-    (p.path / "cassetto.json").write_text(json.dumps(m))
+    (p.path / "cassetto.json").write_text(json.dumps(m), encoding="utf-8")
     with pytest.raises(ProjectError, match="newer Cassetto"):
         core.open_project(p.path)
     m["version"] = 1
     m["modules"]["puzzles"]["version"] = 7
-    (p.path / "cassetto.json").write_text(json.dumps(m))
+    (p.path / "cassetto.json").write_text(json.dumps(m), encoding="utf-8")
     with pytest.raises(ProjectError, match="Puzzle Charts data was saved by a newer"):
         core.open_project(p.path)
     assert core.project is None and not core.interfaces()
-    (p.path / "cassetto.json").write_text("{ not json")
+    (p.path / "cassetto.json").write_text("{ not json", encoding="utf-8")
     with pytest.raises(ProjectError, match="damaged"):
         core.open_project(p.path)
     with pytest.raises(ProjectError, match="isn't a Cassetto project"):
@@ -53,18 +53,18 @@ def test_refuses_newer_formats_and_damaged_files(core, home):
 def test_one_app_per_project(core, home):
     from cassetto.core.project import ProjectError
     p = core.create_project(home / "p", "P")
-    assert (p.path / ".cassetto.lock").read_text() == str(__import__("os").getpid())
+    assert (p.path / ".cassetto.lock").read_text(encoding="utf-8") == str(__import__("os").getpid())
     core.close_project()
     assert not (p.path / ".cassetto.lock").exists()
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "cassetto"])   # another Cassetto
     try:
-        (p.path / ".cassetto.lock").write_text(str(other.pid))
+        (p.path / ".cassetto.lock").write_text(str(other.pid), encoding="utf-8")
         with pytest.raises(ProjectError, match="already open"):
             core.open_project(p.path)
     finally:
         other.kill()
         other.wait()
-    (p.path / ".cassetto.lock").write_text("1")      # left by a Cassetto that crashed: pid 1 is something else now
+    (p.path / ".cassetto.lock").write_text("1", encoding="utf-8")      # left by a Cassetto that crashed: pid 1 is something else now
     assert core.open_project(p.path).name == "P"
 
 
@@ -137,7 +137,7 @@ def test_renaming_a_scene_moves_its_steps_and_missing_scenes_are_reported(core, 
     assert [(m["step"], m["scene"]) for m in refs["missing_scenes"]] == [("n2", "tower")]
     seq = core.events.seq
     assert core.call("puzzles.rename_scene", "harbour", "old_harbour") == {"steps": 1, "charts": 1}
-    d = json.loads((puz.dir / "c1.json").read_text())
+    d = json.loads((puz.dir / "c1.json").read_text(encoding="utf-8"))
     assert d["nodes"][0]["scene"] == "old_harbour" and d["nodes"][1]["scene"] == "tower"
     assert any(e["type"] == "puzzles.changed" and e["source"] == "puzzles" for e in core.events.since(seq))
 
@@ -149,7 +149,7 @@ def test_a_chart_moves_to_another_act(core, home):
     puz = core.modules["puzzles"]
     seq = core.events.seq
     assert core.call("puzzles.set_act", cid, 2) == {"changed": True}
-    assert json.loads((puz.dir / f"{cid}.json").read_text())["act"] == 2
+    assert json.loads((puz.dir / f"{cid}.json").read_text(encoding="utf-8"))["act"] == 2
     assert any(e["type"] == "puzzles.changed" for e in core.events.since(seq))
     assert core.call("puzzles.set_act", cid, "2") == {"changed": False}
     for bad in (0, 100, "two"):
@@ -163,7 +163,7 @@ def test_outside_edits_are_announced(core, home):
     p = core.create_project(home / "p", "P")
     seq = core.events.seq
     time.sleep(0.01)
-    (p.path / "puzzles" / "charts" / "x.json").write_text(json.dumps(chart([("a", "goal", "Done", "", "")])))
+    (p.path / "puzzles" / "charts" / "x.json").write_text(json.dumps(chart([("a", "goal", "Done", "", "")])), encoding="utf-8")
     assert core.check_changes() == ["puzzles"]
     ev = core.events.since(seq)[-1]
     assert ev["type"] == "puzzles.changed" and ev["source"] == "disk"
@@ -189,7 +189,7 @@ def test_import_every_shape_charts_travel_in(core, home):
 
 def test_a_damaged_chart_is_reported_not_lost(core, home):
     p = core.create_project(home / "p", "P")
-    (p.path / "puzzles" / "charts" / "bad.json").write_text("{oops")
+    (p.path / "puzzles" / "charts" / "bad.json").write_text("{oops", encoding="utf-8")
     puz = core.modules["puzzles"]
     assert puz.docs() == [] and "bad.json can't be read" in puz.problems()[0]
     assert (p.path / "puzzles" / "charts" / "bad.json").exists()
@@ -198,14 +198,14 @@ def test_a_damaged_chart_is_reported_not_lost(core, home):
 def test_start_from_a_standalone_plastico_world_with_its_charts(core, home):
     old = home / "old-plastico" / "worlds"
     old.mkdir(parents=True)
-    (old / "town.json").write_text(json.dumps({"v": 1, "id": "town", "name": "Town", "scenes": [{"id": "inn", "name": "Inn"}], "links": []}))
+    (old / "town.json").write_text(json.dumps({"v": 1, "id": "town", "name": "Town", "scenes": [{"id": "inn", "name": "Inn"}], "links": []}), encoding="utf-8")
     (old / "town.charts.json").write_text(json.dumps({"synced": 1, "source": "x", "charts": [
-        {"id": "k1", "name": "Inn puzzle", "act": 1, "nodes": [{"id": "n", "kind": "goal", "title": "Sleep", "scene": "inn"}], "edges": []}]}))
+        {"id": "k1", "name": "Inn puzzle", "act": 1, "nodes": [{"id": "n", "kind": "goal", "title": "Sleep", "scene": "inn"}], "edges": []}]}), encoding="utf-8")
     p = core.create_project(home / "projects" / "Town", "Town", {"plastico": {"world_file": str(old / "town.json")},
                                                                 "puzzles": {"charts_file": str(old / "town.charts.json")}})
     assert core.call("world.catalog")["scenes"] == [["inn", "Inn"]]
     assert core.call("puzzles.charts")["charts"][0]["nodes"][0]["scene"] == "inn"
-    assert json.loads((p.path / "plastico" / "world.json").read_text())["name"] == "Town"
+    assert json.loads((p.path / "plastico" / "world.json").read_text(encoding="utf-8"))["name"] == "Town"
 
 
 def test_linked_godot_game_is_read_and_reported(core, home):
@@ -268,14 +268,14 @@ def test_a_version_1_world_comes_up_to_date_on_the_grid(core, home):
         {"id": "square", "name": "Square", "kind": "outside", "x": 0.5, "z": 0, "floor": 0},
         {"id": "shop", "name": "Shop", "kind": "inside", "x": 12.5, "z": -3.5, "floor": 0},
         {"id": "desk", "name": "Desk", "kind": "closeup", "x": 3.0, "z": 9.0, "floor": 1}], "links": []}
-    (p.path / "plastico" / "world.json").write_text(json.dumps(v1))
-    m = json.loads((p.path / "cassetto.json").read_text())
+    (p.path / "plastico" / "world.json").write_text(json.dumps(v1), encoding="utf-8")
+    m = json.loads((p.path / "cassetto.json").read_text(encoding="utf-8"))
     m["modules"]["plastico"]["version"] = 1
-    (p.path / "cassetto.json").write_text(json.dumps(m))
+    (p.path / "cassetto.json").write_text(json.dumps(m), encoding="utf-8")
     core.open_project(p.path)
-    assert json.loads((p.path / "cassetto.json").read_text())["modules"]["plastico"]["version"] == 4
+    assert json.loads((p.path / "cassetto.json").read_text(encoding="utf-8"))["modules"]["plastico"]["version"] == 4
     w = store.load("world", p.path / "plastico")
-    assert w["v"] == 4 and json.loads((p.path / "plastico" / "world.json").read_text())["v"] == 4
+    assert w["v"] == 4 and json.loads((p.path / "plastico" / "world.json").read_text(encoding="utf-8"))["v"] == 4
     for s in w["scenes"]:
         assert isinstance(s["w"], int) and isinstance(s["d"], int) and s["parent"] == "" and s["charts"] == []
         for c, size in ((s["x"], s["w"]), (s["z"], s["d"])):      # both edges on grid lines
@@ -296,12 +296,12 @@ def test_a_version_2_world_turns_its_times_of_day_into_a_group_of_every_act(core
           "people": [{"id": "elda", "name": "Elda"}],
           "scenes": [{"id": "pub", "name": "Pub", "kind": "inside", "act": "1", "x": 3, "z": 2, "w": 6, "d": 4,
                       "people": {"night": ["elda"]}, "open": ["night"]}], "links": []}
-    (p.path / "plastico" / "world.json").write_text(json.dumps(v2))
-    m = json.loads((p.path / "cassetto.json").read_text())
+    (p.path / "plastico" / "world.json").write_text(json.dumps(v2), encoding="utf-8")
+    m = json.loads((p.path / "cassetto.json").read_text(encoding="utf-8"))
     m["modules"]["plastico"]["version"] = 2
-    (p.path / "cassetto.json").write_text(json.dumps(m))
+    (p.path / "cassetto.json").write_text(json.dumps(m), encoding="utf-8")
     core.open_project(p.path)
-    on_disk = json.loads((p.path / "plastico" / "world.json").read_text())
+    on_disk = json.loads((p.path / "plastico" / "world.json").read_text(encoding="utf-8"))
     assert on_disk["v"] == 4 and "phases" not in on_disk
     assert on_disk["groups"] == [{"id": "time", "name": "Time of day", "acts": ["1", "2"],
                                   "states": [{"id": "morning", "name": "Morning"}, {"id": "night", "name": "Night"}]}]

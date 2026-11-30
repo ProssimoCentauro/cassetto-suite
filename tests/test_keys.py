@@ -14,16 +14,16 @@ def test_shortcuts_are_kept_per_user_and_checked(home):
     b = settings.save_keys({"plastico.fit": ["G", "G", "Ctrl+Shift+F"], "suite.tree": [], "later.thing": ["Alt+K"]})
     assert b == {"plastico.fit": ["G", "Ctrl+Shift+F"], "suite.tree": [], "later.thing": ["Alt+K"]}
     f = home / "config" / "keybindings.json"
-    data = json.loads(f.read_text())
+    data = json.loads(f.read_text(encoding="utf-8"))
     assert data["format"] == "cassetto.keys" and data["version"] == 1
     assert settings.load_keys() == b                     # unknown ids survive, for a newer Cassetto
     for bad in ({"plastico.fit": "G"}, {"no dot": ["G"]}, {"plastico.fit": ["Ctrl+ G"]}, {"plastico.fit": ["A", "B", "C", "D", "E"]}, ["G"]):
         with pytest.raises(ValueError):
             settings.save_keys(bad)
     assert settings.load_keys() == b                     # a refused save changes nothing
-    f.write_text("{ not json")
+    f.write_text("{ not json", encoding="utf-8")
     assert settings.load_keys() == {}                    # a damaged file means the defaults, never a crash
-    f.write_text(json.dumps({"format": "cassetto.keys", "version": 9, "bindings": {}}))
+    f.write_text(json.dumps({"format": "cassetto.keys", "version": 9, "bindings": {}}), encoding="utf-8")
     with pytest.raises(ProjectError):
         settings.load_keys()
     with pytest.raises(ProjectError):

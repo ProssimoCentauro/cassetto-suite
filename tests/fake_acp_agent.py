@@ -57,7 +57,7 @@ class Mcp:
     def __init__(self, spec):
         env = {**os.environ, **{e["name"]: e["value"] for e in spec.get("env") or []}}
         self.p = subprocess.Popen([spec["command"], *spec.get("args", [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  text=True, env=env)
+                                  text=True, env=env, encoding="utf-8", errors="replace")
         self.n = 0
         self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake", "version": "1"}})
 

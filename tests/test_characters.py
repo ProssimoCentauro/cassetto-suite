@@ -14,7 +14,7 @@ from conftest import make_godot_game
 
 
 def _world(core):
-    return json.loads((core.project.path / "plastico" / "world.json").read_text())
+    return json.loads((core.project.path / "plastico" / "world.json").read_text(encoding="utf-8"))
 
 
 def _setup(core, home):
@@ -75,8 +75,8 @@ def test_a_sheet_keeps_only_what_it_knows(core, home):
     with pytest.raises(ValueError):
         ch.write("../x", {})
     # a sheet from a newer Cassetto, or a damaged one, is left alone and reported
-    (ch.sheets_dir / "zed.json").write_text('{"v": 9}')
-    (ch.sheets_dir / "bad.json").write_text("{nope")
+    (ch.sheets_dir / "zed.json").write_text('{"v": 9}', encoding="utf-8")
+    (ch.sheets_dir / "bad.json").write_text("{nope", encoding="utf-8")
     assert set(ch.sheets()) == {"elda"} and len(ch.problems()) == 2
 
 
@@ -115,7 +115,7 @@ def test_a_new_id_reaches_the_world_the_steps_the_sheet_and_the_relations(core, 
     w = _world(core)
     assert {"id": "elda_vendor", "name": "Elda, the vendor"} in w["people"]
     assert next(s for s in w["scenes"] if s["id"] == "pub")["people"]["night"] == ["elda_vendor"]
-    chart = json.loads((core.project.path / "puzzles" / "charts" / "c1.json").read_text())
+    chart = json.loads((core.project.path / "puzzles" / "charts" / "c1.json").read_text(encoding="utf-8"))
     assert [n["who"] for n in chart["nodes"][:2]] == ["elda_vendor", "elda_vendor"]
     assert ch.sheet("elda") is None and ch.sheet("elda_vendor")["role"] == "Informant"
     assert ch.sheet("grondo")["relations"][0]["to"] == "elda_vendor"
@@ -172,7 +172,7 @@ def test_the_game_s_figures_and_conversations_are_read(core, home):
             {"text": "What do you sell?", "goto": "sell"}, {"text": "The key?", "goto": "key", "if": "met"},
             {"text": "Leave.", "goto": "END"}]},
         "sell": {"speaker": "shopkeeper", "text": "Keys.", "set": ["met", "asked"], "goto": "start"},
-        "key": {"speaker": "player", "text": "Give.", "give": "key", "goto": "END"}}))
+        "key": {"speaker": "player", "text": "Give.", "give": "key", "goto": "END"}}), encoding="utf-8")
     (game / "characters" / "ghost").mkdir()
     core.create_project(home / "p", "P", {"plastico": {"godot": str(game)}})
     cast = core.modules["characters"].cast()

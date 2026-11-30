@@ -93,11 +93,11 @@ def tree_tool(page, row, last=False):
 
 
 def charts_on_disk(project: Path) -> list[dict]:
-    return [json.loads(f.read_text()) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
+    return [json.loads(f.read_text(encoding="utf-8")) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
 
 
 def world_on_disk(project: Path) -> dict:
-    return json.loads((project / "plastico" / "world.json").read_text())
+    return json.loads((project / "plastico" / "world.json").read_text(encoding="utf-8"))
 
 
 def on_grid(s: dict) -> bool:
@@ -319,7 +319,7 @@ def test_shell_reports_a_project_it_cannot_open(server, browser, home):
     core, srv = server()
     bad = home / "broken"
     bad.mkdir()
-    (bad / "cassetto.json").write_text('{"format": "cassetto.project", "version": 42}')
+    (bad / "cassetto.json").write_text('{"format": "cassetto.project", "version": 42}', encoding="utf-8")
     page, _ = open_shell(browser, srv.url)
     page.wait_for_selector("#welcome:not([hidden])")
     page.click("text=Open a project…")
@@ -385,7 +385,7 @@ def test_add_scene_inside_lists_only_the_act_on_screen(server, browser, home):
     for s in w["scenes"]:
         if s["id"] in ("lighthouse", "lamp_room"):
             s["act"] = "2"
-    (project / "plastico" / "world.json").write_text(json.dumps(w))
+    (project / "plastico" / "world.json").write_text(json.dumps(w), encoding="utf-8")
     core.open_project(project)
 
     page, errors = open_shell(browser, srv.url)
@@ -457,7 +457,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl = frame(page, "plastico")
     pl.wait_for_selector("#empty:not([hidden])")
     keys = lambda where, aid: where.evaluate(f"CassettoKeys.keys({json.dumps(aid)})")  # noqa: E731
-    on_disk = lambda: json.loads((home / "config" / "keybindings.json").read_text())["bindings"]  # noqa: E731
+    on_disk = lambda: json.loads((home / "config" / "keybindings.json").read_text(encoding="utf-8"))["bindings"]  # noqa: E731
 
     def saved(want, timeout=5.0):
         """The keys reach the disk a moment after the page has them: wait for them, not for a fixed time."""

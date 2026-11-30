@@ -74,6 +74,10 @@ A bug you fix gets a regression test. The CI runs the same checks on Windows, ma
   `tests/conftest.py` does). After a page change, load the page headless and check the console.
 - Commands and paths must work on Windows, macOS and Linux: pass argument lists instead of shell lines, and use
   `pathlib` for paths.
+- Every text file read or written, in the code and in the tests, names its encoding: `read_text(encoding="utf-8")`,
+  `write_text(..., encoding="utf-8")`, `open(path, "w", encoding="utf-8")`, and `encoding="utf-8"` beside
+  `text=True` in `subprocess`. Without it Windows uses its own code page and fails on the first "’". Linux and macOS
+  don't show it, so `tests/test_text_encoding.py` checks it on every system.
 
 **Parts that need a discussion first.** Open an issue, or ask the maintainers in the pull request, before changing:
 - the project's and the world's formats on disk and their migrations (`src/cassetto/core/project.py`,

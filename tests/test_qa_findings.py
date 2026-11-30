@@ -39,7 +39,7 @@ def linked(core, home):
 
 
 def world(core):
-    return json.loads((core.project.path / "plastico" / "world.json").read_text())
+    return json.loads((core.project.path / "plastico" / "world.json").read_text(encoding="utf-8"))
 
 
 def two_acts(core):
@@ -52,7 +52,7 @@ def test_01_a_build_that_changes_nothing_is_not_recorded(tmp_path, monkeypatch):
     monkeypatch.setattr(apply, "BACKUPS", tmp_path / "backups")
     game = tmp_path / "g"
     game.mkdir()
-    (game / "a.txt").write_text("same")
+    (game / "a.txt").write_text("same", encoding="utf-8")
     bk = apply.Backup(game, "w")
     bk.touch(game / "a.txt")                        # touched, written back the same
     bk.touch(game / "never_made.txt")               # touched, then the build stopped before writing it
@@ -60,7 +60,7 @@ def test_01_a_build_that_changes_nothing_is_not_recorded(tmp_path, monkeypatch):
     assert apply.last_backup("w") is None and not (tmp_path / "backups" / "w").exists()
     bk = apply.Backup(game, "w")
     bk.touch(game / "a.txt")
-    (game / "a.txt").write_text("changed")
+    (game / "a.txt").write_text("changed", encoding="utf-8")
     assert bk.finish({"built": ["x"]}) is True and apply.last_backup("w")
 
 

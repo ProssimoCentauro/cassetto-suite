@@ -102,7 +102,7 @@ def test_build_new_scenes_and_ways_then_undo(mini_game):
         assert not text.endswith("\n\n")
 
     # Godot would make a uid for the new script on import: undo removes it with the script
-    (mini_game / "scenes/fish_market/fish_market.gd.uid").write_text("uid://b123\n")
+    (mini_game / "scenes/fish_market/fish_market.gd.uid").write_text("uid://b123\n", encoding="utf-8")
     apply.undo_last("t")
     assert text_files(mini_game) == before
     assert not (mini_game / "scenes/fish_market").exists()
