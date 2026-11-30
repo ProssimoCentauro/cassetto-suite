@@ -32,12 +32,13 @@ from ...contrib import rules as contrib_rules
 from ...contrib.workspace import ContribError, Workspace
 from ...paths import config_dir
 from ..project import _write_json
-from . import registry
+from . import attach, registry
 from .acp import Closed, Connection, RpcError
 
 PROTOCOL = 1
 KEEP_ITEMS = 400
 TEXT_MAX = 60_000
+MODULE_NAMES = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters", "assets": "Assets"}
 CONTRIBUTE = re.compile(r"^/contribute(?:\s+|$)", re.I)
 OWN_COMMANDS = [{"name": "contribute", "description": "Contribute a change to Cassetto: describe it, the agent makes it, "
                  "you open the pull request with one click (no git needed)"}]
@@ -204,7 +205,8 @@ class AgentHost:
         self.usage: dict | None = None
         self.mcp: list[str] = []
         self.project_id = ""
-        self._queued: list[tuple[str, bool, str]] = []   # messages written before the agent was ready
+        self._queued: list[tuple[str, bool, str, list]] = []   # messages written before the agent was ready
+        self._attached: set[str] = set()   # files attached in this conversation: the panel may show them (pictures)
         self._fresh = True            # the next prompt is the session's first: it gets the preamble
         self._last_msg: dict[str, str] = {}   # update kind -> the id of the item its chunks go to
         self._chosen_cache: tuple = (None, None)
@@ -303,6 +305,9 @@ class AgentHost:
                     continue
                 self.items.append(it)
                 self._by_id[it["id"]] = it
+                for fl in it.get("files") or [] if it["type"] == "user" else []:
+                    if isinstance(fl, dict) and fl.get("path"):
+                        self._attached.add(str(fl["path"]))
         self.title = saved.get("title", "")
         self._bump()
 
@@ -589,7 +594,7 @@ class AgentHost:
         if p is None:
             return ""
         s = self.core.on_screen or {}
-        names = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters"}
+        names = MODULE_NAMES
         bits = [f"project \"{p.name}\""]
         if s.get("module"):
             bits.append(f"looking at {names.get(s['module'], s['module'])}")
@@ -606,7 +611,7 @@ class AgentHost:
     def context_label(self) -> str:
         """What went with a message, for the person: "Puzzle Charts · Act 1 · Midnight · Act 1 (chart)"."""
         s = self.core.on_screen or {}
-        names = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters"}
+        names = MODULE_NAMES
         bits = [names.get(s.get("module") or "", s.get("module") or "")]
         if s.get("act") and s["act"] != "all":
             bits.append(f"Act {s['act']}")
@@ -617,22 +622,47 @@ class AgentHost:
                 bits.append(str(sel.get(k + "_name") or sel[k]).strip())
         return " · ".join(b for b in bits if b)
 
-    def prompt(self, text: str, context: bool = True) -> None:
+    def describe_files(self, paths) -> list[dict]:
+        """Files picked to go with the next message (the system's dialog gives their paths), checked and described;
+        the panel may then show them (a picture's thumbnail)."""
+        files = attach.describe(paths)
+        with self._cond:
+            self._attached.update(f["path"] for f in files)
+        return files
+
+    def upload_file(self, name: str, data: bytes) -> dict:
+        """A file dropped on the panel or pasted (it comes without its path): kept in the cache, then described."""
+        f = attach.save_upload(name, data)
+        with self._cond:
+            self._attached.add(f["path"])
+        return f
+
+    def attached_path(self, path: str) -> Path | None:
+        """A file attached in this conversation, for the panel to show; None for any other path."""
+        with self._cond:
+            ok = path in self._attached
+        p = Path(path)
+        return p if ok and p.is_file() else None
+
+    def prompt(self, text: str, context: bool = True, files=None) -> None:
         text = str(text or "").strip()[:TEXT_MAX]
-        if not text:
+        files = attach.describe(files) if files else []
+        if not text and not files:
             raise ValueError("Nothing to send.")
         self._follow_project()
-        if CONTRIBUTE.match(text):
+        if CONTRIBUTE.match(text) and not files:
             return self.contribute(CONTRIBUTE.sub("", text, count=1).strip())
         with self._cond:
+            self._attached.update(f["path"] for f in files)
             ctx = self.context_text() if context and not self.contrib else ""
-            self._add("user", text=text, context=ctx, label=self.context_label() if ctx else "")
+            extra = {"files": [{k: f[k] for k in ("path", "name", "size", "kind")} for f in files]} if files else {}
+            self._add("user", text=text, context=ctx, label=self.context_label() if ctx else "", **extra)
             if self.status == "busy" or self.status in ("starting", "auth"):
-                self._queued.append((text, context, ctx))
+                self._queued.append((text, context, ctx, files))
                 self._bump()
                 return
             if self.status in ("off", "error") or self.conn is None:
-                self._queued.append((text, context, ctx))
+                self._queued.append((text, context, ctx, files))
                 self._bump()
                 start = True
             else:
@@ -646,16 +676,16 @@ class AgentHost:
                     self.status, self.error = "error", str(e)
                     self._bump()
             return
-        self._send(text, ctx)
+        self._send(text, ctx, files)
 
     def _drain(self) -> None:
         with self._cond:
             if self.status != "ready" or not self._queued:
                 return
-            text, _ctx_on, ctx = self._queued.pop(0)
-        self._send(text, ctx)
+            text, _ctx_on, ctx, files = self._queued.pop(0)
+        self._send(text, ctx, files)
 
-    def _send(self, text: str, ctx: str) -> None:
+    def _send(self, text: str, ctx: str, files: list | None = None) -> None:
         with self._cond:
             conn = self.conn
             if conn is None or not self.session_id:
@@ -674,7 +704,9 @@ class AgentHost:
             self._notes = []
             if ctx:
                 blocks.append({"type": "text", "text": ctx})
-            blocks.append({"type": "text", "text": text})
+            if text:
+                blocks.append({"type": "text", "text": text})
+            blocks += attach.blocks(files or [], self.caps)
             self.status = "busy"
             self._last_msg = {}
             self._bump()
@@ -841,7 +873,7 @@ class AgentHost:
             first = request or ("" if resumed else CONTRIB_KICKOFF)
             if first:
                 self._add("user", text=first, context="", label="")
-                self._queued = [(first, False, "")]
+                self._queued = [(first, False, "", [])]
             self._bump()
         try:
             self.connect()
@@ -1159,6 +1191,8 @@ class AgentHost:
             if params.get("sessionId") and self.session_id and params["sessionId"] != self.session_id and not self._loading:
                 return
             if kind in ("agent_message_chunk", "agent_thought_chunk", "user_message_chunk"):
+                if kind == "user_message_chunk" and (u.get("content") or {}).get("type") in ("image", "resource_link", "audio"):
+                    return      # an attached file, told back: the message's "[Attached: …]" line names it
                 t = _text_of(u.get("content"))
                 if not t:
                     return
@@ -1177,6 +1211,10 @@ class AgentHost:
                     raw = (self._raw_user.get(it["id"], "") + t)[-200_000:]
                     self._raw_user[it["id"]] = raw
                     it["text"], ctx = _split_user(raw)
+                    it["text"], files = attach.split_attached(it["text"])
+                    if files:
+                        it["files"] = [{k: f[k] for k in ("path", "name", "size", "kind")} for f in files]
+                        self._attached.update(f["path"] for f in files)
                     if ctx:
                         it["context"], it["label"] = ctx, _label_of(ctx)
                 else:

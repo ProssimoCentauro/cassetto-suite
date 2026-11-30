@@ -41,7 +41,14 @@
 .ag-icon{width:28px;height:28px;display:inline-grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;padding:0;flex:none}
 .ag-icon:hover{background:var(--surface-2);color:var(--ink)}
 
-.ag-list{flex:1;min-height:0;overflow:auto;padding:14px 14px 8px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+.ag-list{flex:1;min-height:0;overflow:auto;padding:14px 14px 8px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain;scrollbar-gutter:stable}
+/* thin scrollbars, no arrow buttons: the system's own were thick and stood on the text */
+.ag-panel ::-webkit-scrollbar,.ag-modal ::-webkit-scrollbar{width:10px;height:10px}
+.ag-panel ::-webkit-scrollbar-button,.ag-modal ::-webkit-scrollbar-button{display:none;width:0;height:0}
+.ag-panel ::-webkit-scrollbar-track,.ag-modal ::-webkit-scrollbar-track{background:transparent}
+.ag-panel ::-webkit-scrollbar-thumb,.ag-modal ::-webkit-scrollbar-thumb{background:var(--line);border-radius:10px;border:3px solid var(--surface)}
+.ag-panel ::-webkit-scrollbar-thumb:hover,.ag-modal ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+.ag-panel ::-webkit-scrollbar-corner{background:transparent}
 .ag-item{min-width:0;overflow-wrap:anywhere}
 .ag-none{display:none}
 .ag-user{align-self:flex-end;max-width:88%;display:flex;flex-direction:column;align-items:flex-end;margin-top:6px}
@@ -144,7 +151,10 @@
 .ag-working{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);padding:4px 0 2px;min-width:0}
 .ag-w-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--ink-2)}
 .ag-w-time{font-variant-numeric:tabular-nums;font-size:11.5px;flex:none}
-.ag-dots{width:18px;height:6px;flex:none;background:radial-gradient(circle,var(--ag-accent) 2.2px,transparent 2.6px) 0 0/6px 6px repeat-x;animation:ag-pulse 1s ease-in-out infinite}
+.ag-dots{display:inline-flex;gap:3px;flex:none;align-items:center}
+.ag-dots i{width:4px;height:4px;border-radius:50%;background:var(--ag-accent);animation:ag-pulse 1.2s ease-in-out infinite}
+.ag-dots i:nth-child(2){animation-delay:.2s}
+.ag-dots i:nth-child(3){animation-delay:.4s}
 .ag-spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink-2);animation:ag-spin .8s linear infinite;display:inline-block;flex:none}
 .ag-spin.small{width:11px;height:11px;border-width:1.5px}
 @keyframes ag-spin{to{transform:rotate(360deg)}}
@@ -152,6 +162,24 @@
 .ag-foot{flex:none;padding:8px 10px 10px}
 .ag-box{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
 .ag-box:focus-within{border-color:var(--ink-2)}
+.ag-box.drop{border-color:var(--ag-accent);border-style:dashed;background:color-mix(in srgb,var(--ag-accent) 5%,var(--surface))}
+.ag-box.drop::after{content:"Drop to attach";position:absolute;inset:0;display:grid;place-items:center;font:600 12.5px/1 var(--f-ui);color:var(--ag-accent);background:color-mix(in srgb,var(--surface) 70%,transparent);border-radius:inherit;pointer-events:none}
+/* the files going with the message, and with a message sent */
+.ag-atts{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px 2px;max-height:132px;overflow:auto}
+.ag-atts[hidden]{display:none}
+.ag-file{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;height:34px;padding:0 4px 0 3px;border:1px solid var(--line-2);border-radius:7px;background:var(--surface-2);color:var(--ink-2);font:400 11.5px/1.2 var(--f-ui)}
+.ag-file.wait{padding:0 9px;gap:7px;color:var(--muted)}
+.ag-file-thumb{width:26px;height:26px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface)}
+.ag-panel .ag-file-ic{width:16px;height:16px;margin:0 3px 0 4px;color:var(--muted)}
+.ag-file-txt{display:flex;flex-direction:column;min-width:0;max-width:170px}
+.ag-file-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.ag-file-size{font-size:10.5px;color:var(--muted)}
+.ag-file-x{width:20px;height:20px;border:0;border-radius:5px;background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
+.ag-panel .ag-file-x svg{width:11px;height:11px}
+.ag-file-x:hover{background:var(--surface);color:var(--ink)}
+.ag-user-files{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;margin-top:4px;max-width:100%}
+.ag-user-files .ag-file{background:var(--surface)}
+.ag-attach.on{color:var(--ink)}
 .ag-input{display:block;width:100%;border:0;background:none;resize:none;padding:4px 11px 2px;font:400 13px/1.45 var(--f-ui);color:var(--ink);max-height:200px;outline:none}
 .ag-input::placeholder{color:var(--muted)}
 .ag-row{display:flex;align-items:center;gap:4px;padding:3px 5px 5px 6px;min-width:0}
@@ -219,7 +247,7 @@
 .ag-check input{margin-top:3px;accent-color:var(--ink)}
 .ag-modal-foot{display:flex;justify-content:flex-end;gap:6px;position:sticky;bottom:-16px;background:var(--surface);padding:10px 0 2px;margin-top:-6px;border-top:1px solid var(--line-2)}
 
-@media (prefers-reduced-motion:reduce){.ag-spin,.ag-mark svg,.ag-dots{animation:none}}
+@media (prefers-reduced-motion:reduce){.ag-spin,.ag-mark svg,.ag-dots i{animation:none}}
 
 /* contributing to Cassetto (/contribute) */
 .ag-cbar{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line-2);background:color-mix(in srgb,var(--ag-accent) 7%,var(--surface));flex:none}

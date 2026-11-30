@@ -30,6 +30,7 @@ from . import project as projects
 from . import settings
 from ..contrib import relaunch
 from .agent import AgentHost
+from .agent import attach
 from .agent import registry as agents
 from .agent.acp import RpcError
 from .modules import Core, MissingInterface, NoProject
@@ -317,7 +318,8 @@ class Handler(BaseHTTPRequestHandler):
                               if isinstance(b.get("states"), dict) else {},
                               "selected": {str(k)[:40]: str(v)[:200] for k, v in (b.get("selected") or {}).items()
                                            if isinstance(v, (str, int))} if isinstance(b.get("selected"), dict) else {}}
-            return self._json({"ok": True})
+            agent = getattr(self.server, "agent", None)
+            return self._json({"ok": True, "label": agent.context_label() if agent else ""})
         if parts == ["fs"]:
             return self._json(_list_dir(one("path") or str(Path.home())))
         if parts and parts[0] == "game-files":     # the linked game's files, read only (the shell's Files panel)
@@ -363,15 +365,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"agents": n, "list": agents.agents()})
         if parts == ["log"]:
             return self._json({"log": host.log()})
+        if parts == ["attachment"]:          # a picture attached in this conversation, for its thumbnail
+            f = host.attached_path(one("path"))
+            if f is None:
+                return self._err(404, "not a file attached here")
+            mime = attach.mime_of(str(f))
+            if attach.kind_of(mime) != "image" or mime == "image/svg+xml":
+                return self._err(415, "only pictures are shown")
+            return self._send(200, f.read_bytes(), mime, {"Cache-Control": "no-cache", "Content-Security-Policy": "sandbox"})
         if not post:
             return self._err(404, "no such API")
+        if parts == ["upload"]:              # a file dropped or pasted on the panel: its bytes, kept in the cache
+            return self._json({"file": host.upload_file(one("name"), self._body(attach.MAX_UPLOAD))})
         b = self._jbody()
+        if parts == ["files"]:               # files picked in the system's dialog: checked and described
+            return self._json({"files": host.describe_files(b.get("paths"))})
         if parts == ["connect"]:
             host.connect(str(b.get("agent") or ""), auto=b.get("auto") is True)
         elif parts == ["disconnect"]:
             host.disconnect()
         elif parts == ["prompt"]:
-            host.prompt(str(b.get("text") or ""), b.get("context", True) is not False)
+            host.prompt(str(b.get("text") or ""), b.get("context", True) is not False, b.get("files") or None)
         elif parts == ["cancel"]:
             host.cancel()
         elif parts == ["new"]:
