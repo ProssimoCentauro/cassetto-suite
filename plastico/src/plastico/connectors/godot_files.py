@@ -193,7 +193,6 @@ def editor_open(project: Path) -> bool:
     if not sys.platform.startswith("linux"):
         return False
     project = Path(project).resolve()
-    keys = {str(project), project.name}
     try:
         pids = [p for p in os.listdir("/proc") if p.isdigit()]
     except OSError:
@@ -206,21 +205,44 @@ def editor_open(project: Path) -> bool:
         if not raw:
             continue
         parts = [a.decode("utf-8", "replace") for a in raw.split(b"\0") if a]
-        exe = os.path.basename(parts[0]).lower() if parts else ""
-        flatpak = exe == "flatpak" and any("org.godotengine.godot" in a.lower() for a in parts)
-        if not (flatpak or _GODOT_EXE.match(exe)):
-            continue   # node, npm, shells (a Godot MCP server runs from the project folder too)
-        if "--headless" in parts:
-            continue   # a test or a script run: not an editor holding the files
-        joined = " ".join(parts)
-        if any(k in joined for k in keys):
-            return True
-        try:   # opened from the Project Manager: the editor's working directory is the project
-            if Path(os.readlink(f"/proc/{pid}/cwd")).resolve() == project:
-                return True
+        try:
+            cwd = Path(os.readlink(f"/proc/{pid}/cwd"))
         except OSError:
-            pass
+            cwd = None
+        if godot_holds(parts, cwd, project):
+            return True
     return False
+
+
+def godot_holds(parts: list[str], cwd: Path | None, project: Path) -> bool:
+    """True if this command line (run in `cwd`) is a Godot editor or game with `project` open. Whole paths are
+    compared, never names inside the line: a game folder called "g" or "game" isn't open because some Godot is."""
+    exe = os.path.basename(parts[0]).lower() if parts else ""
+    flatpak = exe == "flatpak" and any("org.godotengine.godot" in a.lower() for a in parts)
+    if not (flatpak or _GODOT_EXE.match(exe)):
+        return False   # node, npm, shells (a Godot MCP server runs from the project folder too)
+    if "--headless" in parts:
+        return False   # a test or a script run: not an editor holding the files
+    project = Path(project).resolve()
+    for a in parts[1:]:
+        a = a.split("=", 1)[1] if a.startswith("--") and "=" in a else a
+        if not a or a.startswith("-") or a.startswith("res://"):
+            continue
+        try:
+            p = Path(a).expanduser()
+            if not p.is_absolute():
+                if cwd is None:
+                    continue
+                p = cwd / p
+            p = p.resolve()
+        except (OSError, ValueError):
+            continue
+        if p == project or p == project / "project.godot":
+            return True
+    try:   # opened from the Project Manager: the editor's working directory is the project
+        return cwd is not None and cwd.resolve() == project
+    except OSError:
+        return False
 
 
 def godot_command() -> list[str]:

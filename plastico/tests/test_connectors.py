@@ -224,3 +224,25 @@ def test_godot_refuses_to_change_files_while_the_editor_is_open(tmp_path, monkey
     ok, why = connectors.get("popochiu").asset_write_check(game)
     assert not ok and "editor has it open" in why
 
+
+def test_another_godot_open_does_not_count_as_this_game_open(tmp_path):
+    """A game in a folder called "g" counted as open whenever any Godot ran ("g" is in "godot-bin"), so builds were
+    refused: only a whole path to the game, or Godot's working folder, says it is the game's."""
+    from plastico.connectors.godot_files import godot_holds
+    game = tmp_path / "g"
+    game.mkdir()
+    (game / "project.godot").write_text("", encoding="utf-8")
+    other = tmp_path / "the-going-game"
+    other.mkdir()
+    exe = "/app/bin/godot-bin"
+    assert not godot_holds([exe, "--path", str(other), "--editor"], tmp_path, game)
+    assert not godot_holds([exe, "--path", str(other), "--scene", "res://g/room.tscn"], other, game)
+    assert godot_holds([exe, "--path", str(game), "--editor"], tmp_path, game)
+    assert godot_holds([exe, "--path", str(game) + "/", "-e"], tmp_path, game)
+    assert godot_holds([exe, "--path=" + str(game)], tmp_path, game)
+    assert godot_holds([exe, "--path", "g", "-e"], tmp_path, game)                   # relative to its folder
+    assert godot_holds([exe, str(game / "project.godot")], tmp_path, game)
+    assert godot_holds([exe, "-e"], game, game)                                     # from the Project Manager
+    assert godot_holds(["flatpak", "run", "org.godotengine.Godot", "--path", str(game)], tmp_path, game)
+    assert not godot_holds([exe, "--headless", "--path", str(game)], tmp_path, game)   # a test run
+    assert not godot_holds(["node", "godot-mcp"], game, game)                       # not Godot
