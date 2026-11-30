@@ -894,7 +894,9 @@ def test_seen_from_above_every_picture_lies_on_its_block(server, browser, home):
         Image.new("RGB", (320, 180), colour).save(files / f"{sid}.jpg", "JPEG")
     page, errors = open_shell(browser, srv.url)
     pl = frame(page, "plastico")
-    pl.wait_for_selector("#loading", state="hidden")
+    # "#loading" also counts as hidden while the frame isn't laid out yet, before Plastico's script has run: wait
+    # for the page itself (a slow machine, such as CI, got there first and found no window.plastico)
+    pl.wait_for_function("window.plastico && window.plastico.S.world && window.plastico.view.objs.has('pub')")
     pl.click("text=Pictures")
     how = """id => { const o = window.plastico.view.objs.get(id); return o ? (o.flat ? 'flat' : o.card ? 'card' : 'none') : 'gone'; }"""
     pl.wait_for_function(f"({how})('pub') === 'card'")
