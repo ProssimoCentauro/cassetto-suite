@@ -2,7 +2,7 @@
 
 A game design suite: one desktop app (Python 3.13 + uv, plain ES module pages, no build step) whose
 modules share one project: **Plastico** (the world as a 3D model of scenes and ways), **Puzzle
-Charts**, **Characters**, **Assets** (the game's files and the project's library), the **shell** around them, an **MCP server** (`cassetto mcp`) and an
+Charts**, **Characters**, **Assets** (the game's files and the project's library), **Board** (the work to do, module id `production`), the **shell** around them, an **MCP server** (`cassetto mcp`) and an
 **agent panel**. `README.md` says what each does; `VERSIONS.md` says which version is which and where
 the safe copies are.
 
@@ -26,7 +26,7 @@ home-made framework. The Going Boat (one user's Godot game) is a test case, neve
 
 ```
 src/cassetto/core/        project folder + manifest, Module/Core/interfaces, events, server, settings, tools, agent/
-src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py: each module's data, interfaces, HTTP API, agent tools
+src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py, board.py: each module's data, interfaces, HTTP API, agent tools
 src/cassetto/integrations/game.py   the suite's one place to ask about the linked game (status, capabilities, game search)
 src/cassetto/integrations/game_files.py   the linked game's files for the shell's Files panel (read only: list, find, open)
 src/cassetto/contrib/     /contribute: the contribution workspace (fork, worktrees, hooks), its guards, the contrib_* tools
@@ -38,6 +38,7 @@ plastico/                 Plastico (still runs on its own: `uv run plastico app`
 puzzle-charts/index.html  Puzzle Charts (also the claude.ai artifact page; cassetto-db.js stands in for its database)
 characters/               Characters' page
 assets/                   Assets' page (preview3d.js uses Plastico's vendored three.js)
+board/                    Board's page
 web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel)
 tests/                    the suite's tests; plastico/tests/ Plastico's (Python and node)
 ```

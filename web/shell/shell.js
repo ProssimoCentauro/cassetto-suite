@@ -27,6 +27,7 @@
     puzzles: 'M2.5 3h4v3h-4z M9.5 3h4v3h-4z M6 11h4v3H6z M4.5 6v2.5h7V6 M8 8.5V11',
     characters: 'M6 7a2.3 2.3 0 1 0 0-4.6A2.3 2.3 0 0 0 6 7zM1.8 13.5c.4-2.7 2-4.1 4.2-4.1s3.8 1.4 4.2 4.1 M10.6 6.8a2 2 0 1 0-.4-3.9 M11.6 9.6c1.4.4 2.3 1.6 2.6 3.6',
     assets: 'M2 3.5h5v5H2z M9 3.5h5v5H9z M2 10.5h5v2.5H2z M9 10.5h5v2.5H9z M3.5 7l1.5-1.5L6 6.5',
+    production: 'M2 2.5h3.2v11H2z M6.4 2.5h3.2v7H6.4z M10.8 2.5H14v9h-3.2z',
   };
   function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`; return s; }
   const K = window.CassettoKeys;

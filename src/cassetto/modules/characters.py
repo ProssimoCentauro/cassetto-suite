@@ -408,6 +408,7 @@ class CharactersModule(Module):
         moved = self.ctx.optional("puzzles.rename_person", old, new, default={"steps": 0, "charts": 0})
         self.rename_person(old, new)
         self.ctx.optional("assets.rename_ref", "character", old, new)
+        self.ctx.optional("production.rename_ref", "character", old, new)
         return {"id": new, **moved}
 
     def rename_person(self, old: str, new: str) -> dict:

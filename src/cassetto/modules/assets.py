@@ -22,6 +22,8 @@ Data:   <project>/assets/assets.json   what is written about the files and the p
 Offers: assets.summary     how many assets of each kind, planned, problems: for the project tree
         assets.for_refs    the assets of scenes, characters, items, acts: for Plastico, Characters, Puzzle Charts
         assets.rename_ref  a scene's or character's id changed: the links follow
+        assets.named       which of these keys are there, with their names
+        assets.find        the files whose path has some words
         assets.checks      what is worth a look (missing, unused, duplicates, too big, no licence)
 Uses:   world.game_files, world.catalog, world.game_characters, characters.cast, puzzles.charts
 Tools:  assets_* and asset_* for AI agents (see tools())
@@ -489,6 +491,18 @@ class AssetsModule(Module):
                 out[r] = out[r][:200]
         return out
 
+    def named(self, keys: list) -> dict:
+        """The interface: the assets of these keys that are there, {key: {name, kind}}."""
+        entries = self.graph()["entries"]
+        return {k: {"name": entries[k]["name"], "kind": entries[k]["kind"]} for k in keys if k in entries}
+
+    def find(self, query: str, limit: int = 40) -> list[dict]:
+        """The interface: the first assets, by path, whose path has every word of `query`."""
+        words = str(query).lower().split()
+        entries = self.graph()["entries"]
+        hits = sorted(k for k, e in entries.items() if all(w in e["path"].lower() for w in words))
+        return [{"key": k, "name": entries[k]["name"], "kind": entries[k]["kind"]} for k in hits[:max(0, int(limit))]]
+
     def rename_ref(self, kind: str, old: str, new: str) -> dict:
         """The interface: a scene's or character's id changed; the links naming it follow. {assets: how many changed}."""
         if kind not in REF_KINDS or not old or not new or old == new:
@@ -868,6 +882,8 @@ class AssetsModule(Module):
                     ch = True
         if ch:
             self.save_meta(d)
+        for a, b in moves:          # the board's cards linked to the files follow them
+            self.ctx.optional("production.rename_ref", "asset", key_of(src, a), key_of(src, b))
 
     def delete(self, src: str, paths: list, force: bool = False) -> dict:
         """Deletes files (kept in the backup, so undo brings them back). A file something uses is refused unless `force`."""
@@ -996,6 +1012,10 @@ class AssetsModule(Module):
                       "w, h, status, by}]}: the assets of each (by: linked by hand, or game: what the game uses there)."),
             Interface("assets.rename_ref", self.rename_ref,
                       "(kind, old id, new id) -> {assets}: a scene's or character's id changed; the links naming it follow."),
+            Interface("assets.named", self.named,
+                      "([key]) -> {key: {name, kind}}: which of these assets are there."),
+            Interface("assets.find", self.find,
+                      "(words, limit) -> [{key, name, kind}]: the assets whose path has every word."),
             Interface("assets.checks", lambda: self.checks(),
                       "() -> [{level, id, head, text, keys}]: files named but not there, unused, too big, duplicates, no licence."),
         ]

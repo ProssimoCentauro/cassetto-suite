@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Board</title>
+<link rel="stylesheet" href="/shared/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <section class="work">
+    <header class="viewbar">
+      <div class="seg" role="group" aria-label="Views" id="views-seg">
+        <button type="button" data-view="board" aria-pressed="true" data-keys="production.board" title="The board">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h3.2v11H2z M6.4 2.5h3.2v7H6.4z M10.8 2.5H14v9h-3.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Board</button>
+        <button type="button" data-view="archive" aria-pressed="false" data-keys="production.archived" title="The archived cards">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v3H2z M3 6v7.5h10V6 M6.5 8.5h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Archive<span class="count" id="archive-count" hidden></span></button>
+      </div>
+      <span class="note" id="view-note"></span>
+      <span class="grow"></span>
+      <label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.4 10.4 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <input type="search" id="q" placeholder="Search the cards" aria-label="Search the cards" data-keys="production.find" spellcheck="false"></label>
+      <button class="btn small ghost" id="btn-undo" type="button" data-keys="production.undo" title="Undo" disabled>Undo</button>
+      <button class="btn small ghost" id="btn-redo" type="button" data-keys="production.redo" title="Redo" disabled>Redo</button>
+      <button class="btn small" id="btn-labels" type="button" title="Add, rename, recolour or take out labels">Labels</button>
+      <button class="btn small primary" id="btn-add" type="button" data-keys="production.add" title="Add a card">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Add a card
+      </button>
+    </header>
+    <div class="filters" id="filters"></div>
+    <div class="problems" id="problems" role="status" hidden></div>
+    <div class="body">
+      <div class="views">
+        <div class="view" id="v-board"></div>
+        <div class="view" id="v-archive" hidden></div>
+      </div>
+      <aside class="insp" id="insp" aria-label="The card picked" hidden></aside>
+    </div>
+  </section>
+</div>
+<datalist id="dl-people"></datalist>
+<div class="modal" id="modal" hidden><div class="modal-box" id="modal-box" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

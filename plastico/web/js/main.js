@@ -1280,6 +1280,7 @@ function renameScene(from, to, auto) {
     }, (e) => toast(`The puzzle steps in ${from} still point at it: ${e.message}`));
     // the assets linked to the scene by hand follow it too (a project without Assets has nothing to follow)
     S.renames = S.renames.then(() => CS.call('assets.rename_ref', 'scene', from, to)).catch(() => {});
+    S.renames = S.renames.then(() => CS.call('production.rename_ref', 'scene', from, to)).catch(() => {});     // and the board's cards
   }
 }
 
@@ -1821,6 +1822,7 @@ async function openSettings() {
           try { await CS.call('puzzles.rename_person', a, b); } catch (e) { /* no Puzzle Charts */ }
           try { await CS.call('characters.rename_person', a, b); } catch (e) { /* no Characters */ }
           try { await CS.call('assets.rename_ref', 'character', a, b); } catch (e) { /* no Assets */ }
+          try { await CS.call('production.rename_ref', 'character', a, b); } catch (e) { /* no Board */ }
         }
       }
       if (relink) { await flushSave(); await loadWorld(S.wid, { keepView: false }); }
