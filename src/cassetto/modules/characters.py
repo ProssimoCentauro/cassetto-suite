@@ -409,6 +409,7 @@ class CharactersModule(Module):
         self.ctx.optional("story.rename_person", old, new)
         self.rename_person(old, new)
         self.ctx.optional("assets.rename_ref", "character", old, new)
+        self.ctx.optional("production.rename_ref", "character", old, new)
         return {"id": new, **moved}
 
     def rename_person(self, old: str, new: str) -> dict:

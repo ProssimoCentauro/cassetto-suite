@@ -7,5 +7,6 @@ def all_modules():
     from .puzzles import PuzzlesModule
     from .characters import CharactersModule
     from .assets import AssetsModule
+    from .board import BoardModule
     from .story import StoryModule
-    return [PlasticoModule(), PuzzlesModule(), CharactersModule(), AssetsModule(), StoryModule()]
+    return [PlasticoModule(), PuzzlesModule(), CharactersModule(), AssetsModule(), BoardModule(), StoryModule()]

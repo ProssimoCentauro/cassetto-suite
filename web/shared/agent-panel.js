@@ -322,7 +322,7 @@
   function screenLabel() {
     const said = C.screenLabel && C.screenLabel();      // what the server sends with a message, in the panel's words
     if (said) return said;
-    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters', assets: 'Assets', story: 'Story' };
+    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters', assets: 'Assets', production: 'Board', story: 'Story' };
     const bits = [names[mod()] || mod() || 'Cassetto'];
     const act = C.act && C.act();
     if (act && act !== 'all') bits.push(`Act ${act}`);
@@ -456,7 +456,8 @@
       const ex = { plastico: ['Which scenes can’t the player reach yet?', 'Add a back room to the pub, with a locked way in', 'Build the planned scenes into the game'],
         puzzles: ['Check this act’s puzzle charts for dead ends', 'Add a step where the player needs the key first', 'Which steps have no scene yet?'],
         characters: ['Who has no relations yet?', 'Write a voice and two sample lines for this character', 'Where is everyone in act 1?'],
-        assets: ['Which scenes have no picture yet?', 'List the files with no licence', 'Which assets does no scene use?'] }[mod()] || [];
+        assets: ['Which scenes have no picture yet?', 'List the files with no licence', 'Which assets does no scene use?'],
+        production: ['What is still to do?', 'Add a card for each scene of act 1', 'Archive the finished cards'] }[mod()] || [];
       const row = el('div', 'ag-examples');
       for (const t of ex) row.append(button(t, 'ag-ex', () => { A.input.value = t; grow(); setUi({ draft: t }); A.input.focus(); }));
       card.append(row);

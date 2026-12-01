@@ -21,6 +21,7 @@ PLASTICO_WEB = BASE / "plastico" / "web"       # module pages, served as they ar
 PUZZLES_WEB = BASE / "puzzle-charts"
 CHARACTERS_WEB = BASE / "characters"
 ASSETS_WEB = BASE / "assets"
+BOARD_WEB = BASE / "board"
 STORY_WEB = BASE / "story"
 
 

@@ -666,6 +666,7 @@ class PlasticoModule(Module):
         moved = self.ctx.optional("puzzles.rename_scene", old, new, default={"steps": 0, "charts": 0})
         self.ctx.optional("story.rename_scene", old, new)
         self.ctx.optional("assets.rename_ref", "scene", old, new)
+        self.ctx.optional("production.rename_ref", "scene", old, new)
         return {"id": new, "was": old, "world": counts, "steps": moved}
 
     def _t_delete_scene(self, a: dict) -> dict:

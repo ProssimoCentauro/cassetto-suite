@@ -16,7 +16,7 @@ def test_new_project_has_manifest_and_module_folders(core, home):
     p = core.create_project(home / "projects" / "Tiny", "Tiny")
     m = json.loads((p.path / "cassetto.json").read_text(encoding="utf-8"))
     assert m["format"] == "cassetto.project" and m["version"] == 1 and m["name"] == "Tiny"
-    assert m["modules"] == {"plastico": {"version": 4}, "puzzles": {"version": 2}, "characters": {"version": 1}, "assets": {"version": 1}, "story": {"version": 1}}
+    assert m["modules"] == {"plastico": {"version": 4}, "puzzles": {"version": 2}, "characters": {"version": 1}, "assets": {"version": 1}, "production": {"version": 1}, "story": {"version": 1}}
     assert (p.path / "assets" / "library").is_dir()
     assert (p.path / "plastico" / "world.json").is_file()
     assert (p.path / "puzzles" / "charts").is_dir()
@@ -26,6 +26,7 @@ def test_new_project_has_manifest_and_module_folders(core, home):
                                                      "puzzles.rename_person", "puzzles.references", "puzzles.add_to_world", "puzzles.rename_gid", "puzzles.set_step_talk",
                                                      "characters.cast", "characters.rename_person", "characters.pictures",
                                                      "assets.summary", "assets.for_refs", "assets.rename_ref", "assets.checks",
+                                                     "assets.named", "assets.find", "production.cards", "production.rename_ref",
                                                      "state.registry", "state.sources", "state.givers", "dialogue.conversations", "dialogue.texts", "dialogue.lines",
                                                      "dialogue.node", "story.checks", "story.rename_scene", "story.rename_person"}
 

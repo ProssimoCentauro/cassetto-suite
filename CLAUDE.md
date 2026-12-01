@@ -2,7 +2,7 @@
 
 A game design suite: one desktop app (Python 3.13 + uv, plain ES module pages, no build step) whose
 modules share one project: **Plastico** (the world as a 3D model of scenes and ways), **Puzzle
-Charts**, **Characters**, **Assets** (the game's files and the project's library), **Story** (conversations, the
+Charts**, **Characters**, **Assets** (the game's files and the project's library), **Board** (the work to do, module id `production`), **Story** (conversations, the
 game state, the game played through), the **shell** around them, an **MCP server** (`cassetto mcp`) and an
 **agent panel**. `README.md` says what each does; `VERSIONS.md` says which version is which and where
 the safe copies are.
@@ -30,7 +30,7 @@ src/cassetto/core/        project folder + manifest, Module/Core/interfaces, eve
   screenshot.py           the agent's picture of the window (cassetto_screenshot): only while the panel's eye allows it
   agent/game_guard.py     the agent and a game its editor has open: what counts as changing the game, the notes it gets
   expr.py                 the condition and effect language (the same as web/shared/expr.js; tests/expr_parity.mjs keeps them so)
-src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py, story.py: each module's data, interfaces, HTTP API, agent tools
+src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py, board.py, story.py: each module's data, interfaces, HTTP API, agent tools
   story_sim.py            Story's simulation: the whole game played through (Play, journeys, the simulate tool)
   story_import.py         the linked game's dialogue files as conversations (world.game_dialogues → Story)
 src/cassetto/integrations/game.py   the suite's one place to ask about the linked game (status, capabilities, game search)
@@ -44,6 +44,7 @@ plastico/                 Plastico (still runs on its own: `uv run plastico app`
 puzzle-charts/index.html  Puzzle Charts (also the claude.ai artifact page; cassetto-db.js stands in for its database)
 characters/               Characters' page
 assets/                   Assets' page (preview3d.js uses Plastico's vendored three.js)
+board/                    Board's page
 story/                    Story's page (script.js: the screenplay, tested by story/tests/script.test.mjs)
 web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel; graph.js the node graph, expr.js;
                           vendor/modern-screenshot the shell drawn for that picture in a browser)
