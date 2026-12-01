@@ -134,3 +134,15 @@ def test_a_godot_connector_says_when_its_editor_has_the_game(monkeypatch, tmp_pa
     assert GodotGenericConnector().in_use(tmp_path).startswith("Godot has this game open")
     assert GodotGenericConnector().in_use(tmp_path / "other") == ""
     assert Connector().in_use(tmp_path) == ""            # a connector that can't tell: never held
+
+
+def test_a_path_spelled_with_other_case_is_still_the_game_on_a_disk_that_ignores_case(tmp_path):
+    """macOS and Windows disks ignore case: /…/Game/A.txt is the game's file even when the game is /…/game."""
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "a.txt").write_text("a", encoding="utf-8")
+    other = tmp_path / "GAME" / "A.TXT"
+    if not other.exists():
+        pytest.skip("this disk tells case apart")
+    assert G.changes_game({"kind": "edit", "locations": [{"path": str(other)}]}, game, None).lower() == "a.txt"
+    assert G.changes_game({"kind": "execute", "rawInput": {"command": "rm A.TXT"}}, game, tmp_path / "GAME")

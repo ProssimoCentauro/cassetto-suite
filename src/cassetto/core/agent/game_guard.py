@@ -8,6 +8,7 @@ What counts as a change is read from the ACP tool call: its kind (edit, delete, 
 command that writes, an MCP tool whose name writes and that names the game's folder. Reading is always fine."""
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -33,27 +34,45 @@ def what_to_keep(raw: dict) -> dict:
     return out
 
 
+def _in_game(q: Path, game: Path) -> Path | None:
+    """q's path inside the game's folder, or None. Also on a disk that ignores case (macOS, Windows), where
+    /Game/A.txt and /game/a.txt are one file: the folder is recognised by being the same one, not by its spelling."""
+    if q == game or game in q.parents:
+        return q.relative_to(game)
+    try:
+        here = game.stat()
+    except OSError:
+        return None
+    for i, d in enumerate([q, *q.parents]):
+        try:
+            if os.path.samestat(d.stat(), here):
+                return Path(*q.parts[len(d.parts):]) if i else Path()
+        except OSError:
+            continue
+    return None
+
+
+def _resolved(p: str, game: Path, cwd: Path | None) -> Path:
+    q = Path(p).expanduser()
+    return (q if q.is_absolute() else (cwd or game) / q).resolve()
+
+
 def _inside(p: str, game: Path, cwd: Path | None) -> bool:
     if not p:
         return False
     try:
-        q = Path(p).expanduser()
-        if not q.is_absolute():
-            q = (cwd or game) / q
-        q = q.resolve()
-        return q == game or game in q.parents
+        return _in_game(_resolved(p, game, cwd), game) is not None
     except (OSError, ValueError, RuntimeError):
         return False
 
 
 def _short(p: str, game: Path, cwd: Path | None) -> str:
     """A file of the game as the person knows it: its path in the game's folder."""
-    q = Path(p).expanduser()
-    q = (q if q.is_absolute() else (cwd or game) / q).resolve()
     try:
-        return q.relative_to(game).as_posix() or "the game's folder"
-    except ValueError:
-        return p
+        rel = _in_game(_resolved(p, game, cwd), game)
+    except (OSError, ValueError, RuntimeError):
+        rel = None
+    return p if rel is None else (rel.as_posix() if rel.parts else "the game's folder")
 
 
 def _abs_paths(cmd: str) -> list[str]:
@@ -74,7 +93,7 @@ def changes_game(tool: dict, game: Path, cwd: Path | None, server: str = "", nam
         hit = next((p for p in paths if _inside(p, game, cwd)), "")
         if hit:
             return _short(hit, game, cwd)
-        if not paths and cwd is not None and (cwd == game or game in cwd.parents):
+        if not paths and cwd is not None and _inside(str(cwd), game, None):
             return "a file in the game's folder"
         return ""
     cmd = raw.get("command") if isinstance(raw.get("command"), str) else ""
@@ -83,7 +102,7 @@ def changes_game(tool: dict, game: Path, cwd: Path | None, server: str = "", nam
     if cmd and (kind == "execute" or not kind or kind == "other") and _WRITE_CMD.search(cmd):
         absolute = _abs_paths(cmd)
         in_game = any(_inside(p, game, cwd) for p in absolute)
-        works_in_game = cwd is not None and (cwd == game or game in cwd.parents)
+        works_in_game = cwd is not None and _inside(str(cwd), game, None)
         if in_game or (works_in_game and not absolute) or str(game) in cmd:
             return f"the command `{cmd[:120]}`"
         return ""
