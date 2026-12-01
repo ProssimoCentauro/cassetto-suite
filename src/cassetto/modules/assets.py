@@ -42,6 +42,8 @@ import threading
 import time
 from pathlib import Path
 
+from plastico.files import FileBusy, read_json, save_file
+
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..integrations import game as game_link
 from ..paths import ASSETS_WEB
@@ -220,7 +222,7 @@ class AssetsModule(Module):
         self.lib_dir
         if self.meta_file.exists():
             try:
-                d = json.loads(self.meta_file.read_text(encoding="utf-8"))
+                d = read_json(self.meta_file)
             except ValueError:
                 d = None
             if isinstance(d, dict) and int(d.get("v", 1)) > META_VERSION:
@@ -229,7 +231,9 @@ class AssetsModule(Module):
 
     def meta(self) -> dict:
         try:
-            d = json.loads(self.meta_file.read_text(encoding="utf-8"))
+            d = read_json(self.meta_file)
+        except FileBusy:
+            raise            # not "nothing written yet": a save would write over all of it
         except (OSError, ValueError):
             d = {}
         if not isinstance(d, dict):
@@ -243,7 +247,7 @@ class AssetsModule(Module):
         if not self.meta_file.exists():
             return []
         try:
-            d = json.loads(self.meta_file.read_text(encoding="utf-8"))
+            d = read_json(self.meta_file)
             return [] if isinstance(d, dict) else ["assets/assets.json isn't an object: what was written about the assets isn't shown."]
         except (OSError, ValueError) as e:
             return [f"assets/assets.json can't be read ({e}): what was written about the assets isn't shown. Fix or remove it."]
@@ -255,9 +259,7 @@ class AssetsModule(Module):
         raw = json.dumps({"v": META_VERSION, "files": files, "planned": d["planned"]}, ensure_ascii=False, indent=1) + "\n"
         if len(raw) > MAX_META:
             raise ValueError("What is written about the assets is too big to save.")
-        tmp = self.meta_file.with_name("assets.json.tmp")
-        tmp.write_text(raw, encoding="utf-8")
-        tmp.replace(self.meta_file)
+        save_file(self.meta_file, raw)
 
     # --- the game ---
     def _game(self):

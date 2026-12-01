@@ -24,6 +24,7 @@ from pathlib import Path
 
 import plastico as _pkg
 from plastico import apply, checks, connectors, edit, link, store
+from plastico.files import read_json
 from plastico import server as pserver
 
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
@@ -53,7 +54,7 @@ class PlasticoModule(Module):
         f = store.world_path(WORLD, root)
         if f.exists():
             try:
-                raw = json.loads(f.read_text(encoding="utf-8"))
+                raw = read_json(f)
             except ValueError as e:
                 raise ProjectError(f"Plastico's world in this project is damaged and can't be read ({f}: {e}). "
                                    f"The last good saves are in {root / '.history' / WORLD}.") from e

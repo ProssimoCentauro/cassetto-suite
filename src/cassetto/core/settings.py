@@ -10,8 +10,9 @@ kept as they are, so a newer Cassetto's choices survive a run of an older one.
 """
 from __future__ import annotations
 
-import json
 import re
+
+from plastico.files import FileBusy, read_json
 
 from ..paths import config_dir
 from .project import ProjectError, _write_json
@@ -55,7 +56,9 @@ def load_keys() -> dict[str, list[str]]:
     """The keyboard shortcuts the user changed. A missing or damaged file means none."""
     f = keys_path()
     try:
-        data = json.loads(f.read_text(encoding="utf-8"))
+        data = read_json(f)
+    except FileBusy:
+        raise                # not "no shortcuts changed": the page would save that over them
     except (OSError, ValueError):
         return {}
     if not isinstance(data, dict) or data.get("format") != KEYS_FORMAT:
@@ -97,9 +100,11 @@ def clean_search(data) -> dict:
 
 def load_search() -> dict:
     try:
-        data = json.loads((config_dir() / SEARCH_FILE).read_text(encoding="utf-8"))
+        data = read_json(config_dir() / SEARCH_FILE)
         if isinstance(data, dict) and data.get("format") == SEARCH_FORMAT:
             return clean_search(data)
+    except FileBusy:
+        raise
     except (OSError, ValueError):
         pass
     return dict(SEARCH_DEFAULT)

@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from plastico.files import FileBusy
+
 from .. import __version__
 from ..integrations import game as game_link
 from ..integrations import game_files
@@ -156,6 +158,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, str(e), code="missing_interface")
         except RpcError as e:
             return self._err(502, str(e), code="agent")
+        except FileBusy as e:
+            return self._err(503, str(e), code="file_busy")
         except (ValueError, KeyError) as e:
             return self._err(400, str(e))
         except BrokenPipeError:
@@ -365,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["settings"]:
             if method == "PUT":
                 agents.save(self._jbody())
-            st = agents.load()
+            st = agents.load(to_change=True)
             g = (self.core.optional("world.catalog") or {}).get("godot", "")
             dirs = [d for d in (g, str(self.core.project.path) if self.core.project else "") if d]
             return self._json({"settings": st, "agents": agents.agents(st), "file": str(agents.path()),

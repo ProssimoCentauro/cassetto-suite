@@ -15,9 +15,12 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 import uuid
 from pathlib import Path
+
+from plastico.files import FileBusy, read_json, save_file
 
 from .. import __version__
 from ..paths import config_dir
@@ -39,9 +42,7 @@ MIGRATIONS: dict[int, callable] = {}
 
 def _write_json(path: Path, data: dict | list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    save_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
 
 
 def is_project(path: Path) -> bool:
@@ -211,11 +212,11 @@ def load(path: Path) -> Project:
     if not f.is_file():
         raise ProjectError(f"{path} isn't a Cassetto project (there's no {MANIFEST} in it).")
     try:
-        m = json.loads(f.read_text(encoding="utf-8"))
+        m = read_json(f)
     except ValueError as e:
         raise ProjectError(f"The project file {f} is damaged and can't be read ({e}).") from e
     except OSError as e:
-        raise ProjectError(f"Can't read {f}: {e.strerror}.") from e
+        raise ProjectError(f"Can't read {f}: {e.strerror or e}") from e
     if not isinstance(m, dict) or m.get("format") != FORMAT:
         raise ProjectError(f"{f} isn't a Cassetto project file.")
     v = m.get("version")
@@ -248,10 +249,13 @@ def _recent_file() -> Path:
     return config_dir() / "recent.json"
 
 
-def recent() -> list[dict]:
+def recent(to_change: bool = False) -> list[dict]:
+    """The projects opened last. `to_change`: a list that can't be read now (FileBusy) isn't an empty one."""
     try:
-        data = json.loads(_recent_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = read_json(_recent_file())
+    except (OSError, ValueError) as e:
+        if to_change and isinstance(e, FileBusy):
+            raise
         return []
     out = []
     for r in data if isinstance(data, list) else []:
@@ -262,13 +266,16 @@ def recent() -> list[dict]:
 
 
 def remember(p: Project) -> None:
-    items = [r for r in recent() if r.get("path") != str(p.path)]
-    items.insert(0, {"path": str(p.path), "name": p.name, "opened": int(time.time() * 1000)})
-    _write_json(_recent_file(), items[:RECENT_KEEP])
+    try:
+        items = [r for r in recent(to_change=True) if r.get("path") != str(p.path)]
+        items.insert(0, {"path": str(p.path), "name": p.name, "opened": int(time.time() * 1000)})
+        _write_json(_recent_file(), items[:RECENT_KEEP])
+    except FileBusy as e:        # the project is open all the same: only the list of the last ones stays as it was
+        print(f"cassetto: the list of recent projects wasn't updated. {e}", file=sys.stderr)
 
 
 def forget(path: str) -> None:
-    _write_json(_recent_file(), [r for r in recent() if r.get("path") != path])
+    _write_json(_recent_file(), [r for r in recent(to_change=True) if r.get("path") != path])
 
 
 # --- a project as one file (export / import) ---

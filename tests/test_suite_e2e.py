@@ -92,12 +92,15 @@ def tree_tool(page, row, last=False):
     raise AssertionError("the tree row's tools never showed")
 
 
+# read as Cassetto reads them: the server may be saving one just then, and Windows refuses to open it in that moment
 def charts_on_disk(project: Path) -> list[dict]:
-    return [json.loads(f.read_text(encoding="utf-8")) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
+    from plastico.files import read_json
+    return [read_json(f) for f in sorted((project / "puzzles" / "charts").glob("*.json"))]
 
 
 def world_on_disk(project: Path) -> dict:
-    return json.loads((project / "plastico" / "world.json").read_text(encoding="utf-8"))
+    from plastico.files import read_json
+    return read_json(project / "plastico" / "world.json")
 
 
 def on_grid(s: dict) -> bool:

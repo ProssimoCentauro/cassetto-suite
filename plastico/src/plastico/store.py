@@ -7,6 +7,7 @@ import json
 import math
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import unicodedata
 
 import plastico as _pkg
 from .connectors.godot_files import pascal
+from .files import FileBusy, read_json, save_file
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 HISTORY_KEEP = 60
@@ -376,7 +378,7 @@ def list_worlds(root: Path | None = None) -> list[dict]:
         if f.name.endswith(".charts.json"):
             continue
         try:
-            w = json.loads(f.read_text(encoding="utf-8"))
+            w = read_json(f)
         except (OSError, ValueError):
             continue
         out.append({"id": w.get("id", f.stem), "name": w.get("name", f.stem), "godot": w.get("godot", ""),
@@ -388,7 +390,7 @@ def list_worlds(root: Path | None = None) -> list[dict]:
 
 def load(wid: str, root: Path | None = None) -> dict:
     root = _root(root)
-    return normalize(json.loads(world_path(wid, root).read_text(encoding="utf-8")))
+    return normalize(read_json(world_path(wid, root)))
 
 
 def exists(wid: str, root: Path | None = None) -> bool:
@@ -398,9 +400,11 @@ def exists(wid: str, root: Path | None = None) -> bool:
 
 def _write(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    save_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+
+
+# a save checks the version, then writes: no other save in between, even while it waits for the file
+_saving = threading.Lock()
 
 
 def save(world: dict, base_rev: int | None = None, root: Path | None = None) -> dict:
@@ -408,22 +412,23 @@ def save(world: dict, base_rev: int | None = None, root: Path | None = None) -> 
     root = _root(root)
     world = normalize(world)
     path = world_path(world["id"], root)
-    if path.exists():
-        current = json.loads(path.read_text(encoding="utf-8"))
-        if base_rev is not None and int(current.get("rev", 0)) != int(base_rev):
-            raise Conflict(normalize(current))
-        hist = root / ".history" / world["id"]
-        hist.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        shutil.copy2(path, hist / f"{stamp}-r{current.get('rev', 0)}.json")
-        old = history_files(world["id"], root)
-        for f in old[:-HISTORY_KEEP]:
-            f.unlink(missing_ok=True)
-        world["rev"] = int(current.get("rev", 0)) + 1
-    else:
-        world["rev"] = 1
-    world["updated"] = int(time.time() * 1000)
-    _write(path, world)
+    with _saving:
+        if path.exists():
+            current = read_json(path)
+            if base_rev is not None and int(current.get("rev", 0)) != int(base_rev):
+                raise Conflict(normalize(current))
+            hist = root / ".history" / world["id"]
+            hist.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            shutil.copy2(path, hist / f"{stamp}-r{current.get('rev', 0)}.json")
+            old = history_files(world["id"], root)
+            for f in old[:-HISTORY_KEEP]:
+                f.unlink(missing_ok=True)
+            world["rev"] = int(current.get("rev", 0)) + 1
+        else:
+            world["rev"] = 1
+        world["updated"] = int(time.time() * 1000)
+        _write(path, world)
     return world
 
 
@@ -441,7 +446,9 @@ def history_files(wid: str, root: Path | None = None) -> list[Path]:
 def _undo_state(wid: str, root: Path) -> tuple[Path, dict]:
     f = root / ".history" / wid / "undo-state.json"
     try:
-        return f, json.loads(f.read_text(encoding="utf-8"))
+        return f, read_json(f)
+    except FileBusy:
+        raise                # not "no undo yet": the redo it holds would be written over
     except (OSError, ValueError):
         return f, {}
 
@@ -458,7 +465,7 @@ def undo(wid: str, root: Path | None = None) -> dict:
     if not older:
         return {"done": False, "note": "Nothing to undo: this is the oldest version kept."}
     target = older[-1]
-    data = normalize(json.loads(target.read_text(encoding="utf-8")))
+    data = normalize(read_json(target))
     data["rev"] = cur["rev"]
     saved = save(data, root=root)
     redo.append(position)
@@ -477,7 +484,7 @@ def redo(wid: str, root: Path | None = None) -> dict:
     hit = [h for h in history_files(wid, root) if _rev_of(h) == target_rev]
     if not hit:
         return {"done": False, "note": f"Version {target_rev} isn't kept any more (only the last {HISTORY_KEEP} are)."}
-    data = normalize(json.loads(hit[-1].read_text(encoding="utf-8")))
+    data = normalize(read_json(hit[-1]))
     data["rev"] = cur["rev"]
     saved = save(data, root=root)
     _write(f, {"rev": saved["rev"], "at": target_rev, "redo": st["redo"]})
@@ -510,7 +517,7 @@ def load_charts(wid: str, root: Path | None = None) -> dict | None:
     if not f.exists():
         return None
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        return read_json(f)
     except ValueError:
         return None
 
