@@ -182,11 +182,16 @@ class Model:
         return seen
 
     def key_source(self, needs):
+        """Where the player gets a key: a puzzle chart step that gives it (in its scene), else a conversation that
+        does (`charts["sources"]`, from the host's dialogue: {id: [{scene, name}]}; its scene may be '' (anywhere))."""
         for c in self.charts.get("charts") or []:
             for n in c.get("nodes") or []:
                 if n.get("gid") and n["gid"] == needs and n.get("scene"):
                     return {"scene": n["scene"], "chart": c.get("name", "")}
-        return None
+        talk = (self.charts.get("sources") or {}).get(needs) or []
+        placed = next((t for t in talk if t.get("scene") in self.scenes), None)
+        t = placed or (talk[0] if talk else None)
+        return {"scene": t.get("scene") if placed else "", "conv": t.get("name", "")} if t else None
 
     def lock_keys(self):
         keys: dict[str, dict] = {}
@@ -194,7 +199,7 @@ class Model:
             if not L.get("lock") or L["state"] == "delete":
                 continue
             k = L["lock"].get("needs", "")
-            K = keys.setdefault(k, {"needs": k, "type": L["lock"].get("type") or "item", "links": [], "where": ""})
+            K = keys.setdefault(k, {"needs": k, "type": L["lock"].get("type") or "item", "links": [], "where": "", "given": False})
             K["links"].append(L)
             if not K["where"] and L["lock"].get("where") in self.scenes:
                 K["where"] = L["lock"]["where"]
@@ -203,6 +208,8 @@ class Model:
                 src = self.key_source(K["needs"])
                 if src and src["scene"] in self.scenes:
                     K["where"] = src["scene"]
+                elif src:
+                    K["given"] = True             # a conversation gives it, set nowhere in particular
         return sorted(keys.values(), key=lambda K: K["needs"])
 
     def nm(self, sid):
@@ -268,10 +275,10 @@ def checks(world: dict, game: dict | None = None, charts: dict | None = None) ->
         elif not outs:
             add("warn", "Dead end", f"{S['name']} has no way out.", [S["id"]])
     for K in keys:
-        if not K["where"]:
+        if not K["where"] and not K.get("given"):
             n = len(K["links"])
             add("warn", "Where is the key?", f"The way{'s' if n > 1 else ''} from {_names([f'{M.nm(l["from"])} to {M.nm(l["to"])}' for l in K['links']])} "
-                f"need{'' if n > 1 else 's'} {K['needs']}, but nothing says where the player gets it. Set it on the lock, or give it a step in a puzzle chart.",
+                f"need{'' if n > 1 else 's'} {K['needs']}, but nothing says where the player gets it. Set it on the lock, give it a step in a puzzle chart, or a line that gives it.",
                 [], [l["id"] for l in K["links"]])
 
     def st_name(sid):

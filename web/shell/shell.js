@@ -27,6 +27,7 @@
     puzzles: 'M2.5 3h4v3h-4z M9.5 3h4v3h-4z M6 11h4v3H6z M4.5 6v2.5h7V6 M8 8.5V11',
     characters: 'M6 7a2.3 2.3 0 1 0 0-4.6A2.3 2.3 0 0 0 6 7zM1.8 13.5c.4-2.7 2-4.1 4.2-4.1s3.8 1.4 4.2 4.1 M10.6 6.8a2 2 0 1 0-.4-3.9 M11.6 9.6c1.4.4 2.3 1.6 2.6 3.6',
     assets: 'M2 3.5h5v5H2z M9 3.5h5v5H9z M2 10.5h5v2.5H2z M9 10.5h5v2.5H9z M3.5 7l1.5-1.5L6 6.5',
+    story: 'M2.5 3.5h7v4.5h-4l-3 2.5zM8.5 10h2.5l2.5 2V6.5h-1.5',
   };
   function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`; return s; }
   const K = window.CassettoKeys;
@@ -38,6 +39,7 @@
     state: null, active: null, seq: 0,
     frames: new Map(),        // module id -> iframe
     links: new Map(),         // module id -> {subs, hooks}
+    signals: new Map(),       // "<module>.<type>" -> the last {source, data} a page signalled (cassetto.signal)
     statuses: new Map(),      // module id -> {state, text}
     pendingNav: new Map(),    // module id -> target waiting for the page to register
     down: false, godot: null, refsTimer: 0,
@@ -82,7 +84,12 @@
         embedded: true, module: id,
         project, api,
         call: (name, ...args) => api('POST', `/api/core/call/${name}`, { args, caller: id }).then((r) => r.result),
-        on(type, fn) { if (!link.subs.has(type)) link.subs.set(type, new Set()); link.subs.get(type).add(fn); return () => link.subs.get(type).delete(fn); },
+        on(type, fn) {
+          if (!link.subs.has(type)) link.subs.set(type, new Set()); link.subs.get(type).add(fn);
+          // a page that opens after another page's signal still hears the last one (the pages load when first shown)
+          const last = S.signals.get(type); if (last && last.source !== id) setTimeout(() => { try { fn(last); } catch (e) { console.error(e); } }, 0);
+          return () => link.subs.get(type).delete(fn);
+        },
         register(h) { link.hooks = h || {}; deliverNav(id); },
         navigate: (mod, target) => show(mod, target),
         status(state, text) { S.statuses.set(id, { state, text: text || '' }); renderStatus(); },
@@ -93,6 +100,12 @@
         setState: (g, st) => setState(g, st, id),
         error: (msg) => toast(msg, 'bad'),
         settings: (pane) => openSettings(pane || 'keys'),
+        // something that isn't a saved change, for the other pages: "<module>.<type>" ({source, data})
+        signal: (type, data) => {
+          const ev = { source: id, data: data ?? null };
+          if (data == null) S.signals.delete(`${id}.${type}`); else S.signals.set(`${id}.${type}`, ev);
+          for (const other of S.links.keys()) if (other !== id) emitTo(other, `${id}.${type}`, ev);
+        },
       };
     },
     flushAll,
@@ -210,6 +223,7 @@
       const sel = {}, t = S.treeSel || {}, cat = (S.tree && S.tree.cat) || {};
       if (t.scene) { sel.scene = t.scene; const sc = (cat.hierarchy || []).find((x) => x.id === t.scene); if (sc) sel.scene_name = sc.name; }
       if (t.chart) { sel.chart = t.chart; const c = S.tree && S.tree.charts && S.tree.charts.get(t.chart); if (c) sel.chart_name = c.name; }
+      if (t.conversation) { sel.conversation = t.conversation; const c = ((S.tree && S.tree.convs) || []).find((x) => x.id === t.conversation); if (c) sel.conversation_name = c.name; }
       if (t.character) { sel.character = t.character; const p = ((S.tree && S.tree.cast) || []).find((x) => x.id === t.character); if (p) sel.character_name = p.name; }
       api('POST', '/api/core/screen', { module: S.active || '', act: S.act, states: S.states, selected: sel })
         .then((r) => { if (r && typeof r.label === 'string' && r.label !== S.screenLabel) { S.screenLabel = r.label; emitShell('screen', { label: r.label }); } })
@@ -430,11 +444,36 @@
       }
     }
   }
+  // The agent asked to see Cassetto (cassetto_screenshot, allowed by the eye button above the agent panel) and the
+  // window can't take its own picture (a browser, or a webview without Qt): the shell draws itself, then each module
+  // page on screen over its frame (vendored modern-screenshot: the pages as SVG, a WebGL canvas from its pixels).
+  async function captureWindow(id) {
+    const say = (body) => api('POST', '/api/core/capture', { id, ...body }).catch(() => {});
+    try {
+      const { domToCanvas } = await import('/shared/vendor/modern-screenshot/modern-screenshot.mjs');
+      const W = innerWidth, H = innerHeight, k = Math.min(1, 1600 / W);
+      const out = document.createElement('canvas'); out.width = Math.round(W * k); out.height = Math.round(H * k);
+      const g = out.getContext('2d'); g.scale(k, k);
+      const bg = (d) => getComputedStyle(d.body).backgroundColor;
+      g.drawImage(await domToCanvas(document.documentElement, { width: W, height: H, scale: 1, backgroundColor: bg(document),
+        filter: (n) => n.tagName !== 'IFRAME' }), 0, 0, W, H);
+      for (const f of document.querySelectorAll('iframe')) {
+        const r = f.getBoundingClientRect(), d = f.contentDocument;
+        if (f.hidden || !d || !d.body || r.width < 2 || r.height < 2) continue;
+        try {
+          g.drawImage(await domToCanvas(d.documentElement, { width: f.clientWidth, height: f.clientHeight, scale: 1, backgroundColor: bg(d) }),
+            r.left + f.clientLeft, r.top + f.clientTop, f.clientWidth, f.clientHeight);
+        } catch (e) { g.fillStyle = '#888'; g.fillText(`(this page couldn't be drawn: ${e.message})`, r.left + 16, r.top + 24); }
+      }
+      await say({ data: out.toDataURL('image/png') });
+    } catch (e) { await say({ error: e.message || String(e) }); }
+  }
   function handle(ev) {
-    if (ev.type === 'project.opened' || ev.type === 'project.closed') { loadState(); }
+    if (ev.type === 'project.opened' || ev.type === 'project.closed') { S.signals.clear(); loadState(); }
     else if (ev.type === 'project.renamed') { if (S.state && S.state.project) S.state.project.name = ev.data.name; renderHead(); loadTreeSoon(); }
     else if (ev.type === 'world.changed') { refreshSoon(); loadGodot(); loadTreeSoon(); }
     else if (ev.type.endsWith('.changed')) { refreshSoon(); loadTreeSoon(); }
+    else if (ev.type === 'core.capture' && ev.data && ev.data.id) { if (!document.hidden) captureWindow(ev.data.id); }
     else if (ev.type === 'agent.show' && ev.data && ev.data.module) {
       if (ev.data.act) setAct(ev.data.act, 'shell');
       for (const [g, st] of Object.entries(ev.data.states || {})) setState(g, st, 'shell');
@@ -462,6 +501,8 @@
     state: 'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
     group: 'M2 4.5h12M2 8h12M2 11.5h8',
     cast: ICONS.characters,
+    story: ICONS.story,
+    conv: 'M3 3.5h10v7H7.5L4.5 13v-2.5H3z',
     person: 'M8 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 14c.5-3 2.5-4.5 5-4.5s4.5 1.5 5 4.5',
     world: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z M1.8 8h12.4 M8 1.8c1.7 1.8 2.5 3.8 2.5 6.2S9.7 12.4 8 14.2C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 1.8z',
     areas: 'M2 3.5h5v4H2z M9 3.5h5v4H9z M2 9.5h5v3H2z M9 9.5h5v3H9z',
@@ -489,13 +530,14 @@
     if (S.switching && !force) return;
     if (!project()) { S.tree = null; renderTree(); return; }
     try {
-      const [cat, ch, cast, assets] = await Promise.all([
+      const [cat, ch, cast, assets, convs] = await Promise.all([
         api('POST', '/api/core/call/world.catalog', { args: [], caller: 'shell' }).then((r) => r.result),
         api('POST', '/api/core/call/puzzles.charts', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => ({ charts: [] })),
         api('POST', '/api/core/call/characters.cast', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => ({ characters: [] })),
         api('POST', '/api/core/call/assets.summary', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => null),
+        api('POST', '/api/core/call/dialogue.conversations', { args: [], caller: 'shell' }).then((r) => r.result).catch(() => []),
       ]);
-      S.tree = { cat, charts: new Map((ch.charts || []).map((c) => [c.id, c])), cast: (cast.characters || []), assets: assets };
+      S.tree = { cat, charts: new Map((ch.charts || []).map((c) => [c.id, c])), cast: (cast.characters || []), assets: assets, convs: convs || [] };
     } catch (e) { S.tree = { error: e.message }; }
     renderTree();
   }
@@ -510,12 +552,12 @@
       for (const g of S.tree.cat.groups || []) S.collapsed.add(`stategroup:${a[0]}:${g.id}`);
     }
     for (const sc of S.tree.cat.hierarchy || []) S.collapsed.add(`scene:${sc.id}`);
-    S.collapsed.add('group:loose'); S.collapsed.add('group:cast'); S.collapsed.add('group:areas');
+    S.collapsed.add('group:loose'); S.collapsed.add('group:cast'); S.collapsed.add('group:areas'); S.collapsed.add('group:story');
     for (const k of document.querySelectorAll('#tree-body .tn[data-key^="castgroup:"]')) S.collapsed.add(k.dataset.key);
     saveCollapsed(); renderTree();
   });
   function treeSelect(t, fromModule) {
-    S.treeSel = t && (t.scene || t.chart || t.character) ? { scene: t.scene || null, chart: t.chart || null, character: t.character || null } : null;
+    S.treeSel = t && (t.scene || t.chart || t.character || t.conversation) ? { scene: t.scene || null, chart: t.chart || null, character: t.character || null, conversation: t.conversation || null } : null;
     if (fromModule && S.treeSel && S.treeSel.scene && S.tree && S.tree.cat) {   // open the way down to it
       const all = new Map((S.tree.cat.hierarchy || []).map((q) => [q.id, q]));
       let cur = all.get(S.treeSel.scene), guard = 0, opened = false;
@@ -913,6 +955,22 @@
       root.append(treeNode('group:cast', 'group cast', IC.cast, 'Characters', cast.length, 0, rows.length ? rows : null, !S.collapsed.has('group:cast'),
         () => { treeSelect(null); show('characters'); }, `The cast${S.castBy !== 'none' ? `, by ${byName.toLowerCase()}` : ''}: open it in Characters`,
         null, null, { tools: [sortBtn], add: [['New character…', 'In Characters, with a sheet of their own', () => { treeSelect(null); show('characters', { new: true }); }]], addTitle: 'New character' }));
+    }
+    // the conversations (Story), by act: each opens in Story; a mark when one has problems is Story's to show
+    if (modules().some((m) => m.id === 'story')) {
+      const convs = S.tree.convs || [];
+      const actName = (a) => { const x = (cat.acts || []).find((q) => q[0] === a); return x ? `Act ${x[0]}${x[1] ? ` · ${x[1]}` : ''}` : 'Any act'; };
+      const sceneName = (id) => { const s = (cat.hierarchy || []).find((q) => q.id === id); return s ? s.name : id; };
+      const conv = (c, depth) => treeNode(`conv:${c.id}`, 'conv' + (sel.conversation === c.id ? ' sel' : ''), IC.conv, c.name, c.lines || null, depth, null, false,
+        () => { treeSelect({ conversation: c.id }); show('story', { conversation: c.id }); },
+        `${c.name}${c.scene ? ` · ${sceneName(c.scene)}` : ''}\n${plural(c.lines, 'line')}, ${plural(c.words, 'word')}: open it in Story`, null, null, { find: `${c.name} ${c.id} ${c.scene || ''}` });
+      const acts = [...new Set(convs.map((c) => c.act || ''))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, undefined, { numeric: true })));
+      const rows = acts.length > 1
+        ? acts.map((a) => { const gk = `convact:${a}`; const in_ = convs.filter((c) => (c.act || '') === a); return treeNode(gk, 'group castgroup', null, actName(a), in_.length, 1, in_.map((c) => conv(c, 2)), !S.collapsed.has(gk), null); })
+        : convs.map((c) => conv(c, 1));
+      root.append(treeNode('group:story', 'group story', IC.story, 'Conversations', convs.length || null, 0, rows.length ? rows : null, !S.collapsed.has('group:story'),
+        () => { treeSelect(null); show('story'); }, convs.length ? 'The conversations: open them in Story' : 'No conversations yet: write one in Story',
+        null, null, { add: [['New conversation…', 'In Story, set in a scene with its people', () => { treeSelect(null); show('story', { new: true }); }]], addTitle: 'New conversation' }));
     }
     // the assets: how many of each kind (each opens Assets on them), the planned ones, and a mark for files named but not there
     const asum = S.tree.assets;

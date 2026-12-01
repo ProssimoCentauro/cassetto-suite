@@ -61,7 +61,7 @@ class PlasticoModule(Module):
                 raise ProjectError("This project's world was saved by a newer Plastico. Update Cassetto to open it.")
         _pkg.WORLDS = root
         apply.BACKUPS = ctx.project.backups_dir
-        pserver.set_charts_source(self._charts)
+        pserver.set_charts_source(self._charts_for_checks)
         from ..core import settings as user_settings
         pserver.set_game_search(lambda: [Path(f).expanduser() for f in user_settings.load_search()["folders"]])
         if not f.exists():
@@ -136,6 +136,15 @@ class PlasticoModule(Module):
     def _charts(self, wid: str):
         return self.ctx.optional("puzzles.charts") if self.ctx else None
 
+    def _charts_for_checks(self, wid: str):
+        """The charts, with what Story's conversations give the player (`sources`: {id: [{scene, conv, name}]}): the
+        checks' "Where is the key?" counts a line that gives the key."""
+        ch = self._charts(wid)
+        givers = self.ctx.optional("state.givers") if self.ctx else None
+        if not givers:
+            return ch
+        return {**(ch or {"charts": []}), "sources": givers}
+
     def _game(self, w: dict) -> dict | None:
         """The linked game as its connector reads it now (plastico.link keeps the last read until a file of the
         game changes), or None."""
@@ -173,6 +182,23 @@ class PlasticoModule(Module):
         for cid, m in media.items():
             out.setdefault(cid, {"found": [], "name": ""}).update(m)
         return out
+
+    def game_dialogues(self) -> dict:
+        """The interface world.game_dialogues: the linked game's conversations as its connector reads them."""
+        w = store.load(WORLD, self.ctx.data_dir)
+        if not w.get("godot"):
+            return {"linked": False, "connector": "", "conversations": [], "unread": [], "more": False,
+                    "error": "This project isn't linked to a game (Plastico › World settings › Game)."}
+        r = link.read(w)
+        g = r["game"]
+        if not g:
+            return {"linked": True, "connector": "", "conversations": [], "unread": [], "more": False, "error": r["error"]}
+        con = connectors.get(g["connector"])
+        if con is None:
+            return {"linked": True, "connector": "", "conversations": [], "unread": [], "more": False,
+                    "error": f"No connector {g['connector']} in this Cassetto."}
+        out = con.dialogues(Path(g["project"]), link.settings_of(w), g)
+        return {"linked": True, "connector": con.name, "error": "", **out}
 
     def game_files(self) -> dict:
         """The interface world.game_files: where the linked game is, the connector reading it, and which of its files
@@ -384,6 +410,65 @@ class PlasticoModule(Module):
         w = store.load(WORLD, self.ctx.data_dir)
         return [{k: l.get(k) for k in ("from", "to", "status", "lock", "open")} for l in w["links"] if not l.get("delete")]
 
+    def game_ids(self) -> dict:
+        """The interface world.game_ids: the linked game's item and flag ids, as its connector lists them."""
+        w = store.load(WORLD, self.ctx.data_dir)
+        if not w.get("godot"):
+            return {"items": [], "flags": [], "connector": "", "error": ""}
+        r = link.items_and_flags(w)
+        return {"items": list(r.get("items") or []), "flags": list(r.get("flags") or []), "connector": r.get("connector", ""),
+                "error": r.get("error") or ""}
+
+    def rename_key(self, old: str, new: str) -> int:
+        """The interface world.rename_key: a game state id was renamed (Story); the locks that need it follow."""
+        if not isinstance(new, str) or not new.strip():
+            raise ValueError("A lock needs an id.")
+
+        def change(w):
+            n = 0
+            for l in w["links"]:
+                if isinstance(l.get("lock"), dict) and l["lock"].get("needs") == old:
+                    l["lock"]["needs"] = new
+                    n += 1
+            return n
+        return self._edit_world(change)
+
+    def reach(self, at: str, keys=(), states: dict | None = None, to: str = "") -> dict:
+        """The interface world.reach: the scenes the player can walk to from `at`, holding `keys`, in `states`
+        (the plan and the game together, as the checks see them; ways and scenes marked to delete don't count)."""
+        from collections import deque
+        w = store.load(WORLD, self.ctx.data_dir)
+        m = checks.Model(w, self._game(w), self._charts_for_checks(WORLD))
+        if at not in m.scenes:
+            return {"reach": [], "path": None, "why": f"there is no scene {at}"}
+        keys, sel = set(keys or ()), dict(states or {})
+        prev, q, locked = {at: None}, deque([at]), set()
+        while q:
+            v = q.popleft()
+            for L in m.out.get(v, []):
+                t = L["to"]
+                if t in prev or L["state"] == "delete" or m.scenes[t]["state"] == "delete":
+                    continue
+                if not m.link_open(L, sel) or not m.scene_open(m.scenes[t], sel):
+                    continue
+                need = (L.get("lock") or {}).get("needs") if isinstance(L.get("lock"), dict) else ""
+                if need and need not in keys:
+                    locked.add(need)
+                    continue
+                prev[t] = v
+                q.append(t)
+        path = None
+        if to and to in prev:
+            path, v = [], to
+            while v is not None:
+                path.append(v)
+                v = prev[v]
+            path.reverse()
+        why = ""
+        if to and path is None and locked:
+            why = f"locked: needs {', '.join(sorted(locked))}"
+        return {"reach": sorted(prev), "path": path, "why": why}
+
     def scene_notes(self) -> list[dict]:
         w = store.load(WORLD, self.ctx.data_dir)
         return [{"id": s["id"], "notes": s["notes"]} for s in w["scenes"] if s.get("notes")]
@@ -391,7 +476,7 @@ class PlasticoModule(Module):
     def checks(self) -> list[dict]:
         """The interface world.checks: the structure checks (plastico.checks), the plan with the game and the charts."""
         w = store.load(WORLD, self.ctx.data_dir)
-        return checks.checks(w, self._game(w), self._charts(WORLD))
+        return checks.checks(w, self._game(w), self._charts_for_checks(WORLD))
 
     def provides(self) -> list[Interface]:
         return [Interface("world.catalog", self.catalog,
@@ -418,6 +503,19 @@ class PlasticoModule(Module):
                 Interface("world.game_files", self.game_files,
                           "() -> {path, connector, scenes: {scene id: file in the game's folder}, items, start}: the linked "
                           "game's folder, its connector, and which file is each scene of the world."),
+                Interface("world.game_dialogues", self.game_dialogues,
+                          "() -> {linked, connector, conversations: [{file, format, name, start, nodes, titles, speakers, "
+                          "vars, problems, lines, hash, scenes}], unread: [{file, format, error}], more, error}: the linked "
+                          "game's conversations, read from its dialogue files by its connector."),
+                Interface("world.game_ids", self.game_ids,
+                          "() -> {items, flags, connector, error}: the ids the linked game uses for items and flags, as its "
+                          "connector found them (empty when it lists none)."),
+                Interface("world.rename_key", self.rename_key,
+                          "(old, new) -> locks: every lock that needs `old` needs `new` instead; returns how many changed."),
+                Interface("world.reach", self.reach,
+                          "(at, keys=[], states={group: state}, to='') -> {reach: [scene ids], path: [scene ids] | None, why}: "
+                          "where the player can walk from `at` holding `keys` (the ids locks ask for), with the ways and scenes "
+                          "open in those states; `path` the shortest way to `to`."),
                 Interface("world.place_person", self.place_person,
                           "(person id, scene id, states=None) -> [states added]: puts the person in the scene in those states of its act (none: always).")]
 
@@ -566,6 +664,7 @@ class PlasticoModule(Module):
                              "or the next read would bring the old one back.")
         counts = self._edit(lambda w: edit.change_scene_id(w, old, new))
         moved = self.ctx.optional("puzzles.rename_scene", old, new, default={"steps": 0, "charts": 0})
+        self.ctx.optional("story.rename_scene", old, new)
         self.ctx.optional("assets.rename_ref", "scene", old, new)
         return {"id": new, "was": old, "world": counts, "steps": moved}
 

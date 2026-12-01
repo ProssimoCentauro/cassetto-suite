@@ -2,7 +2,8 @@
 
 A game design suite: one desktop app (Python 3.13 + uv, plain ES module pages, no build step) whose
 modules share one project: **Plastico** (the world as a 3D model of scenes and ways), **Puzzle
-Charts**, **Characters**, **Assets** (the game's files and the project's library), the **shell** around them, an **MCP server** (`cassetto mcp`) and an
+Charts**, **Characters**, **Assets** (the game's files and the project's library), **Story** (conversations, the
+game state, the game played through), the **shell** around them, an **MCP server** (`cassetto mcp`) and an
 **agent panel**. `README.md` says what each does; `VERSIONS.md` says which version is which and where
 the safe copies are.
 
@@ -26,7 +27,12 @@ home-made framework. The Going Boat (one user's Godot game) is a test case, neve
 
 ```
 src/cassetto/core/        project folder + manifest, Module/Core/interfaces, events, server, settings, tools, agent/
-src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py: each module's data, interfaces, HTTP API, agent tools
+  screenshot.py           the agent's picture of the window (cassetto_screenshot): only while the panel's eye allows it
+  agent/game_guard.py     the agent and a game its editor has open: what counts as changing the game, the notes it gets
+  expr.py                 the condition and effect language (the same as web/shared/expr.js; tests/expr_parity.mjs keeps them so)
+src/cassetto/modules/     plastico.py, puzzles.py, characters.py, assets.py, story.py: each module's data, interfaces, HTTP API, agent tools
+  story_sim.py            Story's simulation: the whole game played through (Play, journeys, the simulate tool)
+  story_import.py         the linked game's dialogue files as conversations (world.game_dialogues → Story)
 src/cassetto/integrations/game.py   the suite's one place to ask about the linked game (status, capabilities, game search)
 src/cassetto/integrations/game_files.py   the linked game's files for the shell's Files panel (read only: list, find, open)
 src/cassetto/contrib/     /contribute: the contribution workspace (fork, worktrees, hooks), its guards, the contrib_* tools
@@ -38,7 +44,9 @@ plastico/                 Plastico (still runs on its own: `uv run plastico app`
 puzzle-charts/index.html  Puzzle Charts (also the claude.ai artifact page; cassetto-db.js stands in for its database)
 characters/               Characters' page
 assets/                   Assets' page (preview3d.js uses Plastico's vendored three.js)
-web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel)
+story/                    Story's page (script.js: the screenplay, tested by story/tests/script.test.mjs)
+web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel; graph.js the node graph, expr.js;
+                          vendor/modern-screenshot the shell drawn for that picture in a browser)
 tests/                    the suite's tests; plastico/tests/ Plastico's (Python and node)
 ```
 
@@ -48,6 +56,7 @@ tests/                    the suite's tests; plastico/tests/ Plastico's (Python 
 uv run cassetto                                   # the app (reopens the last project)
 uv run --group dev pytest tests plastico/tests    # every Python test (incl. the browser e2e test)
 cd plastico && node --test tests/model.test.mjs   # Plastico's page model
+cd story && node --test tests/script.test.mjs     # Story's screenplay
 ```
 
 ## Rules for working here
@@ -69,7 +78,9 @@ cd plastico && node --test tests/model.test.mjs   # Plastico's page model
 returns), `godot_files.py` (Godot file helpers: project.godot, scenes, the editor check, the godot command,
 user data), `scenerouter.py`, `popochiu.py`, `godot_custom.py` (the mapping: keys, `clean_mapping`,
 `suggest`), `godot_generic.py`, `godot_assets.py` (what every Godot connector does with the game's files for
-Assets: kinds, res:// and uid:// references, moves with the sidecars), and `__init__.py` (REGISTRY, `detect`, `choose`, `find_games`).
+Assets: kinds, res:// and uid:// references, moves with the sidecars), `dialogue_formats.py` (the readers of dialogue
+files every connector shares: Dialogue Manager, Dialogic, Yarn, Ink, JSON graphs; a connector says how its own
+framework's JSON is written in `dialogue_json_fields`), and `__init__.py` (REGISTRY, `detect`, `choose`, `find_games`).
 
 - Everything outside reaches the game through `plastico/link.py` (`read` with a cache, `capabilities`,
   `refresh`, `relink`) and, in the suite, `integrations/game.py`. A framework's names never leave its connector.

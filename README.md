@@ -1,8 +1,8 @@
 # Cassetto
 
-A desktop suite for designing the structure of games: their world, their puzzles, their characters and their assets.
-One project holds a game's **world**, its **puzzles**, its **characters** and a view of its **assets**. Each is a module
-of the suite:
+A desktop suite for designing the structure of games: their world, their puzzles, their characters, their assets and
+their story. One project holds a game's **world**, its **puzzles**, its **characters**, a view of its **assets** and its
+**story** (conversations and the game state). Each is a module of the suite:
 
 - **Plastico** (`plastico/`): the world as a 3D model. Scenes are blocks, ways between them are paths,
   and the floors stack. It reads a Godot game and can build the plan into it.
@@ -42,11 +42,51 @@ of the suite:
     the project open, refuses to move or delete a scene of the world (Plastico does that) and asks before deleting a
     file something uses. Every change is backed up and **Undo** (Ctrl+Z) puts it back, while nothing changed since.
   - *Open* opens a file in the program this computer opens it with; *Show folder* in the file manager.
+- **Story** (`story/`): the game's conversations and its state, tied into the world, the puzzles and the cast.
+  - **Conversations**: one conversation as a graph of cards (lines, choices with their options, branches that go
+    the first way whose condition holds, hubs, jumps to another node or conversation, ends), set in a scene, at a state, with the characters the world has there then.
+    The inspector picks the speaker (with their voice from their sheet), writes the words, and what a line needs
+    (`if`) and does (`do`) in Cassetto's small condition language, checked as you type: `has(lamp) and
+    visits(pub) > 1`, `give(cellar_key); trust += 1`. A puzzle step can **be** a line (Puzzle Charts' *Line of
+    dialogue*, or *Link a step* here): playing the line does the step. Keys: Enter the next line, N a new
+    conversation, L/C/B/H/J/E a line, choice, branch, hub, jump or end after the card picked, O an option, ↑/↓ along
+    the flow, A auto-arrange. A conversation reads left to right: each card's next dot and each option's dot on its
+    right, arrows coming in at the left. **Auto-arrange** (the button, or A) lays it out as it is read and keeps it
+    so after every change, yours or the agent's: the start first, each card after the one that first leads to it, a
+    choice's options leading to cards in the options' order, links routed around the cards (ELK, as Puzzle Charts
+    does, with each card's real size), and a link back to a card read before (a return to a menu or a hub) shown as
+    a tag at its dot ("↩ menu", click it to go there) instead of a line across the graph. The card picked stays
+    where it is on screen. It is kept per conversation: on for new and imported ones; moving a card by hand turns it
+    off for that conversation (its message can turn it back on), and Undo in "Arranged." puts the cards back.
+  - **From the game…**: the conversations a linked game already has, read from its dialogue files by its connector:
+    Dialogue Manager (`.dialogue`), Dialogic (`.dtl`), Yarn Spinner (`.yarn`), Ink (`.ink`, its common part),
+    dialogue graphs in JSON (nodes with text, a speaker, what comes next and choices, under the usual names), and a
+    framework's own format when its connector knows it. Pick the files; each becomes a conversation: its speakers
+    become the cast's characters, jumps between files follow, the flags, items and variables it uses join the game
+    state, the scene whose files name it is its scene. What Cassetto's language can't say (a function of the game's
+    code, a tunnel, a line said at random) is kept as written in the node's notes and listed before and after the
+    import. An imported conversation says which file it came from, and is laid out the first time it opens; when
+    the file changes in the game, *Read it again* takes its new nodes and keeps the conversation's name, scene and
+    card places (laid out again only when new nodes came in). Nothing is written into the game.
+  - **Screenplay**: the same conversation as a script (`[n1] ELDA: Late for a stroll?`, `* an option -> n3`,
+    `[if …]`, `<<do …>>`, `-> n4`, `BRANCH` with `? condition -> n5` ways), edited both ways. A script that doesn't read is not applied, and says which line.
+  - **Game state**: every flag (true or false), item (how many) and variable (number, text, one of a list), with
+    what sets and reads it: lines, options, locks in Plastico, puzzle steps, the game. A row is the id (what lines,
+    locks, steps and the game write; *Rename* changes it everywhere), under it an optional name for people (shown
+    in the pickers), its kind, its value when a new game begins, and who sets and reads it. A line that gives a
+    lock's key counts as where the player gets it in Plastico's checks. Checks: never set, never
+    read, needed before it's set, not in the game, ids that differ only in capitals. Ids locks or steps use but the
+    game state lacks are listed to add; renaming one reaches every line, lock and step.
+  - **Play**: the whole game played through before it exists. Walk the world's ways (locks open with the keys
+    held), set the states, talk (choices, conditions, effects), do the puzzle steps that can be done; the game
+    state beside it, changeable to try what follows; Back and Restart. Plastico shows where the player is and
+    Puzzle Charts the steps done and possible. A run kept as a **journey** is replayed after every change: the
+    checks say when an edit breaks it, and where.
 
 Inside Cassetto none of them has a column of its own: the **project tree** on the left is the way around
-(acts, areas, scenes, charts, characters, assets), and each row's + adds what goes there.
+(acts, areas, scenes, charts, characters, conversations, assets), and each row's + adds what goes there.
 
-The four share one project and work on each other's data. Cassetto works without Godot. A Godot game
+The five share one project and work on each other's data. Cassetto works without Godot. A Godot game
 can be linked when you want one.
 
 ## Who Cassetto is for
@@ -109,7 +149,7 @@ of Qt the window never loads (`packaging/trim_qt.py`). The result is about 450 M
 
 ```
 My game/
-  cassetto.json        manifest: {"format": "cassetto.project", "version": 1, name, id, modules: {plastico: {version}, puzzles: {version}, characters: {version}, assets: {version}}}
+  cassetto.json        manifest: {"format": "cassetto.project", "version": 1, name, id, modules: {plastico: {version}, puzzles: {version}, characters: {version}, assets: {version}, story: {version}}}
   plastico/world.json  the world plan (Plastico's own format, "v": 3: block sizes in grid cells, parent scene, charts per scene,
                        groups of states: groups [{id, name, acts, states [{id, name}]}]), world.files/ sketches,
                        .history/ the last 60 saves
@@ -121,6 +161,10 @@ My game/
                        licence, url, owner, notes}} (a key is game/<path> or library/<path>), planned [{id, name,
                        kind, links, status, owner, notes, file}]
   assets/library/      the project's own files (not the game's)
+  story/state.json     the game state ("v": 1): vars [{id, kind: flag|item|var, type, values, default, name, act, notes}]
+  story/conversations/ one <id>.json per conversation ("v": 1: name, act, scene, when, who, start, if, status, notes,
+                       nodes [{id, kind: line|choice|hub|jump|end, who, text, if, do, next, to, options, notes, x, y}]);
+                       story/journeys/ one <id>.json per kept run; .trash/ deleted conversations and journeys
   backups/             what each Godot build replaced; backups/assets and backups/assets-library what Assets changed
 ```
 
@@ -255,6 +299,12 @@ assets/              Assets' page (index.html, app.css, app.js, preview3d.js wit
 | The assets of a scene, character, item, act or chart | worked out by Assets: what the scene's file in the game uses (down through its pieces, not into other scenes), the files linked by hand, the pictures the game keeps for a character | `assets.for_refs` | Plastico's scene inspector (*Assets*), a character's sheet (*Assets*), an item step in Puzzle Charts (its picture) | on every look |
 | How many assets of each kind, planned, missing | Assets | `assets.summary` | the project tree's Assets branch (its red dot: files named but not there) | on every `assets.changed` |
 | The linked game's files, its scenes' files, its items | Plastico (through the connector) | `world.game_files` | Assets | on every look |
+| The game state (flags, items, variables) and who sets and reads each id | Story (the lines and options), worked out with the locks (Plastico), the steps' game ids (Puzzle Charts) and the game | `state.registry`, `state.sources` | Plastico: a lock's key is picked from them; Story's checks | on every look |
+| Conversations, and each character's lines | Story | `dialogue.conversations`, `dialogue.lines`, `dialogue.node` | the project tree's Conversations branch, Plastico's *Conversations here*, Characters' *Conversations · Story*, Puzzle Charts' *Line of dialogue* (and its check) | on every `story.changed` |
+| A puzzle step that is a line of dialogue (`talk`: "conversation" or "conversation.node") | Puzzle Charts (the step) | `puzzles.set_step_talk` | Story: the line shows its step, Play does the step when the line is said | at once |
+| An id of the game state, a scene's or a character's id changing | Story, Plastico or Characters | `world.rename_key`, `puzzles.rename_gid`; `story.rename_scene`, `story.rename_person` | the locks, the steps' game ids, the conversations' conditions, effects and speakers | at once |
+| Where the world lets the player go with the keys held | Plastico | `world.reach` | Story's Play | on every step of a run |
+| Where Story's Play has the player, the steps done and possible | Story's page | `cassetto.signal('sim', …)` → the `story.sim` event (the shell keeps the last one for pages opened later) | Plastico (the token), Puzzle Charts (rings and ticks) | at once |
 | A step's person not in its scene in its state | worked out by Plastico (the people plan and the game) | Plastico's checks ("Not there then": where the world has them then, a button that puts them there and one that opens the step) | Plastico | on every change of either side |
 
 The two modules link both ways. From a scene in Plastico, you can open any of its steps in Puzzle
@@ -345,7 +395,8 @@ to make it wider.
 - **What it can reach.** The agent gets Cassetto's **MCP server**: tools that read and change the world (scenes,
   ways, acts, areas, states, who is where, building into Godot with backups and undo), the puzzle charts (steps,
   links, checks) and the characters (sheets, relations). A change it makes goes through the module, keeps its
-  history, and shows at once on screen. It can also point you at something (`cassetto_show`). The panel's settings
+  history, and shows at once on screen. It can also point you at something (`cassetto_show`: a scene, a chart, a
+  character, an asset, a conversation or an id of the game state) and search the whole project (`cassetto_search`). The panel's settings
   add other MCP servers: the ones found on this computer (Claude Code, Claude Desktop, Cursor, VS Code), or
   suggested ones (Godot, Blender), or any by hand. The agent works in the linked Godot game's folder (else the
   project's), so its own tools reach the game's files too.
@@ -358,8 +409,21 @@ to make it wider.
   arrows in the header give the panel more room.
 - **What it may do.** The mode decides. When the agent asks before doing something, the panel shows the
   question with its choices (Allow, Always allow, Reject…).
-- **Context.** Each message carries what is on screen (the module, the act and states, the scene, chart or
-  character picked), shown under it; click the eye under the box to stop that. Esc stops the agent; Ctrl+L
+- **While the game's editor has the game open.** Changing the game's files then would be lost or break the game
+  (the editor writes its own copy over them), so the agent doesn't: each message tells it the game is open and
+  to ask you to close it before it changes anything there, and never to work around it (its own file tools, a
+  command, another MCP server). Reading the game, and Cassetto's own project, stay free. If it tries anyway, the
+  panel says no for you (or, in a mode that never asks, stops its turn) and shows a card: close the editor, then
+  *It's closed: go on* lets the agent carry on. Which program holds the game comes from the game's connector
+  (Godot: its editor or the game running). Commands are judged by what they look like (a `sed -i`, `mv`, `rm`, a
+  redirect into the game's folder…), so that part is a safety net, not a wall; and in a mode that never asks,
+  the first write may land before the stop does (the card names the file to check).
+- **Seeing your screen.** The eye under the box: on, each message carries where you are (the module, the act and
+  states, the scene, chart, character or conversation picked), shown under it, and the agent can take a picture of
+  Cassetto's window when it needs to see what you mean (`cassetto_screenshot`); the panel shows you each picture
+  it took. Only Cassetto's window, never the rest of your desktop: the app's window takes its own picture (Qt); in
+  a browser the shell draws itself and the module on screen (a little less exact). Off, the agent gets neither, and
+  the tool says the eye is off. Esc stops the agent; Ctrl+L
   goes to the box from anywhere.
 - **Files with a message.** The paperclip under the box attaches photos, videos or any file (several at once):
   in the app it opens the system's own picker and the files are linked where they are; files dropped on the box,
@@ -382,7 +446,8 @@ src/cassetto/core/agent/acp.py       the JSON-RPC connection to the agent's proc
 src/cassetto/core/agent/session.py   the session and its conversation, which every panel draws (/api/agent/*)
 src/cassetto/core/agent/registry.py  the agents to pick from, the MCP servers to give them, agent.json
 src/cassetto/core/agent/attach.py    files attached to a message: checked, kept if dropped, sent as ACP blocks
-src/cassetto/core/tools.py           the core's tools (the project, what is on screen, show)
+src/cassetto/core/tools.py           the core's tools (the project, what is on screen, show, search)
+src/cassetto/core/screenshot.py      cassetto_screenshot: the window's picture, only while the eye allows it
 src/cassetto/mcp.py                  `cassetto mcp`: the tools over MCP (each module adds its own: Module.tools)
 web/shared/agent-panel.js, .css      the panel, put by itself where each module page has room
 ```

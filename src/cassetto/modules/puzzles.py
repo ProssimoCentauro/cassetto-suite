@@ -25,14 +25,14 @@ import shutil
 import time
 from pathlib import Path
 
-from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
+from ..core.modules import Interface, MissingInterface, Module, Tool, schema, titled, with_suite_look
 from ..core.project import ProjectError
 from ..paths import PUZZLES_WEB
 
 CHART_VERSION = 2
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_CHART = 4 * 1024 * 1024
-NODE_KEYS = ("id", "kind", "title", "scene", "who", "when", "gid", "status")
+NODE_KEYS = ("id", "kind", "title", "scene", "who", "when", "gid", "status", "talk")
 
 # The artifact page loads these from CDNs; the desktop app has its own copies (works offline).
 PAGE_ASSETS = [
@@ -317,6 +317,19 @@ class PuzzlesModule(Module):
     def rename_person(self, old: str, new: str) -> dict:
         return self._relink("who", old, new, "rename_person")
 
+    def set_step_talk(self, cid: str, step: str, talk: str) -> dict:
+        """A step is (or no longer is) a line of dialogue: its talk, checked like an agent's edit."""
+        d = self._doc(cid)
+        if not any(isinstance(n, dict) and n.get("id") == step for n in d.get("nodes", [])):
+            raise ValueError(f"No step {step} in the chart {cid}.")
+        self._t_edit({"id": cid, "steps": [{"id": step, "talk": str(talk or "")}]})
+        self.ctx.core.settle(self.id, reason="talk", chart=cid, step=step)
+        return {"chart": cid, "step": step, "talk": str(talk or "")}
+
+    def rename_gid(self, old: str, new: str) -> dict:
+        """A game state id was renamed (Story): the steps that give or set it follow."""
+        return self._relink("gid", old, new, "rename_gid")
+
     def _relink(self, field: str, old: str, new: str, reason: str) -> dict:
         """Every step whose `field` (scene or who) is `old` gets `new`."""
         if not old or not new or old == new:
@@ -403,7 +416,8 @@ class PuzzlesModule(Module):
     def provides(self) -> list[Interface]:
         return [
             Interface("puzzles.charts", self.charts,
-                      "() -> {charts: [{id, name, act, nodes: [{id, kind, title, scene, who, when, gid, status}], edges: [{from, to}]}]}"),
+                      "() -> {charts: [{id, name, act, nodes: [{id, kind, title, scene, who, when, gid, status, talk}], edges: [{from, to}]}]}: "
+                      "talk is the line of dialogue a step is (\"conversation\" or \"conversation.node\", Story)."),
             Interface("puzzles.create_chart", self.create_chart,
                       "(name, act=1) -> id: a new chart with just its end goal, in that act."),
             Interface("puzzles.set_act", self.set_act,
@@ -414,6 +428,11 @@ class PuzzlesModule(Module):
                       "(old, new) -> {steps, charts}: the steps placed in scene `old` move to `new`."),
             Interface("puzzles.rename_person", self.rename_person,
                       "(old, new) -> {steps, charts}: the steps with character `old` (their Who) get `new`."),
+            Interface("puzzles.set_step_talk", self.set_step_talk,
+                      "(chart id, step id, talk) -> {chart, step, talk}: the step is that line of dialogue (\"conv\" or "
+                      "\"conv.node\"; '' none)."),
+            Interface("puzzles.rename_gid", self.rename_gid,
+                      "(old, new) -> {steps, charts}: the steps whose game id (gid) is `old` get `new`."),
             Interface("puzzles.add_to_world", self.add_to_world,
                       "(kind, value, name='', act='') -> {id, name, steps, charts}: adds the person or scene that steps name "
                       "but the world lacks (through Plastico), and points those steps at it."),
@@ -424,7 +443,7 @@ class PuzzlesModule(Module):
 
     # --- tools for AI agents ---
     STEP_KINDS = ("setup", "subgoal", "goal", "action", "item", "combo", "phase")
-    STEP_FIELDS = ("kind", "title", "scene", "who", "when", "gid", "status", "notes")
+    STEP_FIELDS = ("kind", "title", "scene", "who", "when", "gid", "status", "notes", "talk")
     STEP_STATUSES = ("idea", "written", "built")       # the page's: Idea, Written, In game
     MAX_TITLE = 200
 
@@ -489,7 +508,7 @@ class PuzzlesModule(Module):
         d = self._doc(a["id"])
         nodes = [n for n in d.get("nodes", []) if isinstance(n, dict)]
         if a.get("compact"):
-            nodes = [{k: n.get(k, "") for k in ("id", "kind", "title", "scene", "who", "when", "gid", "status") if n.get(k)} for n in nodes]
+            nodes = [{k: n.get(k, "") for k in ("id", "kind", "title", "scene", "who", "when", "gid", "status", "talk") if n.get(k)} for n in nodes]
         if a.get("scene"):
             keep = {n["id"] for n in nodes if n.get("scene") == a["scene"]}
             nodes = [n for n in nodes if n["id"] in keep]
@@ -533,6 +552,16 @@ class PuzzlesModule(Module):
                                                   f"the chart is in act {act}.")
         if "gid" in st and len(st["gid"]) > 80:
             raise ValueError("A step's gid (game id) can be up to 80 characters.")
+        if st.get("talk"):
+            if len(st["talk"]) > 100:
+                raise ValueError("A step's talk (conversation.node) can be up to 100 characters.")
+            try:
+                found = self.ctx.require("dialogue.node", st["talk"])
+            except MissingInterface:
+                found = True        # no Story module: kept as written
+            if not found:
+                raise ValueError(f"talk: {st['talk']} isn't a conversation or a line of one (conversation_list lists them; "
+                                 "write conversation or conversation.node).")
 
     def _t_edit(self, a: dict) -> dict:
         cid = a["id"]
@@ -572,7 +601,7 @@ class PuzzlesModule(Module):
                 if st.get("id") is not None and (not isinstance(st["id"], str) or not ID_RE.match(st["id"])):
                     raise ValueError(f"A step's id is letters, digits, _ or - (got {st['id']!r}).")
                 n = {"id": st.get("id") or "n" + secrets.token_hex(4), "kind": "action", "title": "New action", "scene": "",
-                     "who": "", "when": "", "gid": "", "status": "idea", "notes": ""}
+                     "who": "", "when": "", "gid": "", "status": "idea", "notes": "", "talk": ""}
                 nodes.append(n)
                 by[n["id"]] = n
                 made.append(n["id"])
@@ -723,7 +752,7 @@ class PuzzlesModule(Module):
         S = {"type": "string"}
         step = {"type": "object", "description": "A step: id (leave out for a new one; give an existing id to change it), kind ("
                 + "|".join(self.STEP_KINDS) + "), title, scene (a scene id of the world), who (a character id, or player), when "
-                "(a state id of the chart's act: only then), gid (the game id: flag set, or item id), status (idea|written|built), notes."}
+                "(a state id of the chart's act: only then), gid (the game id: flag set, or item id), status (idea|written|built), notes, talk (the line of dialogue the step is: \"conversation\" or \"conversation.node\", from conversation_list)."}
         link = {"type": "object", "description": "{from: step id, to: step id}: `to` needs `from` (arrows run from what a step "
                 "needs to what it opens, down to the end goal)."}
         act = {"type": ["integer", "string"], "description": "the act's number (1, 2…), an act of the world"}

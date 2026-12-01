@@ -22,7 +22,9 @@ PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
     "Cassetto is a game design suite; these tools read and change the project open in it (the world in Plastico, "
     "the puzzle charts, the characters). Call cassetto_project first. Change the project through these tools rather "
-    "than by editing its files: the person sees every change at once, and Plastico keeps the world's history.")
+    "than by editing its files: the person sees every change at once, and Plastico keeps the world's history. "
+    "When cassetto_project says the game is held (game.in_use: its editor has it open), don't change the game in any "
+    "way, with these tools or any other: ask the person whether they can close it, and wait until they say it is closed.")
 
 
 class Cassetto:
@@ -71,6 +73,16 @@ def _text(v) -> str:
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 
 
+def _content(res) -> list[dict]:
+    """A tool's result as MCP content: its text, and a picture (`_image`: {mime, data}) as an image block."""
+    if isinstance(res, dict) and isinstance(res.get("_image"), dict):
+        img, rest = res["_image"], {k: v for k, v in res.items() if k != "_image"}
+        if img.get("data") and img.get("mime"):
+            return [{"type": "text", "text": _text(rest)}, {"type": "image", "data": img["data"], "mimeType": img["mime"]}]
+        res = rest
+    return [{"type": "text", "text": _text(res)}]
+
+
 def handle(msg: dict, app: Cassetto) -> dict | None:
     """The answer to one message (None for a notification)."""
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
@@ -97,7 +109,7 @@ def handle(msg: dict, app: Cassetto) -> dict | None:
             res = app.call(name, args)
         except ToolError as e:
             return ok({"content": [{"type": "text", "text": str(e)}], "isError": True})
-        return ok({"content": [{"type": "text", "text": _text(res)}], "isError": False})
+        return ok({"content": _content(res), "isError": False})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Cassetto's MCP server doesn't do {method}."}}
 
 

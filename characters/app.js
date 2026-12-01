@@ -22,6 +22,7 @@
   function svgEl(tag, attrs) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); return e; }
   function icon(d, w = 1.4) { const s = svgEl('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }); s.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`; return s; }
   const IC = {
+    talk: 'M2.5 3.5h7v4.5h-4l-3 2.5zM8.5 10h2.5l2.5 2V6.5h-1.5',
     scene: 'M2 5.5 8 2.5l6 3v5l-6 3-6-3z M2 5.5l6 3 6-3M8 8.5v5',
     chart: 'M2.5 3h4v3h-4z M9.5 3h4v3h-4z M6 11h4v3H6z M4.5 6v2.5h7V6 M8 8.5V11',
     game: 'M2.5 5.5h11v6h-11z M5 8.5h2 M6 7.5v2 M10.5 8h.01 M11.8 9.2h.01',
@@ -302,7 +303,7 @@
       main.append(dz);
     }
     rail.append(cardWhere(c), cardSteps(c), cardGame(c));
-    if (EMB) rail.append(cardAssets(c));
+    if (EMB) rail.append(cardAssets(c), cardStory(c));
     rail.append(cardChecks(c));
     cols.append(main, rail); wrap.append(cols); box.append(wrap);
     watchToc(box);
@@ -597,6 +598,17 @@
       }, 'Start from what the game’s conversation already offers');
       s.append(imp);
     }
+    // with Story: the topics as the options of a conversation, to write what is said for each
+    if (EMB && (sh.topics || []).some((t) => t.text.trim())) {
+      const mk = btn('Make a conversation from these topics', 'btn small ghost add-row', () => {
+        const ts = sh.topics.filter((t) => t.text.trim());
+        CS.navigate('story', { new: { name: `${firstName(c.name) || c.id}: topics`, who: [c.id], nodes: [
+          { id: 'n1', kind: 'line', who: c.id, text: '', next: 'n2' },
+          { id: 'n2', kind: 'choice', options: [...ts.map((t) => ({ text: t.text, next: '' })), { text: 'Goodbye.', next: 'n3' }], notes: ts.filter((t) => t.notes.trim()).map((t) => `${t.text}: ${t.notes}`).join('\n') },
+          { id: 'n3', kind: 'end' }] } });
+      }, 'In Story: a greeting, then a choice with a topic in each option');
+      mk.prepend(icon(IC.plus)); s.append(mk);
+    }
     return s;
   }
   function secNotes(c) {
@@ -729,6 +741,27 @@
       const row = el('div', 'row-btns'); row.style.marginTop = '8px';
       row.append(btn('Their assets', 'btn small', () => CS.navigate('assets', { character: c.id, name: firstName(c.name) })));
       row.append(btn('Plan one…', 'btn small ghost', () => CS.navigate('assets', { plan: { links: [ref], name: `${firstName(c.name)}: ` } })));
+      k.append(row);
+    }).catch(() => k.remove());
+    return k;
+  }
+  /** What they say in Story's conversations: how much, where, a line or two; and a new conversation with them. */
+  function cardStory(c) {
+    const k = card('Conversations · Story', IC.talk); k.hidden = true;
+    CS.call('dialogue.lines', c.id).then((r) => {
+      k.hidden = false;
+      const cs = (r && r.conversations) || [];
+      k.querySelector('h3').append(el('em', '', String(cs.length)));
+      k.append(el('p', '', cs.length ? `${plural(r.lines, 'line')}, ${plural(r.words, 'word')}, in ${plural(cs.length, 'conversation')}.`
+        : `${firstName(c.name) || 'They'} say nothing in Story yet.`));
+      if (cs.length) {
+        const ul = el('div', 'rows'); ul.style.marginTop = '8px';
+        for (const x of cs.slice(0, 8)) { const b = btn(x.name, 'btn small ghost', () => CS.navigate('story', { conversation: x.id }), 'Open it in Story'); b.style.justifyContent = 'flex-start'; ul.append(b); }
+        k.append(ul);
+      }
+      for (const s of (r && r.sample) || []) { const q = el('p', 'help', `“${s.text}”`); q.style.fontStyle = 'italic'; k.append(q); }
+      const row = el('div', 'row-btns'); row.style.marginTop = '8px';
+      row.append(btn('New conversation…', 'btn small', () => CS.navigate('story', { new: { name: `${firstName(c.name) || c.id}`, who: [c.id] } }), `A conversation with ${firstName(c.name) || 'them'}, in Story`));
       k.append(row);
     }).catch(() => k.remove());
     return k;

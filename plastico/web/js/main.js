@@ -1011,6 +1011,7 @@ function sceneInspector(box, s) {
   // the puzzle charts here: the ones with steps in this scene, and the ones pinned to it
   box.append(chartsSection(s, ws));
   if (CS) box.append(assetsSection(s));
+  if (CS) box.append(talkSection(s));
   const notes = el('textarea'); notes.id = 'f-notes'; notes.value = s.notes; notes.placeholder = 'What happens here, what it is for, what is still open…';
   notes.addEventListener('input', () => edit((x) => { ws().notes = notes.value; }, { coalesce: 'notes:' + s.id, insp: false, view: false }));
   box.append(field('Notes', notes));
@@ -1174,6 +1175,30 @@ function assetsSection(s) {
     const row = el('div', 'row-btns');
     row.append(btn('Its assets', 'btn small', () => CS.navigate('assets', { scene: s.id, name: s.name }), 'Every asset of this scene, in Assets'));
     row.append(btn('Plan one…', 'btn small', () => CS.navigate('assets', { plan: { links: [`scene:${s.id}`] } }), 'An asset this scene will need'));
+    sec.append(row);
+  }).catch(() => { sec.remove(); });
+  return sec;
+}
+// in Cassetto, with Story: the conversations set in this scene (each opens in Story) and a new one here
+function talkSection(s) {
+  const sec = section('Conversations here'); sec.id = 'scene-talk-sec'; sec.hidden = true;
+  CS.call('dialogue.conversations').then((all) => {
+    const xs = (Array.isArray(all) ? all : []).filter((c) => c.scene === s.id);
+    sec.hidden = false;
+    sec.querySelector('h3').append(el('em', '', String(xs.length)));
+    const ul = el('ul', 'links charts'); ul.id = 'scene-talks';
+    for (const c of xs) {
+      const li = el('li', 'chart-here'), head = el('div', 'chart-head'), go = el('button', 'go'); go.type = 'button';
+      const when = c.when ? ` · ${c.when}` : '';
+      go.append(el('span', 't', c.name), el('span', 's', `${plural(c.lines, 'line')}${when}`));
+      go.title = `Open “${c.name}” in Story`;
+      go.addEventListener('click', () => CS.navigate('story', { conversation: c.id }));
+      head.append(go); li.append(head); ul.append(li);
+    }
+    if (xs.length) sec.append(ul);
+    else sec.append(el('span', 'none', 'None set here yet.'));
+    const row = el('div', 'row-btns');
+    row.append(btn('New conversation here…', 'btn small', () => CS.navigate('story', { new: { scene: s.id, act: s.act || '' } }), 'In Story, with the people the world has here'));
     sec.append(row);
   }).catch(() => { sec.remove(); });
   return sec;
@@ -1466,6 +1491,12 @@ function keyList() {
   dl.textContent = '';
   const seen = new Set();
   for (const c of (S.bundle.charts && S.bundle.charts.charts) || []) for (const n of c.nodes) if (n.gid && !seen.has(n.gid)) { seen.add(n.gid); const o = el('option'); o.value = n.gid; o.label = `${n.title} (${c.name})`; dl.append(o); }
+  // in Cassetto, with Story: the flags and items of the game state
+  for (const v of S.storyIds || []) if (!seen.has(v.id) && (v.kind === 'flag' || v.kind === 'item')) { seen.add(v.id); const o = el('option'); o.value = v.id; o.label = `${v.name || (v.kind === 'item' ? 'An item' : 'A flag')} (the game state)`; dl.append(o); }
+}
+function loadStoryIds() {
+  if (!CS) return;
+  CS.call('state.registry').then((r) => { S.storyIds = (r && r.vars) || []; keyList(); }).catch(() => { S.storyIds = null; });
 }
 
 /* ------------------------------------------------------------------ pictures */
@@ -2034,6 +2065,15 @@ window.addEventListener('focus', () => { if ($('#modal').hidden && !S.dirty && !
 if (CS) {
   const quiet = () => $('#modal').hidden && !S.dirty && !S.saving;
   CS.on('puzzles.changed', () => { if (quiet()) refresh(false); });
+  // Story: its game state's ids for the locks, its conversations in a scene's inspector, and where Play has the player
+  loadStoryIds();
+  // a line that gives a lock's key counts in "Where is the key?": the checks come again with the conversations
+  CS.on('story.changed', () => { loadStoryIds(); if (quiet()) refresh(false); else if (S.sel && S.sel.type === 'scene') renderInspector(); });
+  CS.on('story.sim', (ev) => {
+    if (S.play) return;                            // Plastico's own play test has the token
+    const at = ev && ev.data && ev.data.at;
+    view.setToken(at && S.M && S.M.scenes.has(at) ? at : null);
+  });
   CS.on('world.changed', (ev) => { if ((ev.source !== 'plastico' || (ev.data && (ev.data.by === 'suite' || ev.data.by === 'agent'))) && quiet()) refresh(false); });
   CS.on('activate', () => {
     if (S.fitOnShow) { S.fitOnShow = false; requestAnimationFrame(() => view.fit()); }

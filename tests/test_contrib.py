@@ -127,7 +127,7 @@ def test_contributing_skill_and_template_say_the_same():
     template = (ROOT / rules.TEMPLATE).read_text(encoding="utf-8")
     assert rules.template_sections(template) == [s for s, _ in rules.SECTIONS]
     names = [c["name"] for c in checks.load(ROOT)]
-    assert names == ["lint", "tests", "page model"]
+    assert names == ["lint", "tests", "page model", "story page"]
     for n in names:
         assert f"- [ ] {n}" in template
     assert "python -m cassetto.contrib.checks" in (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

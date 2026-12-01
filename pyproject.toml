@@ -1,6 +1,6 @@
 [project]
 name = "cassetto"
-version = "0.7.0.dev3"
+version = "0.8.0.dev1"
 description = "A desktop suite for designing narrative and point-and-click games: Plastico (the world), Puzzle Charts (the puzzles) and Characters, in one project, with an AI agent beside them (ACP and MCP)."
 readme = "README.md"
 license = "MIT"
@@ -56,3 +56,8 @@ run = ["uv", "run", "--group", "dev", "pytest", "tests", "plastico/tests", "-q",
 name = "page model"
 run = ["node", "--test", "tests/model.test.mjs"]
 cwd = "plastico"
+
+[[tool.cassetto.checks]]
+name = "story page"
+run = ["node", "--test", "tests/script.test.mjs"]
+cwd = "story"

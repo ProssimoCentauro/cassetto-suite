@@ -242,27 +242,35 @@ export function peopleAt(M, S, sel) {
 
 // --- locks ---
 
-/** Where the player gets what a lock needs: the lock's own "where", else a puzzle chart step that gives it. */
+/** Where the player gets what a lock needs: the lock's own "where", else a puzzle chart step that gives it, else a
+ *  conversation that does (charts.sources, from the host's dialogue: {id: [{scene, name}]}; its scene may be ''). */
 export function keySource(M, needs) {
   for (const c of (M.charts && M.charts.charts) || []) {
     for (const n of c.nodes) {
       if (n.gid && n.gid === needs && n.scene) return { scene: n.scene, chart: c.name, step: n.title, kind: n.kind };
     }
   }
-  return null;
+  const talk = ((M.charts && M.charts.sources) || {})[needs] || [];
+  const placed = talk.find((t) => M.scenes.has(t.scene));
+  const t = placed || talk[0];
+  return t ? { scene: placed ? t.scene : '', conv: t.name || '' } : null;
 }
 export function lockKeys(M) {
   const keys = new Map();
   for (const L of M.links.values()) {
     if (!L.lock || L.state === 'delete') continue;
     const k = L.lock.needs;
-    if (!keys.has(k)) keys.set(k, { needs: k, type: L.lock.type || 'item', links: [], where: '', whereFrom: '' });
+    if (!keys.has(k)) keys.set(k, { needs: k, type: L.lock.type || 'item', links: [], where: '', whereFrom: '', given: false });
     const K = keys.get(k);
     K.links.push(L);
     if (!K.where && L.lock.where && M.scenes.has(L.lock.where)) { K.where = L.lock.where; K.whereFrom = 'plan'; }
   }
   for (const K of keys.values()) {
-    if (!K.where) { const src = keySource(M, K.needs); if (src && M.scenes.has(src.scene)) { K.where = src.scene; K.whereFrom = `chart “${src.chart}”`; } }
+    if (!K.where) {
+      const src = keySource(M, K.needs);
+      if (src && M.scenes.has(src.scene)) { K.where = src.scene; K.whereFrom = src.chart != null ? `chart “${src.chart}”` : `conversation “${src.conv}”`; }
+      else if (src) { K.given = true; K.whereFrom = `conversation “${src.conv}”`; }     // given in a conversation set nowhere in particular
+    }
   }
   return [...keys.values()].sort((a, b) => a.needs.localeCompare(b.needs));
 }
@@ -380,7 +388,7 @@ export function checks(M) {
     else if (!outs.length) add('warn', 'Dead end', `${S.name} has no way out.`, [S.id]);
   }
   for (const K of lockKeys(M)) {
-    if (!K.where) add('warn', 'Where is the key?', `The way${K.links.length > 1 ? 's' : ''} from ${listNames(K.links.map((l) => `${nm(M, l.from)} to ${nm(M, l.to)}`))} need${K.links.length > 1 ? '' : 's'} ${K.needs}, but nothing says where the player gets it. Set it on the lock, or give it a step in a puzzle chart.`, [], K.links.map((l) => l.id));
+    if (!K.where && !K.given) add('warn', 'Where is the key?', `The way${K.links.length > 1 ? 's' : ''} from ${listNames(K.links.map((l) => `${nm(M, l.from)} to ${nm(M, l.to)}`))} need${K.links.length > 1 ? '' : 's'} ${K.needs}, but nothing says where the player gets it. Set it on the lock, give it a step in a puzzle chart, or a line that gives it.`, [], K.links.map((l) => l.id));
   }
   // states: a scene nobody can enter in the states it is open in (each scene in its act's states)
   const sts = (S) => statesOf(M, S.act);

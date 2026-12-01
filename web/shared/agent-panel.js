@@ -303,17 +303,26 @@
 
   function contextOn() { return ui().context !== false; }
   function toggleContext() { setUi({ context: !contextOn() }); renderContext(); }
+  // The eye: on, each message says where you are in Cassetto, and the agent may take a picture of Cassetto's window
+  // (cassetto_screenshot) when it needs to see it; the server is told, since the tool asks it.
+  function share(on) {
+    if (A.shared === on) return;
+    A.shared = on;
+    C.api('POST', '/api/agent/share', { on }).catch(() => { A.shared = null; });
+  }
   async function renderContext() {
     if (!A.ctxChip) return;
     const on = contextOn();
+    share(on);
     A.ctxChip.setAttribute('aria-pressed', String(on));
-    A.ctxChip.replaceChildren(svg(on ? I.eye : I.noeye), el('span', '', on ? screenLabel() : 'Not sending what is on screen'));
-    A.ctxChip.title = on ? `Goes with your message: ${screenLabel()}. Click to stop sending it.` : 'Click to send what is on screen with your messages';
+    A.ctxChip.replaceChildren(svg(on ? I.eye : I.noeye), el('span', '', on ? screenLabel() : 'The agent can’t see your screen'));
+    A.ctxChip.title = on ? `The agent sees your screen: your message says where you are (${screenLabel()}), and it can take a picture of Cassetto’s window when it needs to (you see the picture here). Click to stop.`
+      : 'Click to let the agent see your screen: where you are in Cassetto, and a picture of its window when it needs one';
   }
   function screenLabel() {
     const said = C.screenLabel && C.screenLabel();      // what the server sends with a message, in the panel's words
     if (said) return said;
-    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters', assets: 'Assets' };
+    const names = { plastico: 'Plastico', puzzles: 'Puzzle Charts', characters: 'Characters', assets: 'Assets', story: 'Story' };
     const bits = [names[mod()] || mod() || 'Cassetto'];
     const act = C.act && C.act();
     if (act && act !== 'all') bits.push(`Act ${act}`);
@@ -591,10 +600,18 @@
         n.append(ul); return n;
       }
       case 'permission': return drawPermission(it);
+      case 'hold': return drawHold(it);
       case 'contrib': return drawContrib(it);
       case 'publish': return drawPublish(it);
       case 'try': return drawTry(it);
       case 'notice': return el('div', `ag-item ag-notice ${it.level || ''}`, it.text);
+      case 'screen': {         // a picture of Cassetto's window the agent took (cassetto_screenshot): what it saw
+        const n = el('figure', 'ag-item ag-shot');
+        const cap = el('figcaption'); cap.append(svg(I.eye), el('span', '', `The agent looked at your screen${it.label ? `: ${it.label}` : ''}`));
+        const im = el('img'); im.src = thumbUrl(it.path); im.alt = 'What the agent saw'; im.loading = 'lazy';
+        im.title = 'Click to see it bigger'; im.addEventListener('click', () => n.classList.toggle('big'));
+        n.append(cap, im); return n;
+      }
       default: return el('div', 'ag-item');
     }
   }
@@ -665,6 +682,22 @@
     return shown;
   }
 
+  // The game's editor has the game open and the agent tried to change it: Cassetto said no (or stopped it) and asks
+  // the person to close the editor; "It's closed" checks it is, then the agent goes on.
+  function drawHold(it) {
+    const n = el('div', `ag-item ag-perm ag-hold ${it.state === 'pending' ? 'pending' : 'done'}`);
+    const head = el('div', 'ag-perm-head');
+    head.append(svg(I.bad), el('span', '', `${it.why}. Close it to let the agent change the game.`));
+    n.append(head, el('div', 'ag-sub', it.how === 'stopped'
+      ? `Cassetto stopped the agent: it started changing ${it.what} without asking (its mode doesn’t ask), which the open editor may write over; check that file once it’s closed. Save your work there and close it, then go on.`
+      : `Cassetto said no to the agent: it was going to change ${it.what}, which the open editor would write over. Save your work there and close it, then go on.`));
+    if (it.state === 'pending') {
+      const row = el('div', 'ag-btns');
+      row.append(button('It’s closed: go on', 'ag-btn primary', async () => { await call('hold/resume', { item: it.id }); poll(); }));
+      n.append(row);
+    } else n.append(el('div', 'ag-sub', 'Closed: the agent went on.'));
+    return n;
+  }
   function drawPermission(it) {
     const n = el('div', `ag-item ag-perm ${it.state}`);
     const head = el('div', 'ag-perm-head');
@@ -820,6 +853,7 @@
   function take(r) {
     if (r.reset) {
       A.items.clear(); A.nodes.clear(); A.list.replaceChildren(); A.stick = true;
+      A.shared = null; renderContext();          // a server started again doesn't know the eye's state: say it again
     }
     const statusBefore = A.meta && A.meta.status;
     A.seq = r.seq; A.epoch = r.epoch; A.meta = r.meta;
@@ -1058,7 +1092,7 @@
       const so = el('section', 'ag-sec');
       const ctx = el('label', 'ag-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = S.context !== false;
       cb.addEventListener('change', () => { S.context = cb.checked; setUi({ context: cb.checked }); renderContext(); });
-      ctx.append(cb, el('span', '', 'Send what is on screen with each message (the module, the act, what is picked)'));
+      ctx.append(cb, el('span', '', 'Let the agent see your screen: each message says where you are (the module, the act, what is picked), and the agent can take a picture of Cassetto’s window when it needs one (only Cassetto, never the rest of your desktop)'));
       so.append(ctx, el('p', 'ag-sub', `Kept in ${short(st.file)}.`));
       body.append(so);
 
