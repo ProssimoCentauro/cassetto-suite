@@ -19,6 +19,8 @@ import time
 import uuid
 from pathlib import Path
 
+from plastico.files import save_file
+
 from .. import __version__
 from ..paths import config_dir
 
@@ -39,9 +41,7 @@ MIGRATIONS: dict[int, callable] = {}
 
 def _write_json(path: Path, data: dict | list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    save_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
 
 
 def is_project(path: Path) -> bool:

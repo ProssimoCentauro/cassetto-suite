@@ -7,6 +7,7 @@ import json
 import math
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import unicodedata
 
 import plastico as _pkg
 from .connectors.godot_files import pascal
+from .files import save_file
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 HISTORY_KEEP = 60
@@ -398,9 +400,11 @@ def exists(wid: str, root: Path | None = None) -> bool:
 
 def _write(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    save_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+
+
+# a save checks the version, then writes: no other save in between, even while it waits for the file
+_saving = threading.Lock()
 
 
 def save(world: dict, base_rev: int | None = None, root: Path | None = None) -> dict:
@@ -408,22 +412,23 @@ def save(world: dict, base_rev: int | None = None, root: Path | None = None) -> 
     root = _root(root)
     world = normalize(world)
     path = world_path(world["id"], root)
-    if path.exists():
-        current = json.loads(path.read_text(encoding="utf-8"))
-        if base_rev is not None and int(current.get("rev", 0)) != int(base_rev):
-            raise Conflict(normalize(current))
-        hist = root / ".history" / world["id"]
-        hist.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        shutil.copy2(path, hist / f"{stamp}-r{current.get('rev', 0)}.json")
-        old = history_files(world["id"], root)
-        for f in old[:-HISTORY_KEEP]:
-            f.unlink(missing_ok=True)
-        world["rev"] = int(current.get("rev", 0)) + 1
-    else:
-        world["rev"] = 1
-    world["updated"] = int(time.time() * 1000)
-    _write(path, world)
+    with _saving:
+        if path.exists():
+            current = json.loads(path.read_text(encoding="utf-8"))
+            if base_rev is not None and int(current.get("rev", 0)) != int(base_rev):
+                raise Conflict(normalize(current))
+            hist = root / ".history" / world["id"]
+            hist.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            shutil.copy2(path, hist / f"{stamp}-r{current.get('rev', 0)}.json")
+            old = history_files(world["id"], root)
+            for f in old[:-HISTORY_KEEP]:
+                f.unlink(missing_ok=True)
+            world["rev"] = int(current.get("rev", 0)) + 1
+        else:
+            world["rev"] = 1
+        world["updated"] = int(time.time() * 1000)
+        _write(path, world)
     return world
 
 

@@ -34,6 +34,8 @@ import shutil
 import time
 from pathlib import Path
 
+from plastico.files import save_file
+
 from ..core.modules import Interface, MissingInterface, Module, Tool, schema, titled, with_suite_look
 from ..paths import CHARACTERS_WEB
 
@@ -201,9 +203,7 @@ class CharactersModule(Module):
         if len(raw) > MAX_SHEET:
             raise ValueError("That sheet is too big to save.")
         f = self._file(cid)
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(raw, encoding="utf-8")
-        tmp.replace(f)
+        save_file(f, raw)
         return d
 
     def _trash(self) -> Path:

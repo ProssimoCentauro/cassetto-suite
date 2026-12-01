@@ -42,6 +42,8 @@ import threading
 import time
 from pathlib import Path
 
+from plastico.files import save_file
+
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..integrations import game as game_link
 from ..paths import ASSETS_WEB
@@ -255,9 +257,7 @@ class AssetsModule(Module):
         raw = json.dumps({"v": META_VERSION, "files": files, "planned": d["planned"]}, ensure_ascii=False, indent=1) + "\n"
         if len(raw) > MAX_META:
             raise ValueError("What is written about the assets is too big to save.")
-        tmp = self.meta_file.with_name("assets.json.tmp")
-        tmp.write_text(raw, encoding="utf-8")
-        tmp.replace(self.meta_file)
+        save_file(self.meta_file, raw)
 
     # --- the game ---
     def _game(self):

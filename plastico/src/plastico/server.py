@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import WEB, WORLDS, apply, connectors, link, pictures, smoke, store
 from .connectors.godot_files import is_godot_project
+from .files import FileBusy
 
 PORT = 8766
 _scan_lock = threading.Lock()
@@ -308,6 +309,8 @@ def handle(h, method: str, path: str, q: dict):
         return h._err(400, str(e))
     except FileNotFoundError as e:
         return h._err(404, str(e))
+    except FileBusy as e:
+        return h._err(503, str(e))
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         return h._err(500, f"{type(e).__name__}: {e}")

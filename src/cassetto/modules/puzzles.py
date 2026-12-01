@@ -25,6 +25,8 @@ import shutil
 import time
 from pathlib import Path
 
+from plastico.files import save_file
+
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..core.project import ProjectError
 from ..paths import PUZZLES_WEB
@@ -212,9 +214,7 @@ class PuzzlesModule(Module):
         if len(raw) > MAX_CHART:
             raise ValueError("that chart is too big to save")
         f = self._file(cid)
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(raw, encoding="utf-8")
-        tmp.replace(f)
+        save_file(f, raw)
 
     def remove(self, cid: str) -> None:
         f = self._file(cid)

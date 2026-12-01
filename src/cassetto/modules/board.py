@@ -26,6 +26,8 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from plastico.files import save_file
+
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..paths import BOARD_WEB
 
@@ -204,9 +206,7 @@ class BoardModule(Module):
     def _save(self, d: dict) -> None:
         raw = (json.dumps(d, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.file.with_name(self.file.name + ".tmp")
-        tmp.write_bytes(raw)
-        tmp.replace(self.file)
+        save_file(self.file, raw)
         self._raw, self._doc, self._notes = raw, d, []
 
     def edit(self, text: str, change: Callable[[dict], object]):
