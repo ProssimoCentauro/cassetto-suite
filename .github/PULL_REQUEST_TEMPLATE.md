@@ -20,5 +20,6 @@ One pull request, one change. The rules are in CONTRIBUTING.md. Cassetto's /cont
 - [ ] lint
 - [ ] tests
 - [ ] page model
+- [ ] story page
 - [ ] One change, on a contrib/ branch, with Conventional Commits
 - [ ] The diff was scanned for secrets and personal files

@@ -4,6 +4,9 @@ MCP servers it is given (Cassetto's), so the tests go through the whole way an a
 What it does with a message:
   "hello …"   streams a short answer (a thought, then the text in pieces)
   "edit"      asks permission for a tool call; allowed, it makes a scene through Cassetto's MCP server
+  "write <path>"   edits a file as an agent's own Edit tool does: asks first; allowed, writes "changed" into it
+  "write! <path>"  the same without asking (a mode that never asks): says it runs, writes a moment later unless cancelled
+  "noted?"   says whether a [Cassetto note: …] came with the message
   "plan"      sends a plan of three steps
   "slow"      keeps working until it is cancelled
   "tools"     lists the MCP tools it got, in its answer
@@ -117,6 +120,40 @@ def prompt(mid, p):
         else:
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"})
             say(sid, "All right, I left it." if out.get("outcome") == "selected" else "Cancelled.", msg)
+    elif last.startswith("write ") or last.startswith("write! "):
+        path, asks = last.split(" ", 1)[1].strip(), last.startswith("write ")
+        tid = f"w{s['turns']}"
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": tid, "title": f"Edit {path}", "kind": "edit", "status": "pending",
+                     "locations": [{"path": path}], "rawInput": {"file_path": path, "old_string": "a", "new_string": "b"}})
+        ok = True
+        if asks:
+            r = ask("session/request_permission", {"sessionId": sid, "toolCall": {"toolCallId": tid, "title": f"Edit {path}", "kind": "edit",
+                                                    "locations": [{"path": path}], "rawInput": {"file_path": path}},
+                                                    "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                                                                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
+            out = (r or {}).get("outcome") or {}
+            ok = out.get("outcome") == "selected" and out.get("optionId") == "yes"
+        else:
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tid, "status": "in_progress"})
+            for _ in range(10):
+                if sid in cancelled:
+                    break
+                time.sleep(0.05)
+            ok = sid not in cancelled
+        if ok:
+            with open(os.path.join(s["cwd"], path), "w", encoding="utf-8") as f:
+                f.write("changed")
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tid, "status": "completed"})
+            say(sid, "Wrote it.", msg)
+        else:
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tid, "status": "failed"})
+            if sid in cancelled:
+                cancelled.discard(sid)
+                stop = "cancelled"
+            else:
+                say(sid, "Refused, so I stopped.", msg)
+    elif last == "noted?":
+        say(sid, "noted=" + str("[Cassetto note:" in text), msg)
     elif last == "plan":
         update(sid, {"sessionUpdate": "plan", "entries": [{"content": c, "priority": "medium", "status": st} for c, st in
                                                            (("Read the world", "completed"), ("Add the scene", "in_progress"),

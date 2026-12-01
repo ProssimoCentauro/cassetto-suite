@@ -25,6 +25,7 @@ name in the top bar and "(test)" in the window title.
 | **0.7 test, files for the agent** (`0.7.0.dev2`) | committed on `contrib/feat/agent-attachments` (`e2d7293`), pull request #14 to `main`, not merged yet; backed up | The agent panel's paperclip: photos, videos or any file go with a message (the system's own picker, several at once, linked where they are; or dropped on the box, pasted, or picked in a browser, then kept in Cassetto's cache). A photo goes as an image to an agent that takes images, anything else as a link; they show as chips under the message, a photo with its thumbnail, and again when the conversation loads. Visual fixes in the panel: the message box no longer opens cut to a sliver; underscores in paths and ids aren't italics any more; thin scrollbars without arrow buttons; the working line says what kind of thing runs instead of repeating the tool line above it, with round dots; the eye chip says everything that goes with a message (module, act, states, what is picked), as the message shows it; Assets is named (it was "assets") and has its examples; a settings icon that doesn't look like the theme's sun; home folders written ~ in tool lines. |
 | **0.7 test, retro themes** (`0.7.0.dev3`) | committed on `contrib/feat/retro-themes` (from `main` after PR #14), pull request to `main`, not merged yet; backed up | Nine retro themes for the whole suite (shell, every module, Plastico's 3D view), from the designs picked on the canvas: Cartridge (8-bit console), Pocket LCD, Quest menu (16-bit RPG), Neon arcade, Tape deck, Beige desktop (90s), One-bit, Homepage ’98, Phosphor (terminal). A section of their own in Settings, **Retro themes** (also from the theme menu in the top bar: Retro themes…), with cards that show each theme's colours and font, and three options: retro fonts (off keeps the colours and shapes with the usual fonts), screen effects (scanlines, glow, the LCD's dots, dither) and Phosphor's colour (amber, green, white). Appearance says when a retro theme is on and links there; the "next theme" key cycles the four usual themes. The fonts are kept in the app (OFL, `web/shared/fonts/RETRO-FONTS-OFL.txt`), so it works offline. |
 | **Board** (no version number of its own yet) | committed on `contrib/feat/production-board` (`386b390`, `40bc974`), pull request #16 to `main`, not merged yet | A fifth module, **Board** (module id `production`): the work to do on the game as cards in columns, linked to scenes, characters, charts and assets, with filters, undo, an archive and agent tools. `40bc974` fixes a board file damaged between the page's two reads, which failed the browser test now and then. Known, not part of it: on Windows some older tests still fail now and then (saves while a file is being read, refused requests, the relations map), also on `main` for the first two. |
+| **0.8 test, Story** (`0.8.0.dev1`) | committed `1a015d4` on `contrib/feat/story-module-v08`, pull request #18 to `main` | A sixth module, **Story**: conversations as a graph of lines, choices, hubs, jumps and ends (keyboard first), with conditions and effects in Cassetto's own small language (`core/expr.py` and `web/shared/expr.js`, the same rules and words, kept so by a parity test); the same conversation as a screenplay, edited both ways; the game state (flags, items, variables) with who sets and reads each id across lines, locks, steps and the game, its checks, renames that reach every module; Play, the whole game played through (walk, talk, choose, do steps, change the state, back, restart) with Plastico and Puzzle Charts showing it; journeys, kept runs replayed after every change. A puzzle step can be a line of dialogue; Plastico lists a scene's conversations and offers the game state's ids for a lock; Characters shows a character's lines and makes a conversation from their topics; the tree has a Conversations branch; agents get the state, conversation, check, simulate and journey tools. A linked game's own dialogue files come in as conversations (Dialogue Manager, Dialogic, Yarn, Ink, JSON dialogue graphs, a framework's own through its connector), with a branch node for if/else. Arrange lays conversations out in layers (ELK, Puzzle Charts' copy), imported ones on first open; Plastico's "Where is the key?" counts a line that gives the key (Python and page alike); the agent's core tools know Story; the eye above the agent panel lets the agent take a picture of Cassetto's window (`cassetto_screenshot`: Qt's own grab, or the shell drawn with the vendored modern-screenshot 4.7.0, MIT). While the game's editor has the game open, the agent is told to ask before changing the game, and a change it tries anyway is refused or its turn stopped, with a card in the panel (`core/agent/game_guard.py`, the connector's `in_use`). Story's **Auto-arrange** toggle: conversations read left to right, laid out as they are read after every change (routed links, options in order, loops back as "↩" tags), kept per conversation. |
 
 Nothing in 0.2 test changes the project files' format: a project used with it still opens in 0.1.
 0.3 test adds a `characters/` folder to a project (and `characters` to its manifest). An older Cassetto
@@ -37,6 +38,10 @@ restore the project from its safe copy.
 Cassetto ignores both. It changes no other file's format.
 Board adds a `production/` folder to a project (`board.json`) and `production` to its manifest. It changes no other
 file's format.
+0.8 test adds a `story/` folder to a project (`state.json`, `conversations/`, `journeys/`) and `story` to its manifest;
+an older Cassetto ignores both. Puzzle Charts' steps can carry a `talk` field, which an older Cassetto drops when
+it saves that chart. A conversation imported from the game has a `source` ({file, format, hash, titles, waiting, at, laid: false until the page lays it out}).
+It changes no other file's format.
 
 ## Safe copies
 
@@ -90,6 +95,18 @@ In `~/Desktop/Projects/archive/cassetto-backups/` (listed in `../archive/README.
 - `2026-11-30_v0.7-dev2_before-retro-themes/`
   - `app/`: 0.7 test as committed (`4eae586`, 0.7.0.dev2, clean on `contrib/feat/agent-attachments`, with its `.git`),
     before the retro themes. No project copy: the themes change no project file (they are kept in the app's own storage).
+- `2026-12-01_v0.7-dev3_before-story/`
+  - `app/`: 0.7 test as committed (`e11c899`, 0.7.0.dev3, merged to `main` as PR #15, with its `.git`), before Story.
+    No project copy: Story was built and tried only in temporary projects.
+- `2026-12-01_v0.8-dev1_story-before-import/`
+  - `app/`: 0.8 test with Story finished (0.8.0.dev1, uncommitted on `contrib/feat/story-module`, with its `.git`), taken
+    early in the import from the game's dialogue files (the readers and the branch kind had begun). No project copy.
+- `2026-12-01_v0.8-dev1_story-import-done/`
+  - `app/`: 0.8 test with Story and the dialogue import done (0.8.0.dev1, uncommitted, with its `.git`), before the
+    follow-ups (the key check counting dialogue, Story in the agent tools, the layered Arrange, the agent's screenshot).
+- `2026-12-01_v0.8-dev1_before-godot-guard-autoarrange/`
+  - `app/`: the same with those follow-ups and the agent's screenshot done, before the agent's guard while the game's
+    editor has it open and Story's auto-arrange.
 
 **To go back:** quit Cassetto, then either run the old copy in place
 (`cd …/app && uv run cassetto`) or copy `app/` over this folder (keep `.venv` out of it; `uv`

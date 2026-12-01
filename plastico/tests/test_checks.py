@@ -41,6 +41,11 @@ CASES = [
      "game": {"scenes": {"a": {"exists": True, "people": {"any": ["bo"]}}, "b": {"exists": True}},
               "exits": [{"from": "a", "to": "b", "via": "exit", "hotspot": "door", "phases": None}, {"from": "b", "to": "", "via": "exit", "hotspot": "hole", "name": "Hole"}],
               "problems": [{"level": "error", "scene": "a", "text": "a.gd:3 goes to x.tscn, which isn't in the project."}]}, "charts": None},
+    # a key a conversation gives: in a scene (it is where the key is: behind its own lock here), or anywhere (no warning)
+    {"world": _world([("a",), ("b",), ("k",)], [("a", "b", {"needs": "key", "type": "item", "where": ""}), ("b", "k"), ("k", "a")], start="a"),
+     "game": None, "charts": {"charts": [], "sources": {"key": [{"scene": "k", "conv": "c", "name": "Kim at the kiosk", "node": "n2"}]}}},
+    {"world": _world([("a",), ("b",)], [("a", "b", {"needs": "gem", "type": "item", "where": ""}), ("b", "a")], start="a"), "game": None,
+     "charts": {"charts": [], "sources": {"gem": [{"scene": "", "conv": "c", "name": "Anyone", "node": "n1"}]}}},
 ]
 
 
@@ -52,6 +57,8 @@ def test_checks_find_what_they_should():
     assert {"Not there then", "Chart place missing"} <= heads[3]
     assert "Hub" in heads[4]
     assert {"In the game", "Leads nowhere yet"} <= heads[5]
+    assert "Key behind its own lock" in heads[6] and "Where is the key?" not in heads[6]
+    assert "Where is the key?" not in heads[7]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node isn't installed")

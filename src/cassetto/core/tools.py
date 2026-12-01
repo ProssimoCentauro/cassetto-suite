@@ -6,14 +6,18 @@ from .. import __version__
 from ..integrations import game as game_link
 from .modules import Core, NoProject, Tool, schema, titled
 
-MODULE_IDS = ("plastico", "puzzles", "characters", "assets", "production")
+MODULE_IDS = ("plastico", "puzzles", "characters", "assets", "production", "story")
 
 GUIDE = (
     "Cassetto holds a game's design in one project: Plastico has the world (acts, scenes as blocks, ways between "
     "them, groups of states such as the weather, or before and after an event, who is where), Puzzle Charts the puzzle dependency charts (steps "
     "that need other steps, down to an end goal), Characters the cast (a sheet each, relations), Assets every file the game is made of (pictures, models, sound, "
-    "scenes, code; what uses what, status, licences, planned assets) and the project's own library, Board (module id production) the work to do on the game, as cards in columns. The modules share "
-    "ids: a step's scene is a world scene id, its who a character id, its when a state id. Change the project through "
+    "scenes, code; what uses what, status, licences, planned assets) and the project's own library, Board (module id production) "
+    "the work to do on the game, as cards in columns, Story the conversations "
+    "(graphs of lines, choices and branches, with conditions and effects in Cassetto's language) and the game state (every "
+    "flag, item and variable, with what sets and reads it). The modules share "
+    "ids: a step's scene is a world scene id, its who a character id, its when a state id, its talk a conversation's line, "
+    "a lock's key an id of the game state. Change the project through "
     "these tools, not by editing its files: the pages show every change at once and keep their history. A project can be "
     "linked to a game: a connector reads it (cassetto_project says which, and what it can and can't do with it), "
     "world_build writes the plan into it where the connector knows how, and other tools (an engine's own MCP server) "
@@ -42,6 +46,10 @@ def core_tools(core: Core) -> list[Tool]:
                     "version": __version__}
         st = core.state()
         g = game_link.status(core)
+        held = game_link.in_use(core) if g.get("linked") else ""
+        if held:      # the game's editor has it: ask before changing the game (game_guard says the same in the panel)
+            g = {**g, "in_use": held, "in_use_note": "Don't change the game in any way while this is so (Cassetto's tools, "
+                 "your own files or commands, another MCP server): ask the person whether they can close it, and wait."}
         return {"open": True, "version": __version__, "guide": GUIDE, "project": p.info(),
                 "modules": [{"id": m["id"], "title": m["title"], "summary": m["summary"]} for m in st["modules"]],
                 "game": g if g.get("linked") else None,
@@ -62,7 +70,8 @@ def core_tools(core: Core) -> list[Tool]:
             raise ValueError(f"No module {mod} in this project.")
         cat = core.optional("world.catalog") or {}
         scenes = {h["id"] for h in cat.get("hierarchy") or []}
-        target = {k: a[k] for k in ("scene", "chart", "step", "character", "who", "area", "asset", "kind", "card") if a.get(k)}
+        target = {k: a[k] for k in ("scene", "chart", "step", "character", "who", "area", "asset", "kind", "card",
+                                    "conversation", "node", "var") if a.get(k)}
         if "asset" in target and not _asset_there(core, target["asset"]):
             raise ValueError(f"No asset {target['asset']} (assets_list lists them).")
         if "kind" in target and target["kind"] not in {k for k, _, _ in (core.optional("assets.summary") or {}).get("kinds", [])}:
@@ -92,6 +101,15 @@ def core_tools(core: Core) -> list[Tool]:
         for k in ("character", "who"):
             if k in target and target[k] not in people:
                 raise ValueError(f"No character {target[k]} (cast_list lists them).")
+        if "conversation" in target or "node" in target:
+            if "conversation" not in target:
+                raise ValueError("A node is shown in its conversation: give conversation too.")
+            conv = core.optional("dialogue.node", target["conversation"] + (f".{target['node']}" if target.get("node") else ""))
+            if conv is None:
+                raise ValueError(f"No {'node ' + target['node'] + ' in ' if target.get('node') else ''}conversation "
+                                 f"{target['conversation']} (conversation_list lists them).")
+        if "var" in target and not any(v["id"] == target["var"] for v in (core.optional("state.registry") or {}).get("vars", [])):
+            raise ValueError(f"No {target['var']} in the game state (state_list lists it).")
         act, states = a.get("act"), a.get("states")
         if act is not None:
             act = str(act)
@@ -111,12 +129,13 @@ def core_tools(core: Core) -> list[Tool]:
         unused |= {"character"} & set(target) if mod != "characters" else set()
         unused |= {"asset", "kind"} & set(target) if mod != "assets" else set()
         unused |= {"card"} & set(target) if mod != "production" else set()
+        unused |= {"conversation", "node", "var"} & set(target) if mod != "story" else set()
         if mod == "assets":
             unused -= {"scene", "character"}      # Assets shows a scene's or a character's assets too
         if unused:
             raise ValueError(f"{mod} doesn't show {', '.join(sorted(unused))}: scene, area and way are Plastico's, chart, "
                              "step and who Puzzle Charts', character Characters', card production's (Board), asset and kind "
-                             "Assets' (which also shows a scene's or character's assets).")
+                             "Assets' (which also shows a scene's or character's assets), conversation, node and var Story's.")
         core.events.publish("agent.show", "agent", module=mod, target=target,
                             **({"act": act} if act is not None else {}), **({"states": states} if states else {}))
         return {"shown": mod, "target": target, **({"act": act} if act is not None else {}), **({"states": states} if states else {})}
@@ -151,6 +170,12 @@ def core_tools(core: Core) -> list[Tool]:
             hit("chart", f"{c['name']} ({c['id']})", chart=c["id"])
             for n in c["nodes"]:
                 hit("step", " ".join(x for x in (n.get("title"), n.get("gid"), n.get("id")) if x), chart=c["id"], step=n["id"])
+        for c in core.optional("dialogue.conversations") or []:
+            hit("conversation", f"{c['name']} ({c['id']})", conversation=c["id"])
+        for x in core.optional("dialogue.texts") or []:
+            hit("line", f"{x['who'] + ': ' if x['who'] else ''}{x['text']}", conversation=x["conv"], node=x["node"])
+        for v in (core.optional("state.registry") or {}).get("vars", []):
+            hit("game state", " ".join(x for x in (v["id"], v.get("name"), v.get("notes")) if x), var=v["id"], var_kind=v["kind"])
         for c in (core.optional("characters.cast") or {}).get("characters", []):
             hit("character", " ".join(x for x in (c["name"], c["id"], c.get("role"), c.get("logline"), " ".join(c.get("tags") or [])) if x),
                 character=c["id"])
@@ -170,13 +195,17 @@ def core_tools(core: Core) -> list[Tool]:
              "scene, chart or character picked.", schema(), on_screen, read_only=True),
         Tool("cassetto_show", "Shows the person something in Cassetto: a scene, an area or a way ({from, to}) in Plastico, "
              "a chart (and a step in it, or a character's steps highlighted with `who`) in Puzzle Charts, a character's "
-             "sheet in Characters, an asset (its key) or a kind of assets, or a scene's or character's assets, in Assets, a card in Board (module production); act and states ({group: state}) put every module in that act and those states. "
+             "sheet in Characters, an asset (its key) or a kind of assets, or a scene's or character's assets, in Assets, a "
+             "card in Board (module production), a conversation (and a node in it) or an id of the game state (var) in Story; "
+             "act and states ({group: state}) put every module in that act and those states. "
              "What isn't in the project is refused, not shown.",
              schema({"module": {"type": "string", "enum": list(MODULE_IDS)}, "scene": S, "area": S,
                      "way": {"type": "object", "description": "{from: scene id, to: scene id}"}, "chart": S, "step": S,
-                     "character": S, "who": S, "asset": S, "kind": S, "card": S, "act": S, "states": {"type": "object"}}, ("module",)), show, read_only=True),
+                     "character": S, "who": S, "asset": S, "kind": S, "card": S, "conversation": S, "node": S, "var": S,
+                     "act": S, "states": {"type": "object"}}, ("module",)), show, read_only=True),
         Tool("cassetto_search", "Searches the whole project: scenes (names, ids, notes), acts, states, charts, puzzle steps "
-             "(titles, game ids), characters (names, roles, loglines, tags), assets (paths, tags, notes, authors), the board's cards. Every word must be there.",
+             "(titles, game ids), characters (names, roles, loglines, tags), assets (paths, tags, notes, authors), the board's "
+             "cards, conversations and their lines and options, the game state's ids (names, notes). Every word must be there.",
              schema({"query": S, "limit": {"type": "integer"}}, ("query",)), search, read_only=True),
-    ], {"cassetto_project": ("Read the project", ""), "cassetto_on_screen": ("Looked at your screen", ""),
+    ], {"cassetto_project": ("Read the project", ""), "cassetto_on_screen": ("Checked where you are", ""),
         "cassetto_show": ("Showed you", ""), "cassetto_search": ("Searched the project", "query")})

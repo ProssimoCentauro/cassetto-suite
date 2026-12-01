@@ -15,6 +15,7 @@ datas = [
     (str(ROOT / "characters"), "characters"),
     (str(ROOT / "assets"), "assets"),
     (str(ROOT / "board"), "board"),
+    *[(str(ROOT / "story" / f), "story") for f in ("index.html", "app.js", "app.css", "script.js")],
     (str(ROOT / "LICENSE"), "."),
     # /contribute's rules and workflow, for when a contribution's worktree doesn't have them (cassetto.contrib.rules)
     (str(ROOT / "CONTRIBUTING.md"), "."),
@@ -26,7 +27,7 @@ a = Analysis(
     [str(ROOT / "packaging" / "cassetto_main.py")],
     pathex=[str(ROOT / "src"), str(ROOT / "plastico" / "src")],
     datas=datas,
-    hiddenimports=["cassetto.modules.plastico", "cassetto.modules.puzzles", "cassetto.modules.characters", "cassetto.modules.assets", "cassetto.modules.board", "webview.platforms.qt", "qtpy"],
+    hiddenimports=["cassetto.modules.plastico", "cassetto.modules.puzzles", "cassetto.modules.characters", "cassetto.modules.assets", "cassetto.modules.board", "cassetto.modules.story", "cassetto.modules.story_sim", "cassetto.modules.story_import", "plastico.connectors.dialogue_formats", "webview.platforms.qt", "qtpy"],
     excludes=["tkinter", "matplotlib", "numpy", "PyQt5", "PySide2", "PySide6", "gi"],
     noarchive=False,
 )

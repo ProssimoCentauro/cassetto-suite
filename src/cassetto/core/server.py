@@ -30,11 +30,12 @@ from . import project as projects
 from . import settings
 from ..contrib import relaunch
 from .agent import AgentHost
-from .agent import attach
+from .agent import attach, game_guard
 from .agent import registry as agents
 from .agent.acp import RpcError
 from .modules import Core, MissingInterface, NoProject
 from ..contrib.tools import contrib_tools
+from .screenshot import Screen, screen_tools
 from .tools import core_tools
 
 PORT = 8767
@@ -51,7 +52,8 @@ class Server(ThreadingHTTPServer):
         self.last_beat = 0.0
         self.beats = 0
         self.agent = AgentHost(core, lambda: self.server_address[1])
-        core.extra_tools = core_tools(core) + contrib_tools(self.agent)
+        self.screen = self.agent.screen = Screen(core)
+        core.extra_tools = core_tools(core) + screen_tools(self.screen, self.agent) + contrib_tools(self.agent)
         core.closing_hooks.append(self.agent.project_closing)
 
     @property
@@ -311,6 +313,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"result": core.call_tool(parts[1], args)})
             except KeyError as e:
                 return self._err(404, e.args[0] if e.args else str(e))
+            except Exception as e:
+                why = game_link.in_use(core)       # refused because the game's editor has it: and don't work around it
+                if why and "open" in str(e):
+                    e.args = (str(e) + game_guard.tool_hint(why),)
+                raise
+        if parts == ["capture"] and method == "POST":     # a page sends the picture of the window the agent asked for
+            b = self._jbody()
+            took = self.server.screen.answer(str(b.get("id") or ""), str(b.get("data") or ""), str(b.get("error") or ""))  # type: ignore[attr-defined]
+            return self._json({"ok": took})
         if parts == ["screen"] and method == "POST":      # the shell says what is on screen, for the agent
             b = self._jbody()
             core.on_screen = {"module": str(b.get("module") or "")[:40], "act": str(b.get("act") or "")[:8],
@@ -380,6 +391,8 @@ class Handler(BaseHTTPRequestHandler):
         b = self._jbody()
         if parts == ["files"]:               # files picked in the system's dialog: checked and described
             return self._json({"files": host.describe_files(b.get("paths"))})
+        if parts == ["share"]:              # the eye button: the agent may take a picture of Cassetto's window
+            return self._json({"shared": self.server.screen.share(b.get("on") is True)})  # type: ignore[attr-defined]
         if parts == ["connect"]:
             host.connect(str(b.get("agent") or ""), auto=b.get("auto") is True)
         elif parts == ["disconnect"]:
@@ -388,6 +401,8 @@ class Handler(BaseHTTPRequestHandler):
             host.prompt(str(b.get("text") or ""), b.get("context", True) is not False, b.get("files") or None)
         elif parts == ["cancel"]:
             host.cancel()
+        elif parts == ["hold", "resume"]:     # "It's closed: go on", after the guard stopped a change to the game
+            host.hold_resume(str(b.get("item") or ""))
         elif parts == ["new"]:
             host.new_conversation()
         elif parts == ["mode"]:

@@ -82,6 +82,9 @@ class GodotAssets:
         last = p.rsplit("/", 1)[-1]
         return "", "." in last   # a path to a file that isn't there
 
+    def in_use(self, path: Path) -> str:
+        return "Godot has this game open (its editor, or the game running)" if editor_open(Path(path)) else ""
+
     def asset_write_check(self, project: Path) -> tuple[bool, str]:
         if editor_open(Path(project)):
             return False, "The game's editor has it open: close it first, so Godot doesn't write over the change."

@@ -23,6 +23,9 @@
  *   cassetto.setState(group, state)   this page puts the group in another state (in every act it holds for):
  *                                     the others get a "state" event ({group, state}) and follow it
  *   cassetto.error(message)           a problem the person should see
+ *   cassetto.signal(type, data)       tells the other module pages something that isn't a saved change: they get it
+ *                                     as "<this module>.<type>" ({source, data}); Story's Play sends "sim" (where
+ *                                     the player is, the steps done and possible) so Plastico and Puzzle Charts show it
  *   cassetto.settings(pane)           open the suite's settings ("keys" or "look"); inside the shell only
  */
 (function () {
@@ -69,7 +72,7 @@
       navigate(mod, target) { location.href = `/#module=${encodeURIComponent(mod)}${target ? '&target=' + encodeURIComponent(JSON.stringify(target)) : ''}`; },
       status() {}, selected() {}, error(msg) { console.warn(msg); },
       act: () => 'all', setAct() {},     // on its own there is no other module to keep in step
-      state: () => '', setState() {},
+      state: () => '', setState() {}, signal() {},
     };
   }
 })();

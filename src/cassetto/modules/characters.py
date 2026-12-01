@@ -21,7 +21,7 @@ Data:   <project>/characters/sheets/<id>.json   one character's sheet ("v": 1)
 Offers: characters.cast            every character with the short part of their sheet, for the other pages
         characters.rename_person   a character got a new id: their sheet and the relations that name them follow
 Uses:   world.catalog, world.game_characters, world.add_person, world.place_person, world.rename_person, world.change_person_id, world.remove_person,
-        puzzles.charts, puzzles.rename_person
+        puzzles.charts, puzzles.rename_person, story.rename_person (their lines follow a new id)
 Tools:  cast_list, character_* and relations_all for AI agents (see tools())
 """
 from __future__ import annotations
@@ -406,6 +406,7 @@ class CharactersModule(Module):
         if old in known:
             self.ctx.require("world.change_person_id", old, new)
         moved = self.ctx.optional("puzzles.rename_person", old, new, default={"steps": 0, "charts": 0})
+        self.ctx.optional("story.rename_person", old, new)
         self.rename_person(old, new)
         self.ctx.optional("assets.rename_ref", "character", old, new)
         self.ctx.optional("production.rename_ref", "character", old, new)
