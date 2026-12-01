@@ -34,14 +34,14 @@ from ...contrib import rules as contrib_rules
 from ...contrib.workspace import ContribError, Workspace
 from ...paths import config_dir
 from ..project import _write_json
-from . import attach, registry
+from . import attach, game_guard, registry
 from .acp import Closed, Connection, RpcError
 
 PROTOCOL = 1
 KEEP_ITEMS = 400
 TEXT_MAX = 60_000
 MODULE_NAMES = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters", "assets": "Assets",
-                "production": "Board"}
+                "production": "Board", "story": "Story"}
 CONTRIBUTE = re.compile(r"^/contribute(?:\s+|$)", re.I)
 OWN_COMMANDS = [{"name": "contribute", "description": "Contribute a change to Cassetto: describe it, the agent makes it, "
                  "you open the pull request with one click (no git needed)"}]
@@ -55,11 +55,14 @@ INIT_TIMEOUT = 300.0        # npx may download the agent first
 
 PREAMBLE = (
     "You are working inside Cassetto, a desktop suite for designing games (Plastico: the world as a 3D model of "
-    "scenes and ways; Puzzle Charts: puzzle dependency charts; Characters: the cast). The person is looking at it "
+    "scenes and ways; Puzzle Charts: puzzle dependency charts; Characters: the cast; Assets: the game's files; Story: "
+    "conversations and the game state). The person is looking at it "
     "now, and your messages show in a panel beside their work. Cassetto's MCP server (\"cassetto\") reads and "
     "changes their project: call cassetto_project first, change the project through its tools rather than its "
     "files (they see every change at once), and use cassetto_show to point them at something. "
-    "{godot}Keep answers short: the panel is narrow.")
+    "{godot}While the game's editor has the game open, Cassetto says so with the person's message (a [Cassetto note: …]): "
+    "then don't change the game in any way until they have closed it; ask them first, and never work around it. "
+    "Keep answers short: the panel is narrow.")
 
 
 # Tools agents use to find their other tools or keep their own lists: nothing for the person to see
@@ -68,12 +71,13 @@ PLUMBING = {"ToolSearch", "TodoWrite", "TodoRead"}
 SHOWS = {"plastico": "scene", "puzzles": "chart", "characters": "character"}
 _PREAMBLE_RE = re.compile(r"You are working inside Cassetto,.*?Keep answers short: the panel is narrow\.\s*", re.S)
 _CONTEXT_RE = re.compile(r"\[Cassetto: [^\]\n]*\]\s*")
+_NOTE_RE = re.compile(r"\[Cassetto note: [^\]]*\]\s*")
 
 
 def _split_user(raw: str) -> tuple[str, str]:
     """A message of the person's as the agent tells it back (loading a conversation): what they wrote, and the
     context that went with it, without Cassetto's words to the agent."""
-    raw = _PREAMBLE_RE.sub("", raw)
+    raw = _NOTE_RE.sub("", _PREAMBLE_RE.sub("", raw))
     m = _CONTEXT_RE.search(raw)
     ctx = m.group(0).strip() if m else ""
     return _CONTEXT_RE.sub("", raw).strip(), ctx
@@ -188,6 +192,7 @@ class AgentHost:
         self._cond = threading.Condition(threading.RLock())
         self.seq = 0
         self.epoch = secrets.token_hex(4)
+        self.screen = None                  # core.screenshot.Screen, set by the server: may the agent see the window
         self.items: list[dict] = []
         self._by_id: dict[str, dict] = {}
         self._tool_items: dict[str, dict] = {}
@@ -220,6 +225,7 @@ class AgentHost:
         self.ws = Workspace()             # contributions to Cassetto (cassetto.contrib)
         self.contrib: dict | None = None  # the contribution on: {id, branch, worktree, pr, scope}
         self._notes: list[str] = []       # what Cassetto tells the agent with the next message (a click it can't see)
+        self._held_told = ""                 # the game's editor holds it: the panel said so once (its words)
 
     # --- what the panel reads ---
     def _bump(self, item: dict | None = None) -> None:
@@ -606,9 +612,11 @@ class AgentHost:
         if s.get("states"):
             bits.append("states " + ", ".join(f"{g}: {st}" for g, st in s["states"].items() if st))
         sel = s.get("selected") or {}
-        for k in ("scene", "chart", "step", "character"):
+        for k in ("scene", "chart", "step", "character", "conversation"):
             if sel.get(k):
                 bits.append(f"{k} {sel[k]}" + (f" ({sel.get(k + '_name')})" if sel.get(k + "_name") else ""))
+        if getattr(getattr(self, "screen", None), "shared", False):
+            bits.append("they let you see Cassetto's window: cassetto_screenshot takes a picture of it when you need one")
         return "[Cassetto: " + "; ".join(bits) + "]"
 
     def context_label(self) -> str:
@@ -620,7 +628,7 @@ class AgentHost:
             bits.append(f"Act {s['act']}")
         bits += [str(st).replace("_", " ").capitalize() for st in (s.get("states") or {}).values() if st]
         sel = s.get("selected") or {}
-        for k in ("scene", "chart", "character"):
+        for k in ("scene", "chart", "character", "conversation"):
             if sel.get(k):
                 bits.append(str(sel.get(k + "_name") or sel[k]).strip())
         return " · ".join(b for b in bits if b)
@@ -638,6 +646,16 @@ class AgentHost:
         f = attach.save_upload(name, data)
         with self._cond:
             self._attached.add(f["path"])
+        return f
+
+    def screen_shown(self, name: str, data: bytes, label: str) -> dict:
+        """The agent took a picture of Cassetto's window (cassetto_screenshot): kept with the attachments, and shown
+        in the panel where it happened, so the person sees what the agent saw."""
+        f = attach.save_upload(name, data)
+        with self._cond:
+            self._attached.add(f["path"])
+            self._add("screen", path=f["path"], name=f["name"], label=label)
+        self.save()
         return f
 
     def attached_path(self, path: str) -> Path | None:
@@ -705,6 +723,14 @@ class AgentHost:
             for note in self._notes:
                 blocks.append({"type": "text", "text": note})
             self._notes = []
+            why, _game = self._game_held()
+            if why and not self.contrib:     # the game's editor has it: ask before changing it (every message, eye or not)
+                blocks.append({"type": "text", "text": game_guard.message_note(why)})
+                if self._held_told != why:
+                    self._held_told = why
+                    self._notice(f"{why}. The agent was told not to change the game until you close it, and to ask you first.", "warn")
+            elif not why:
+                self._held_told = ""
             if ctx:
                 blocks.append({"type": "text", "text": ctx})
             if text:
@@ -1161,6 +1187,48 @@ class AgentHost:
             outcome = {"outcome": "selected", "optionId": option_id} if option_id else {"outcome": "cancelled"}
             conn.respond(mid, {"outcome": outcome})
 
+    # --- the game held by its editor (game_guard) ---
+    def _game_held(self) -> tuple[str, Path | None]:
+        """(why the game mustn't change now, its folder) or ('', None)."""
+        from ...integrations import game as game_link
+        if self.core.project is None:
+            return "", None
+        why = game_link.in_use(self.core)
+        return (why, game_link.game_folder(self.core)) if why else ("", None)
+
+    def _guard(self, tc: dict, tool: dict | None) -> tuple[str, str]:
+        """(what the agent's tool call would change in the held game, why it is held), or ('', '')."""
+        why, game = self._game_held()
+        if not why or game is None or self.contrib:
+            return "", ""
+        merged = {"kind": tc.get("kind") or (tool or {}).get("kind") or "",
+                  "locations": tc.get("locations") or (tool or {}).get("locations") or [],
+                  "rawInput": tc.get("rawInput") if isinstance(tc.get("rawInput"), dict) else (tool or {}).get("_raw") or {}}
+        server, name = _which_tool(str(tc.get("title") or (tool or {}).get("title") or ""))
+        cwd = Path(self.cwd) if self.cwd else None
+        what = game_guard.changes_game(merged, game, cwd, server, name)
+        return (what, why) if what else ("", "")
+
+    def _hold(self, what: str, why: str, how: str) -> None:
+        """A change to the held game was refused (how: 'refused' a permission, or 'stopped' the turn): the panel asks
+        the person to close the editor, and the agent hears why with the next message."""
+        self._notes.append(game_guard.refused_note(what, why))
+        self._add("hold", why=why, what=what, how=how, state="pending")
+
+    def hold_resume(self, item_id: str) -> None:
+        """The person says the editor is closed: checked, then the agent goes on."""
+        from ...integrations import game as game_link
+        game_link._IN_USE.clear()
+        why, _game = self._game_held()
+        if why:
+            raise ValueError(f"{why} still. Close it (save your work there first), then try again.")
+        with self._cond:
+            for it in self.items:
+                if it["type"] == "hold" and it.get("state") == "pending":
+                    it["state"] = "done"
+                    self._bump(it)
+        self.prompt("It's closed now: go on with what you were doing.", context=False)
+
     def _on_request(self, conn, mid, method: str, params: dict) -> None:
         if method == "session/request_permission":
             tc = params.get("toolCall") or {}
@@ -1171,6 +1239,19 @@ class AgentHost:
                 if tool is not None:
                     self._update_tool(tool, tc)
                 title = tc.get("title") or (tool or {}).get("title") or "The agent wants to go on"
+                if tool is not None and tool.get("_guarded") is True:
+                    what, why = "", ""                    # stopped already
+                elif tool is not None and tool.get("_guarded") == "watch":
+                    what, why = tool.pop("_held")
+                else:
+                    what, why = self._guard(tc, tool)
+                if what and conn is not None and conn is self.conn:      # the game's editor holds it: no, and why
+                    no = next((o["optionId"] for o in opts if o["kind"].startswith("reject")), None)
+                    conn.respond(mid, {"outcome": {"outcome": "selected", "optionId": no} if no else {"outcome": "cancelled"}})
+                    if tool is not None:
+                        tool["_guarded"] = True
+                    self._hold(what, why, "refused")
+                    return
                 it = self._add("permission", title=str(title)[:500], kind=str(tc.get("kind") or (tool or {}).get("kind") or ""),
                                toolCallId=str(tc.get("toolCallId") or ""), options=opts, state="pending", chosen="",
                                content=_tool_content(tc.get("content")), input=_trim(tc.get("rawInput"), 4000))
@@ -1231,6 +1312,7 @@ class AgentHost:
                     self._tool_items[tid] = it
                 self._update_tool(it, u)
                 self._last_msg = {}
+                self._guard_tool(it, u)
             elif kind == "tool_call_update":
                 tid = str(u.get("toolCallId") or "")
                 it = self._tool_items.get(tid)
@@ -1239,6 +1321,7 @@ class AgentHost:
                                    content=[], locations=[])
                     self._tool_items[tid] = it
                 self._update_tool(it, u)
+                self._guard_tool(it, u)
             elif kind == "plan":
                 entries = [{"content": str(e.get("content") or "")[:500], "status": str(e.get("status") or "pending"),
                             "priority": str(e.get("priority") or "")} for e in u.get("entries") or [] if isinstance(e, dict)]
@@ -1273,6 +1356,42 @@ class AgentHost:
                 self._notice(str(u.get("title") or "") + (f": {u['description']}" if u.get("description") else ""),
                              {"error": "error", "warning": "warn"}.get(u.get("severity"), "info"))
 
+    GUARD_WAIT = 0.8     # seconds a tool call aimed at the held game gets to ask before the turn is stopped
+
+    def _guard_tool(self, it: dict, u: dict) -> None:
+        """A tool call that would change the held game. It may still ask (the permission is refused then, and the agent
+        goes on and can ask the person); one that runs without asking (a mode that doesn't ask) stops the turn.
+        Called with the lock held."""
+        if it.get("_guarded") is True or self._loading:
+            return
+        if it.get("_guarded") == "watch":
+            if it.get("status") in ("in_progress", "completed"):
+                self._guard_stop(it)                    # it runs without having asked
+            return
+        if it.get("status") in ("completed", "failed"):
+            return
+        what, why = self._guard(u, it)
+        if not what:
+            return
+        it["_guarded"], it["_held"] = "watch", (what, why)
+        if it.get("status") == "in_progress":
+            self._guard_stop(it)
+            return
+        t = threading.Timer(self.GUARD_WAIT, lambda: self._guard_late(it))
+        t.daemon = True
+        t.start()
+
+    def _guard_late(self, it: dict) -> None:
+        with self._cond:
+            if it.get("_guarded") == "watch":
+                self._guard_stop(it)
+
+    def _guard_stop(self, it: dict) -> None:
+        it["_guarded"] = True
+        what, why = it.pop("_held")
+        self._hold(what, why, "stopped")
+        threading.Thread(target=self.cancel, daemon=True).start()
+
     def _update_tool(self, it: dict, u: dict) -> None:
         for k in ("title", "kind", "status"):
             if u.get(k):
@@ -1293,6 +1412,7 @@ class AgentHost:
                 it["_out"] = {k: out[k] for k in ("id", "name") if isinstance(out.get(k), str)}
         if "rawInput" in u and isinstance(u["rawInput"], dict):
             raw = u["rawInput"]
+            it["_raw"] = game_guard.what_to_keep(raw)        # its paths and command, for the guard
             it["_in"] = {k: v for k, v in raw.items() if isinstance(v, (str, int, float, bool))}
             if isinstance(raw.get("fields"), dict) and isinstance(raw["fields"].get("name"), str):
                 it["_in"]["fields"] = {"name": raw["fields"]["name"]}

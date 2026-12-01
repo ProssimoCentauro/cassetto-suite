@@ -38,6 +38,40 @@ def connector(core):
     return con, p, files
 
 
+_IN_USE: dict = {}
+IN_USE_TTL = 2.0       # seconds an answer is kept (the editor check reads the process list)
+
+
+def in_use(core) -> str:
+    """Why nothing should change the linked game now ("Godot has this game open …", from its connector), or ''
+    (no game, or nothing holds it). Never raises."""
+    import time
+    try:
+        con, p, _files = connector(core)
+    except Exception:  # noqa: BLE001 - no answer is "not in use"
+        return ""
+    if con is None or p is None:
+        return ""
+    hit = _IN_USE.get(str(p))
+    now = time.monotonic()
+    if hit and now - hit[0] < IN_USE_TTL:
+        return hit[1]
+    try:
+        why = con.in_use(p) or ""
+    except Exception:  # noqa: BLE001
+        why = ""
+    _IN_USE[str(p)] = (now, why)
+    return why
+
+
+def game_folder(core) -> Path | None:
+    """The linked game's folder, or None."""
+    try:
+        return connector(core)[1]
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def status(core) -> dict:
     """What Cassetto knows about the linked game. Never raises: a broken link is a status, not an error."""
     st = core.optional("world.game") if core is not None else None

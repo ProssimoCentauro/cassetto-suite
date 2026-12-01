@@ -5,4 +5,4 @@ plug into it: Plastico (the world model, linked to a game through a connector), 
 dependencies) and Characters (the cast).
 """
 
-__version__ = "0.7.0.dev3"
+__version__ = "0.8.0.dev1"

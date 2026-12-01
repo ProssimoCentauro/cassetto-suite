@@ -39,6 +39,7 @@
     { id: 'characters', title: 'Characters', sub: 'The cast and their sheets' },
     { id: 'assets', title: 'Assets', sub: 'Every file the game is made of' },
     { id: 'production', title: 'Board', sub: 'The work to do on the game' },
+    { id: 'story', title: 'Story', sub: 'Conversations, the game state, playing it through' },
   ];
   const A = [];
   const add = (scope, group, list) => { for (const [id, label, keys, sub] of list) A.push({ id, scope, group, label, sub: sub || '', defaults: keys }); };
@@ -57,6 +58,7 @@
     ['suite.go.characters', 'Go to Characters', ['Ctrl+3']],
     ['suite.go.assets', 'Go to Assets', ['Ctrl+4']],
     ['suite.go.production', 'Go to Board', ['Ctrl+5']],
+    ['suite.go.story', 'Go to Story', ['Ctrl+6']],
     ['suite.next', 'Go to the next module', []],
     ['suite.prev', 'Go to the previous module', []],
   ]);
@@ -146,12 +148,34 @@
     ['production.board', 'Board', ['1']],
     ['production.archived', 'Archive', ['2'], 'The archived cards'],
   ]);
+  add('story', 'Conversations', [
+    ['story.new', 'New conversation', ['N']],
+    ['story.line', 'Add the next line', ['L'], 'After the node picked (Enter does it too, on the graph)'],
+    ['story.choice', 'Add a choice', ['C'], 'The player picks one of its options'],
+    ['story.option', 'Add an option to the choice picked', ['O']],
+    ['story.branch', 'Add a branch', ['B'], 'Goes the first way whose condition holds'],
+    ['story.hub', 'Add a hub', ['H'], 'A point several lines lead back to'],
+    ['story.jump', 'Add a jump', ['J'], 'To another node, or another conversation'],
+    ['story.end', 'Add an end', ['E']],
+    ['story.delete', 'Delete the node picked', ['Delete']],
+    ['story.next', 'Go to the next node', ['Down']],
+    ['story.prev', 'Go to the node before', ['Up']],
+  ]);
+  add('story', 'View', [
+    ['story.talk', 'Conversations', ['1'], 'The graph of lines and choices'],
+    ['story.script', 'Screenplay', ['2'], 'The same conversation as a script'],
+    ['story.state', 'Game state', ['3'], 'Every flag, item and variable'],
+    ['story.play', 'Play', ['4'], 'Play the game through'],
+    ['story.fit', 'Fit the graph to the screen', ['F']],
+    ['story.arrange', 'Auto-arrange on or off', ['A'], 'Lays the conversation out as it is read, after every change'],
+  ]);
   // keys that do one thing everywhere and can't be changed, listed so nobody looks for them
   const FIXED = [
     { scope: 'suite', keys: ['Escape'], label: 'Close, cancel, or let go of the selection' },
     { scope: 'suite', keys: ['Tab', 'Shift+Tab'], label: 'Move between buttons and fields' },
     { scope: 'plastico', keys: ['Shift'], label: 'Hold while dragging a scene to place it off the grid' },
     { scope: 'puzzles', keys: ['Shift'], label: 'Hold while dragging a step to place it freely' },
+    { scope: 'story', keys: ['Enter'], label: 'On the graph: add the next line; in a line’s text: Ctrl+Enter' },
   ];
   // Plain keys the suite keeps for moving around: they can't start an action on their own.
   const RESERVED = new Set(['Escape', 'Tab', 'Shift+Tab', 'Enter', 'Space']);

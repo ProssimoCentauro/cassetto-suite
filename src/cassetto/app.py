@@ -150,6 +150,8 @@ def _run_native(url: str, core: Core | None = None) -> bool:
         if _root() and "--no-sandbox" not in flags:
             flags.append("--no-sandbox")
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(flags)
+        if core is not None:     # the agent's cassetto_screenshot: the window's own picture (WebGL included)
+            core.grab_window = _qt_grabber(w)
     storage = config_dir() / "webview"
     storage.mkdir(parents=True, exist_ok=True)
     try:
@@ -158,6 +160,60 @@ def _run_native(url: str, core: Core | None = None) -> bool:
         log(f"The native window didn't open ({type(e).__name__}: {e}).")
         return False
     return True
+
+
+GRAB_WIDTH = 1600       # a wider window's picture is scaled down to this (the agent reads it, it isn't a print)
+
+
+def _qt_grabber(w):
+    """fn() -> PNG bytes of the window's page as it is on screen, taken on Qt's GUI thread (where widgets may be
+    drawn) and waited for from the caller's thread; b'' while the window isn't up."""
+    state: dict = {}
+
+    def grab() -> bytes:
+        from qtpy.QtCore import QBuffer, QIODevice, QObject, Qt, Signal, Slot
+        from qtpy.QtWidgets import QApplication
+        app = QApplication.instance()
+        view = getattr(getattr(w, "native", None), "webview", None)
+        if app is None or view is None:
+            return b""
+        if "runner" not in state:
+            class Runner(QObject):
+                ask = Signal(object)
+
+                def __init__(self):
+                    super().__init__()
+                    self.ask.connect(self._run)
+
+                @Slot(object)        # a real slot: it runs in the thread the Runner lives in (a plain method wouldn't)
+                def _run(self, fn):
+                    fn()
+            r = Runner()
+            r.moveToThread(app.thread())
+            state["runner"] = r
+        out: dict = {}
+        done = threading.Event()
+
+        def take():
+            try:
+                pix = view.grab()
+                if pix.width() > GRAB_WIDTH:
+                    pix = pix.scaledToWidth(GRAB_WIDTH, Qt.TransformationMode.SmoothTransformation)
+                buf = QBuffer()
+                buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                pix.save(buf, "PNG")
+                out["png"] = bytes(buf.data())
+            except Exception as e:  # noqa: BLE001 - said to the agent
+                out["error"] = f"{type(e).__name__}: {e}"
+            finally:
+                done.set()
+        state["runner"].ask.emit(take)
+        if not done.wait(8):
+            raise TimeoutError("the window didn't draw its picture in time")
+        if "error" in out:
+            raise RuntimeError(out["error"])
+        return out.get("png", b"")
+    return grab
 
 
 def _has_qt() -> bool:

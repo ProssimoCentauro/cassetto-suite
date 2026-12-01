@@ -191,6 +191,10 @@ h2,h3{margin:0;text-wrap:balance}
 .port::after{content:"";position:absolute;inset:-9px}
 .node:hover .port,.node.sel .port{opacity:1}
 .node.sel{outline:2px solid var(--ink);outline-offset:3px;z-index:2}
+/* in Cassetto, Story's Play: the steps that can be done now, and the ones done */
+.node.sim-now{box-shadow:0 0 0 3px var(--accent),var(--shadow-sm,0 1px 2px rgba(0,0,0,.08))}
+.node.sim-done{background:color-mix(in srgb,var(--ok,#2e7d4f) 8%,var(--surface))}
+.n-talk{color:var(--muted)}
 .node.dim{opacity:.32}
 .node.drop{outline:2px dashed var(--ink);outline-offset:3px}
 .node.bad{border:2px solid var(--danger)}
@@ -509,6 +513,7 @@ let SCENES = [];
 let PEOPLE = [['player', 'The player']];
 let SCENE_NAME = Object.fromEntries(SCENES);
 let SCENES_OF_CHART = new Map();   // chart id -> the world's scenes it is pinned to by hand (Plastico, through Cassetto)
+let TALKS = null;                  // in Cassetto with Story: its conversations [{id, name, ...}]
 let LOCKS = [];                    // the world's locked ways: [{from, to, needs, type, where}]
 let SCENE_INFO = new Map();        // scene id -> {id, name, act, parent, kind, inGame, status}: the world's scenes (Plastico)
 let SCENE_ORDER = [];              // [[scene id, depth]]: by act, by name, each scene followed by the scenes inside it
@@ -729,14 +734,14 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; show(t, true);
 
 /* ------------------------------------------------------------------ model */
 function blankNode(kind, x, y) {
-  return { id: nid(), kind, title: KINDS[kind].title, scene: '', who: '', when: '', gid: '', status: 'idea', notes: '', x: Math.round(x), y: Math.round(y) };
+  return { id: nid(), kind, title: KINDS[kind].title, scene: '', who: '', when: '', gid: '', talk: '', status: 'idea', notes: '', x: Math.round(x), y: Math.round(y) };
 }
 function normalize(id, d) {
   d = d || {};
   const kinds = new Set(KIND_LIST);
   const nodes = (Array.isArray(d.nodes) ? d.nodes : []).filter((n) => n && typeof n.id === 'string').map((n) => ({
     id: n.id, kind: kinds.has(n.kind) ? n.kind : (LEGACY_KINDS[n.kind] || 'action'), title: str(n.title), scene: str(n.scene), who: str(n.who),
-    when: str(n.when).slice(0, 80), gid: str(n.gid), status: STATUS_LABEL[n.status] ? n.status : 'idea',     // a state of the chart's act (one it doesn't have reads as any)
+    when: str(n.when).slice(0, 80), gid: str(n.gid), talk: str(n.talk).slice(0, 80), status: STATUS_LABEL[n.status] ? n.status : 'idea',     // a state of the chart's act (one it doesn't have reads as any)
     notes: str(n.notes), x: num(n.x), y: num(n.y),
   }));
   const ids = new Set(nodes.map((n) => n.id));
@@ -753,7 +758,7 @@ function normalize(id, d) {
 function serialize(c) {
   return {
     v: 2, name: c.name, act: c.act, states: c.states || [], notes: c.notes,
-    nodes: c.nodes.map((n) => ({ id: n.id, kind: n.kind, title: n.title, scene: n.scene, who: n.who, when: n.when, gid: n.gid, status: n.status, notes: n.notes, x: Math.round(n.x), y: Math.round(n.y) })),
+    nodes: c.nodes.map((n) => ({ id: n.id, kind: n.kind, title: n.title, scene: n.scene, who: n.who, when: n.when, gid: n.gid, talk: n.talk || '', status: n.status, notes: n.notes, x: Math.round(n.x), y: Math.round(n.y) })),
     edges: c.edges.map((e) => ({ from: e.from, to: e.to })),
     auto: c.auto !== false, createdAt: c.createdAt, updatedAt: c.updatedAt, rev: c.rev,
   };
@@ -947,6 +952,8 @@ function fillNode(e, n) {
   let cls = 'node k-' + n.kind;
   if (st) cls += ' ' + st;
   if (S.an && S.an.cycNodes.has(n.id)) cls += ' bad';
+  const simKey = S.sim && cur() ? `${cur().id}:${n.id}` : '';
+  if (simKey && S.sim.possible.has(simKey)) cls += ' sim-now'; else if (simKey && S.sim.done.has(simKey)) cls += ' sim-done';
   e.className = cls;
   e.style.setProperty('--kc', `var(--k-${n.kind})`);
   e.style.left = n.x + 'px'; e.style.top = n.y + 'px';
@@ -961,6 +968,8 @@ function fillNode(e, n) {
   const meta = [sceneName(n.scene), personName(n.who), phaseName(n.when)].filter(Boolean).join(' · ');
   if (meta) e.append(el('div', 'n-meta', meta));
   if (n.gid && n.kind !== 'phase') e.append(el('div', 'n-id', n.gid));
+  if (n.talk && n.kind !== 'phase') e.append(el('div', 'n-id n-talk', `line ${n.talk}`));
+  if (!S.play && simKey && S.sim.done.has(simKey)) e.append(el('span', 'tick', '✓'));
   if (S.play && S.play.done.has(n.id)) { const i = S.play.order.indexOf(n.id); e.append(el('span', 'tick', i < 0 ? '✓' : String(i + 1))); }
   if (!S.play && !S.readOnly) { const p = el('div', 'port'); p.title = 'Drag onto the step this one opens'; e.append(p); }
 }
@@ -1612,6 +1621,20 @@ function nodePanel(box, c, n) {
       : n.kind === 'combo' ? 'The id of the item the two make.'
       : n.kind === 'setup' ? 'The flag the game keeps for it. Leave it empty if nothing needs checking.'
       : 'The flag the game sets when it happens.'));
+  // in Cassetto, with Story: the line of dialogue this step is (said in Story's Play, the step is done)
+  if (CS && TALKS && n.kind !== 'phase') {
+    const ti = input('f-talk', n.talk || '', 'a conversation, or conversation.node', (v) => { beginEdit('talk:' + n.id); n.talk = v.trim(); scheduleSave(); refreshNode(n); }, 'mono');
+    ti.setAttribute('list', 'dl-talk');
+    const known = TALKS.find((t) => t.id === String(n.talk || '').split('.')[0]);
+    box.append(field('Line of dialogue', ti, n.talk && !known ? `There is no conversation ${String(n.talk).split('.')[0]} in Story.` : 'Said in Story’s Play, it does this step. Empty: the step isn’t a line.'));
+    if (known) {
+      const tr = el('div', 'linkrow'); tr.id = 'f-talk-open';
+      const b = el('button', 'btn small', `Open ${known.name} in Story`); b.type = 'button';
+      const [cv, nd] = String(n.talk).split('.');
+      b.onclick = () => { flushNow(c.id); CS.navigate('story', nd ? { conversation: cv, node: nd } : { conversation: cv }); };
+      tr.append(b); box.append(tr);
+    }
+  }
   // the locked ways in the world this step's item or flag opens (Plastico's locks)
   const unlocks = n.gid ? LOCKS.filter((l) => l.needs === n.gid) : [];
   if (unlocks.length) {
@@ -2561,6 +2584,20 @@ if (CS) {
   const applyWantedAct = () => { if (wantAct == null || !S.loaded) return; const a = wantAct; wantAct = null; if (a !== 'all') followAct(a); };
   CS.on('act', (ev) => { wantAct = ev && ev.act; if (onScreen()) applyWantedAct(); });
   CS.on('activate', () => setTimeout(applyWantedAct, 0));
+  // Story: its conversations for a step's line, and its Play (the steps that can be done now, and done)
+  const loadTalks = () => CS.call('dialogue.conversations').then((r) => {
+    TALKS = Array.isArray(r) ? r : null;
+    let dl = $('#dl-talk'); if (!dl) { dl = el('datalist'); dl.id = 'dl-talk'; document.body.append(dl); }
+    dl.textContent = ''; for (const t of TALKS || []) { const o = el('option'); o.value = t.id; o.label = t.name; dl.append(o); }
+    const a = document.activeElement; if (!(a && $('#insp').contains(a))) renderInspector();
+  }).catch(() => { TALKS = null; });
+  loadTalks();
+  CS.on('story.changed', loadTalks);
+  CS.on('story.sim', (ev) => {
+    const d = ev && ev.data;
+    S.sim = d ? { possible: new Set(d.possible || []), done: new Set(d.done || []) } : null;
+    if (cur()) for (const n of cur().nodes) refreshNode(n);
+  });
   CS.register({
     flush: async () => {
       for (const id of [...S.dirty]) { clearTimeout(S.timers.get(id)); await flush(id); }

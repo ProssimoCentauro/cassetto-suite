@@ -356,7 +356,11 @@ def test_a_new_chart_from_a_scene_is_the_one_that_opens(server, browser, home):
         pl.click("text=New chart for this scene")
         page.wait_for_function("document.querySelector('.tab[aria-selected=true]').textContent.includes('Puzzle Charts')")
         pz.wait_for_function(f"document.querySelector('#f-chart-name') && document.querySelector('#f-chart-name').value === 'Room {i}'", timeout=8000)
-        cid = {s["id"]: s for s in store.load("world", root)["scenes"]}[f"room_{i}"]["charts"]
+        for _ in range(40):                     # the pin is saved a moment after the chart shows
+            cid = {s["id"]: s for s in store.load("world", root)["scenes"]}[f"room_{i}"]["charts"]
+            if cid:
+                break
+            page.wait_for_timeout(100)
         assert len(cid) == 1 and cid[0] != old
     assert not pz.is_visible("text=That chart isn’t in this project any more")
     assert not [e for e in errors if "favicon" not in e], errors
@@ -481,7 +485,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.press("body", "Control+,")
     page.wait_for_selector(".modal-box.settings .kb-row")
     assert page.text_content(".set-tab[aria-current=true]").startswith("Keyboard shortcuts")
-    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters", "Assets", "Board"]
+    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters", "Assets", "Board", "Story"]
     shot(page, "20-settings-keys")
 
     # search by name, then by pressing the keys
@@ -528,7 +532,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.wait_for_selector("#f-new-name")
     pl.press("#f-new-name", "Escape")
     assert pl.get_attribute("#btn-add", "title").endswith("(G)")
-    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)", "Assets (Ctrl+4)", "Board (Ctrl+5)"]
+    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)", "Assets (Ctrl+4)", "Board (Ctrl+5)", "Story (Ctrl+6)"]
     assert page.locator("#tabs kbd").count() == 0      # the keys on the tabs only when asked for (Settings › Appearance)
     before = page.evaluate("CassettoTheme.get()")
     pl.press("body", "Control+b")                      # now the theme's, not the tree's
@@ -1173,6 +1177,7 @@ def test_files_attached_in_the_agent_panel(server, browser, home, monkeypatch, t
     page.fill(".ag-input", "")
     page.click(".ag-send")                                # files alone are a message
     page.wait_for_selector(".ag-reply >> text=Got")
+    page.wait_for_function("document.querySelector('.ag-reply').textContent.includes('clip.mp4')")   # it comes in pieces
     reply = page.text_content(".ag-reply")
     assert "link photo.png image/png" in reply and "link clip.mp4 video/mp4" in reply and "notes.txt" not in reply
     assert page.locator(".ag-reply em").count() == 0     # the underscores in the paths aren't italics
@@ -1410,6 +1415,300 @@ def test_retro_themes_are_picked_in_their_own_settings_section(server, browser, 
     assert not errors, errors
 
 
+def test_story_plays_a_line_that_does_a_step_and_the_other_modules_show_it(server, browser, home):
+    """Story in the suite: a conversation with Elda in the pub, one of its lines a puzzle step. Played through in
+    Story, the step lights up in Puzzle Charts; Puzzle Charts keeps the step's line when the chart is edited there;
+    Plastico's scene and Characters' sheet list the conversation; the project tree has it."""
+    import test_story as T
+    core, srv = server()
+    story = T._setup(core, home)
+    story.adopt()
+    story.define([{"id": "trust", "kind": "var", "type": "int"}])
+    T._talk(story)
+    core.call("puzzles.set_step_talk", "c1", "a", "elda_at_night.n3", caller="test")
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#tree:not([hidden]) .tn.conv >> text=Elda at night")
+    page.click("#tree .tn.conv >> text=Elda at night")
+    st = frame(page, "story")
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 4")
+    st.click(".g-card[data-id='n3'] .nd-t")
+    st.wait_for_selector("#insp >> text=Ask Elda about the cellar")         # the step that is this line
+    shot(page, "40-story-graph")
+    # play it: night, talk, ask about the cellar
+    st.click("#views-seg button[data-view='play']")
+    st.wait_for_selector("#v-play aside select")
+    st.select_option("#v-play aside select", "night")
+    st.get_by_role("button", name="Elda at night").click()
+    st.get_by_role("button", name="What’s down in the cellar?").click()
+    st.wait_for_selector("#v-play .ev.step >> text=Ask Elda about the cellar")
+    assert st.input_value("#v-play .val.changed input") == "1"
+    shot(page, "41-story-play")
+    # Puzzle Charts shows what Play did, and keeps the step's line through its own edits
+    page.click("#tree .tn.chart >> text=The key")
+    pz = frame(page, "puzzles")
+    pz.wait_for_selector(".node.sim-done[data-id='a']")
+    pz.click(".node[data-id='a']")
+    assert pz.input_value("#f-talk") == "elda_at_night.n3"
+    pz.fill("#f-title", "Ask Elda, at night")
+    page.wait_for_function("!document.querySelector('#status') || !/Not saved|Saving/.test(document.querySelector('#status').textContent)")
+    page.wait_for_timeout(1200)
+    steps = {n["id"]: n for n in core.modules["puzzles"]._doc("c1")["nodes"]}
+    assert steps["a"]["title"] == "Ask Elda, at night" and steps["a"]["talk"] == "elda_at_night.n3"
+    # Plastico's pub and Characters' Elda list the conversation
+    page.click("#tree .tn.scene >> text=Pub")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#scene-talks >> text=Elda at night")
+    page.click("#tree .tn.person >> text=Elda")
+    ch = frame(page, "characters")
+    ch.wait_for_selector(".card >> text=Conversations · Story")
+    ch.wait_for_selector(".card >> text=Elda at night")
+    assert not [e for e in errors if "favicon" not in e], errors
+
+
+def test_story_imports_the_conversations_the_game_already_has(server, browser, home):
+    """A linked game with dialogue files (its framework's own JSON and two Yarn files): Story offers them, imports the
+    ones picked, and an imported conversation says which file it came from and can be read again from it."""
+    import test_story as T
+    core, srv = server()
+    story, game = T._game_with_dialogues(core, home)
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#tree:not([hidden])")
+    page.click("#tabs >> text=Story")
+    st = frame(page, "story")
+    st.get_by_role("button", name="Import from the game…").click()
+    st.wait_for_selector(".imp-row >> text=dialogue/night.yarn")
+    assert st.locator(".imp-row input:checked").count() == 3
+    st.locator(".imp-row", has_text="inside.yarn").locator("input").uncheck()
+    st.locator(".imp-row", has_text="night.yarn").locator("summary").click()       # its problems, before importing
+    st.wait_for_selector(".imp-pr >> text=visited")
+    assert st.locator(".imp-row", has_text="night.yarn").locator("input").is_checked()
+    shot(page, "45-story-import")
+    st.click("#modal-box .btn.primary")
+    st.wait_for_selector("#toast >> text=2 conversations imported", timeout=10000)
+    assert set(story.conversations()) == {"night", "shopkeeper"}
+    st.select_option("#conv-pick select", "night")
+    st.wait_for_selector("#insp >> text=dialogue/night.yarn")
+    st.wait_for_selector(".g-card .k-branch")
+    # opened for the first time, an imported conversation is laid out (the importer only guessed), once, quietly
+    for _ in range(40):
+        if story.conversation("night")["source"]["laid"]:
+            break
+        page.wait_for_timeout(100)
+    assert story.conversation("night")["source"]["laid"] is True
+    st.wait_for_selector("#toast >> text=2 conversations imported")      # the import's summary stays the toast
+    boxes = st.evaluate("[...document.querySelectorAll('.g-card')].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })")
+    assert len(boxes) > 3 and not [1 for i, a in enumerate(boxes) for b in boxes[i + 1:]
+                                   if a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]]
+    st.get_by_role("button", name="Read it again from the game").click()
+    st.get_by_role("button", name="Read it again: its nodes become the file’s. Sure?").click()
+    st.wait_for_selector("#toast >> text=read again")
+    assert any(t["id"] == "night" for t in story.trash())
+    assert story.conversation("night")["source"]["laid"] is True        # read again, every node kept its place
+    shot(page, "46-story-imported")
+    assert not errors, errors
+
+
+def test_typing_a_name_in_the_game_state_keeps_the_focus_through_its_save(server, browser, home):
+    """Game state: a name typed in two bursts, with a save (and the reload after it) in between, keeps the focus and
+    every letter; a number typed but not committed yet survives the reload too."""
+    import test_story as T
+    core, srv = server()
+    story = T._setup(core, home)
+    T._talk(story)
+    story.adopt()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#tree:not([hidden])")
+    page.click("#tabs >> text=Story")
+    st = frame(page, "story")
+    st.wait_for_selector(".g-card")                 # the page is up (its buttons work once it has drawn)
+    st.click("#views-seg button[data-view='state']")
+    st.click("tr[data-id='cellar_key'] input[data-f='name']")
+    page.keyboard.type("The key to")
+    page.wait_for_timeout(1400)                     # saved and reloaded: the table was drawn again
+    assert st.evaluate("document.activeElement.dataset.f + ':' + document.activeElement.closest('tr').dataset.id") == "name:cellar_key"
+    page.keyboard.type(" the cellar")
+    page.wait_for_timeout(1400)
+    assert next(v for v in story.registry_raw() if v["id"] == "cellar_key")["name"] == "The key to the cellar"
+    st.click("tr[data-id='cellar_key'] input[data-f='name']")
+    page.keyboard.type("!")                         # a save is coming; meanwhile a start value is typed, not committed
+    st.click("tr[data-id='cellar_key'] input[data-f='start']")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("3")
+    page.wait_for_timeout(1400)
+    assert st.input_value("tr[data-id='cellar_key'] input[data-f='start']") == "3"
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(1400)
+    assert next(v for v in story.registry_raw() if v["id"] == "cellar_key")["default"] == 3
+    assert not errors, errors
+
+
+def test_the_agent_sees_cassetto_when_the_eye_lets_it(server, browser, home, monkeypatch, tmp_path):
+    """The eye above the agent panel: on, the agent's cassetto_screenshot gets a picture of the window (in a browser
+    the shell draws itself and the module on screen, Plastico's 3D view too) and the panel shows it; off, it is refused."""
+    import base64
+    import threading
+    from cassetto.core.screenshot import NotShared
+    monkeypatch.setenv("HOME", str(home))
+    import test_story as T
+    core, srv = server()
+    T._setup(core, home)
+    page, errors = open_shell(browser, srv.url)
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#insp .insp-head")
+    page.keyboard.press("Control+l")
+    page.wait_for_selector("#agent-dock .ag-panel")
+    page.wait_for_function("document.querySelector('.ag-ctx').getAttribute('aria-pressed') === 'true'")
+    for _ in range(50):                              # the panel tells the server the eye is on
+        if srv.screen.shared:
+            break
+        page.wait_for_timeout(100)
+    assert srv.screen.shared
+    got = {}
+    t = threading.Thread(target=lambda: got.update(r=core.call_tool("cassetto_screenshot", {})))
+    t.start()
+    while t.is_alive():                              # the page draws while the tool waits (the browser needs the turns)
+        page.wait_for_timeout(100)
+    t.join()
+    png = base64.b64decode(got["r"]["_image"]["data"])
+    assert png.startswith(b"\x89PNG") and got["r"]["width"] == 1440 and got["r"]["height"] == 900
+    (tmp_path / "seen.png").write_bytes(png)
+    shown = page.wait_for_selector(".ag-shot img")
+    page.wait_for_function("document.querySelector('.ag-shot img').naturalWidth > 0")
+    assert "looked at your screen" in page.text_content(".ag-shot figcaption")
+    shot(page, "50-agent-screenshot")
+    # what the agent saw isn't blank: Plastico's page (and its 3D view) was drawn in it
+    seen = page.evaluate("""async (src) => { const im = new Image(); im.src = src; await im.decode();
+        const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data; const colours = new Set();
+        for (let i = 0; i < d.length; i += 4 * 97) colours.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+        return colours.size; }""", shown.get_attribute("src"))
+    assert seen > 20, seen
+    page.click(".ag-ctx")                            # the eye off: refused
+    for _ in range(50):
+        if not srv.screen.shared:
+            break
+        page.wait_for_timeout(100)
+    with pytest.raises(NotShared):
+        core.call_tool("cassetto_screenshot", {})
+    assert "can’t see your screen" in page.text_content(".ag-ctx")
+    assert not errors, errors
+
+
+def test_the_panel_asks_to_close_the_game_s_editor_before_the_agent_changes_the_game(server, browser, home, monkeypatch, tmp_path):
+    """The game's editor has the game open: the panel says the agent was told to ask first; an edit of the game's files
+    anyway is refused, and a card asks the person to close the editor; "It's closed: go on" only works once it is."""
+    import sys
+    from cassetto.core.agent import registry
+    from cassetto.integrations import game as game_link
+    monkeypatch.setenv("HOME", str(home))
+    registry.save({"agent": "fake", "custom": [{"id": "fake", "name": "Fake agent", "command": sys.executable,
+                                                "args": [str(Path(__file__).with_name("fake_acp_agent.py"))]}]})
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "a.txt").write_text("a", encoding="utf-8")
+    held = {"on": True}
+    monkeypatch.setattr(game_link, "in_use", lambda core: "Godot has this game open (its editor, or the game running)" if held["on"] else "")
+    monkeypatch.setattr(game_link, "game_folder", lambda core: game)
+    core, srv = server()
+    core.create_project(home / "p", "P")
+    page, errors = open_shell(browser, srv.url)
+    frame(page, "plastico").wait_for_selector("#insp .insp-head")
+    page.keyboard.press("Control+l")
+    page.wait_for_selector(".ag-state.ready")
+    page.fill(".ag-input", f"write {game / 'a.txt'}")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".ag-notice.warn >> text=The agent was told not to change the game")
+    card = page.wait_for_selector(".ag-hold.pending")
+    assert "Cassetto said no to the agent" in card.text_content() and "a.txt" in card.text_content()
+    page.wait_for_selector(".ag-reply >> text=Refused, so I stopped.")
+    assert (game / "a.txt").read_text(encoding="utf-8") == "a"
+    shot(page, "51-agent-game-held")
+    page.click(".ag-hold >> text=It’s closed: go on")          # not closed yet: it says so, the card stays
+    page.wait_for_timeout(500)
+    assert page.locator(".ag-hold.pending").count() == 1
+    held["on"] = False
+    page.click(".ag-hold >> text=It’s closed: go on")
+    page.wait_for_selector(".ag-hold.done >> text=Closed: the agent went on.")
+    page.wait_for_selector(".ag-user >> text=It's closed now")
+    assert not [e for e in errors if "400" not in e], errors     # the 400: "still open", said to the person
+
+
+def test_auto_arrange_lays_a_conversation_out_as_it_is_read(server, browser, home):
+    """A conversation with its cards piled up: Auto-arrange lays it out left to right from its start, a choice's
+    options leading to cards in the options' order, no card on another, the links routed, and the loop back to the
+    choice a tag at its dot ("↩ ask") instead of a line across the graph. A card added follows on its own; moving a
+    card by hand turns it off for that conversation (and it says so)."""
+    import test_story as T
+    core, srv = server()
+    story = T._setup(core, home)
+    nodes = [
+        {"id": "hi", "kind": "line", "who": "elda", "text": "Evening.", "next": "ask"},
+        {"id": "ask", "kind": "choice", "options": [{"text": "The train?", "next": "train"}, {"text": "The paper?", "next": "paper"},
+                                                    {"text": "Bye.", "next": "bye"}]},
+        {"id": "train", "kind": "line", "who": "elda", "text": "Gone at six.", "next": "ask"},
+        {"id": "paper", "kind": "line", "who": "elda", "text": "Nothing happened, as ever. Every day the same news.", "next": "ask"},
+        {"id": "bye", "kind": "end"},
+    ]
+    story.write_conversation("piled", {"name": "Piled up", "start": "hi", "auto": False,
+                                       "nodes": [{**n, "x": 10 * i, "y": 10 * i} for i, n in enumerate(nodes)]})
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#tree:not([hidden])")
+    page.click("#tabs >> text=Story")
+    st = frame(page, "story")
+    st.wait_for_selector(".g-card")
+    st.select_option("#conv-pick select", "piled")
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 5")
+    assert st.get_attribute("#btn-auto", "aria-pressed") == "false"
+    assert story.conversation("piled")["nodes"][1]["x"] == 10                # off: nothing moves by itself
+    st.click("#btn-auto")
+    st.wait_for_selector("#btn-auto[aria-pressed=true]")
+    st.wait_for_selector(".g-stub")
+    for _ in range(40):
+        if story.conversation("piled")["auto"] and story.conversation("piled")["nodes"][1]["x"] != 10:
+            break
+        page.wait_for_timeout(100)
+    box = lambda: st.evaluate("Object.fromEntries([...document.querySelectorAll('.g-card')].map(e => [e.dataset.id, [e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight]]))")  # noqa: E731
+    b = box()
+    over = [(i, j) for i in b for j in b if i < j and b[i][0] < b[j][0] + b[j][2] and b[j][0] < b[i][0] + b[i][2]
+            and b[i][1] < b[j][1] + b[j][3] and b[j][1] < b[i][1] + b[i][3]]
+    assert not over, over
+    assert b["hi"][0] < b["ask"][0] < b["train"][0]                           # read left to right from the start
+    assert b["train"][1] < b["paper"][1] < b["bye"][1]                        # in the options' order
+    assert sorted(st.eval_on_selector_all(".g-stub", "s => s.map(e => e.textContent)")) == ["↩ ask", "↩ ask"]
+    assert st.locator(".g-wire:not(.stub)").count() == 4
+    ds = st.eval_on_selector_all(".g-wire:not(.stub)", "s => s.map(e => e.getAttribute('d'))")
+    assert not [d for d in ds if "C" in d] and any("Q" in d for d in ds), ds   # routed (straight runs, round corners), not curves
+    shot(page, "52-story-auto-arranged")
+    st.click(".g-stub >> nth=0")                                              # the tag goes to the card
+    st.wait_for_selector(".g-card.sel[data-id=ask]")
+    # a card added follows: laid out with the rest, nothing covered
+    st.click(".g-card[data-id=bye]")
+    page.keyboard.press("e")
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 6")
+    for _ in range(40):
+        b = box()
+        if not [1 for i in b for j in b if i < j and b[i][0] < b[j][0] + b[j][2] and b[j][0] < b[i][0] + b[i][2]
+                and b[i][1] < b[j][1] + b[j][3] and b[j][1] < b[i][1] + b[i][3]]:
+            break
+        page.wait_for_timeout(100)
+    else:
+        raise AssertionError(f"cards on cards: {b}")
+    # moved by hand: off, and it says so
+    card = st.locator(".g-card[data-id=train] .nd-h")
+    r = card.bounding_box()
+    page.mouse.move(r["x"] + 20, r["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(r["x"] + 120, r["y"] + 200, steps=8)
+    page.mouse.up()
+    st.wait_for_selector("#toast >> text=Auto-arrange is off")
+    st.wait_for_selector("#btn-auto[aria-pressed=false]")
+    for _ in range(40):
+        if story.conversation("piled")["auto"] is False:
+            break
+        page.wait_for_timeout(100)
+    assert story.conversation("piled")["auto"] is False
+
+
 def test_the_board_in_a_browser(server, browser, home):
     """Board: cards are written, dragged, moved with the keys, filled in, linked, filtered, archived and undone; a change
     made by an agent shows at once, and what someone is writing is never taken away by it."""
@@ -1436,7 +1735,7 @@ def test_the_board_in_a_browser(server, browser, home):
         bd.wait_for_selector(f'.bcard >> text="{t}"')
     bd.press("#new-card", "Escape")
     shows("todo", ["Draw the café", "Écrire le menu", "Music"])
-    shot(page, "50-board")
+    shot(page, "60-board")
 
     def drag(what, onto, dy):
         """As a hand does it, in steps: one jump from card to column sometimes never drops in headless Chromium."""
@@ -1477,7 +1776,7 @@ def test_the_board_in_a_browser(server, browser, home):
     bd.fill('[data-f="link:new"]', "écluse")
     bd.click('.found >> text=Café Écluse')
     bd.wait_for_selector('.bcard:has-text("Draw") .lk >> text=Café Écluse')
-    shot(page, "51-board-card")
+    shot(page, "61-board-card")
 
     # what is being written stays while an agent changes the board, and is saved by picking another card
     bd.fill('[data-f="description"]', "Half a sen")
@@ -1533,7 +1832,7 @@ def test_the_board_in_a_browser(server, browser, home):
     bd.fill('[aria-label="A new label"]', "Story")
     bd.press('[aria-label="A new label"]', "Enter")
     bd.wait_for_selector('[aria-label="Name of Story"]')
-    shot(page, "52-board-labels")
+    shot(page, "62-board-labels")
     bd.click("#modal .btn.primary")
 
     # a link opens what it names, in its module
@@ -1547,6 +1846,6 @@ def test_the_board_in_a_browser(server, browser, home):
     page.click("#tabs .tab >> text=Board")
     bd.wait_for_selector("text=The board can’t be read")
     assert bd.is_disabled("#btn-add")
-    shot(page, "53-board-damaged")
+    shot(page, "63-board-damaged")
     assert mod.file.read_text(encoding="utf-8") == "{oops"
     assert not errors, errors

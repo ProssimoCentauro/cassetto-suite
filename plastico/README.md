@@ -72,7 +72,8 @@ It opens in its own window at http://127.0.0.1:8766/. Closing the terminal windo
   - a scene that can't be reached from the start, or that has no way back;
   - dead ends;
   - a key that can only be found behind its own lock;
-  - a lock nobody says where to open;
+  - a lock nobody says where to open (the lock's own place, a puzzle step that gives the key, or, in Cassetto, a
+    line of dialogue that gives it: in its conversation's scene, or anywhere);
   - a scene that is never open while a way into it is;
   - a person in two places at once;
   - exits that lead nowhere;
@@ -154,7 +155,11 @@ mapping with a mistake is refused whole, with the reasons. An agent sets it with
 
 A connector is a class in `src/plastico/connectors/` (see `base.py`): `detect(path)` says how sure it is that
 it fits, `scan(path, settings)` returns the game as a dict (scenes, exits, characters, items, flags, states,
-what it couldn't read), and, if it builds, `build_check` and the build operations. Add it to `REGISTRY` in
+what it couldn't read), and, if it builds, `build_check` and the build operations. `in_use(path)` says (in
+words) when another program has the game open, so nothing should write into it; the Godot connectors say so while
+the editor or the game runs. Its game's conversations come
+from `dialogues()`, which reads the common dialogue formats (`connectors/dialogue_formats.py`) for every connector;
+one whose framework keeps dialogue in its own JSON says which keys mean what in `dialogue_json_fields`. Add it to `REGISTRY` in
 `connectors/__init__.py`, with a small fixture game in `tests/game_fixtures.py` and tests in
 `tests/test_connectors.py`. Nothing outside the connector may know the framework's files.
 

@@ -73,6 +73,12 @@ class Connector:
         raise NotImplementedError
 
     # --- what it can do with this game ---
+    def in_use(self, path: Path) -> str:
+        """Why nothing should change the game's files now, in the person's words ("Godot has this game open: its
+        editor, or the game running"), or '' when nothing holds it. An open editor writes its own copy over a change,
+        or reloads half of one: every writer (a build, Assets, an agent) waits until it is closed."""
+        return ""
+
     def build_check(self, path: Path, game: dict, settings: dict) -> tuple[bool, str]:
         """Whether a build can run on this game now, and why not."""
         if not self.builds:
@@ -96,6 +102,23 @@ class Connector:
         """{character id: {portraits: [{file, res}], dialogues: [...]}}: what the game has for each one beyond
         where they are (conversation figures, dialogue files), when the connector knows its format."""
         return {}
+
+    def dialogues(self, path: Path, settings: dict, game: dict | None = None) -> dict:
+        """{conversations: [...], unread: [{file, format, error}], more}: the game's conversations, each as the plain
+        graph dialogue_formats describes, with `scenes`: the game's scenes that use its file. Every connector reads the
+        common formats (Dialogue Manager, Dialogic, Yarn, Ink, JSON dialogue graphs); one that knows how its
+        framework writes its own says so in dialogue_json_fields, or overrides this."""
+        from . import dialogue_formats as D
+        r = D.read_game(Path(path), self.dialogue_json_fields)
+        hints = D.scenes_using(Path(path), (game or {}).get("scenes") or {}, [c["file"] for c in r["conversations"]])
+        for c in r["conversations"]:
+            c["scenes"] = hints.get(c["file"], [])
+        return r
+
+    def dialogue_json_fields(self, rel: str) -> tuple[dict, str] | None:
+        """For a JSON file of the game (its path in the game's folder): (which keys mean what, the format's name) when
+        it is written in this framework's own dialogue format, so it is read without guessing; None to guess."""
+        return None
 
     def references(self, path: Path, sid: str, game: dict) -> list[dict]:
         """Places in the game outside the scene itself that still name it (after deleting it)."""

@@ -322,6 +322,14 @@ def _flags(project: Path) -> list[str]:
 
 # --- the characters' own files: conversation figures and dialogue files (this framework's format) ---
 
+# How its dialogue files say things (dialogue_formats.read_json_graph): a node's "speaker" (none: the player), "text",
+# "goto" ("END" closes), "choices" [{text, goto, if, if_not}], "set" flags, "give"/"take" an item, and "event" for the
+# scene's script (kept in the node's notes: Cassetto can't say what a scene's script does).
+DIALOGUE_FIELDS = {"text": ("text",), "who": ("speaker",), "who_default": ("player",), "next": ("goto",),
+                   "choices": ("choices",), "option_text": ("text",), "if": ("if",), "if_not": ("if_not",),
+                   "set": ("set",), "unset": (), "give": ("give",), "take": ("take",), "vars": (), "keep": ("event",),
+                   "id": ()}
+
 def dialogue_summary(data: dict, cid: str) -> dict:
     """What a conversation does: the topics the player can pick at its start, how many lines the character says,
     the flags it sets and needs, the items it gives and takes."""
@@ -688,6 +696,12 @@ class SceneRouterConnector(GodotAssets, Connector):
 
     def pictures(self, game: dict) -> bool:
         return True
+
+    def dialogue_json_fields(self, rel: str) -> tuple[dict, str] | None:
+        """The framework's conversations: res://characters/<id>/*.json, as ui/dialogue.gd plays them."""
+        if not re.match(r"^characters/[^/]+/[^/]+\.json$", rel):
+            return None
+        return DIALOGUE_FIELDS, "SceneRouter dialogue (JSON)"
 
     def character_media(self, path: Path, settings: dict) -> dict:
         return character_media(Path(path))
