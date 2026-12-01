@@ -38,6 +38,7 @@
     { id: 'puzzles', title: 'Puzzle Charts', sub: 'Puzzle dependency charts' },
     { id: 'characters', title: 'Characters', sub: 'The cast and their sheets' },
     { id: 'assets', title: 'Assets', sub: 'Every file the game is made of' },
+    { id: 'production', title: 'Board', sub: 'The work to do on the game' },
   ];
   const A = [];
   const add = (scope, group, list) => { for (const [id, label, keys, sub] of list) A.push({ id, scope, group, label, sub: sub || '', defaults: keys }); };
@@ -55,6 +56,7 @@
     ['suite.go.puzzles', 'Go to Puzzle Charts', ['Ctrl+2']],
     ['suite.go.characters', 'Go to Characters', ['Ctrl+3']],
     ['suite.go.assets', 'Go to Assets', ['Ctrl+4']],
+    ['suite.go.production', 'Go to Board', ['Ctrl+5']],
     ['suite.next', 'Go to the next module', []],
     ['suite.prev', 'Go to the previous module', []],
   ]);
@@ -128,6 +130,21 @@
     ['assets.layout', 'Grid or list', ['V']],
     ['assets.bigger', 'Bigger thumbnails', ['=']],
     ['assets.smaller', 'Smaller thumbnails', ['-']],
+  ]);
+  add('production', 'Cards', [
+    ['production.add', 'Add a card', ['N'], 'To the column of the card picked, else to the first'],
+    ['production.undo', 'Undo', ['Ctrl+Z']],
+    ['production.redo', 'Redo', ['Ctrl+Shift+Z', 'Ctrl+Y']],
+    ['production.archive', 'Archive the card picked', ['Delete']],
+    ['production.left', 'Move the card to the column before', ['Alt+Left']],
+    ['production.right', 'Move the card to the next column', ['Alt+Right']],
+    ['production.up', 'Move the card up', ['Alt+Up']],
+    ['production.down', 'Move the card down', ['Alt+Down']],
+    ['production.find', 'Search the cards', ['/']],
+  ]);
+  add('production', 'View', [
+    ['production.board', 'Board', ['1']],
+    ['production.archived', 'Archive', ['2'], 'The archived cards'],
   ]);
   // keys that do one thing everywhere and can't be changed, listed so nobody looks for them
   const FIXED = [

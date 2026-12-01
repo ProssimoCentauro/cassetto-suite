@@ -1,7 +1,8 @@
 # Cassetto
 
 A desktop suite for designing the structure of games: their world, their puzzles, their characters and their assets.
-One project holds a game's **world**, its **puzzles**, its **characters** and a view of its **assets**. Each is a module
+One project holds a game's **world**, its **puzzles**, its **characters**, a view of its **assets** and a **board** of the
+work to do. Each is a module
 of the suite:
 
 - **Plastico** (`plastico/`): the world as a 3D model. Scenes are blocks, ways between them are paths,
@@ -42,11 +43,21 @@ of the suite:
     the project open, refuses to move or delete a scene of the world (Plastico does that) and asks before deleting a
     file something uses. Every change is backed up and **Undo** (Ctrl+Z) puts it back, while nothing changed since.
   - *Open* opens a file in the program this computer opens it with; *Show folder* in the file manager.
+- **Board** (`board/`): the work to do on the game, as cards in columns (*Ideas*, *To do*, *In progress*, *To try*, *Done*
+  to start with: rename, add, move or take them out, and say which hold finished cards).
+  - **Cards** are dragged between columns, or moved with the keys (Alt and the arrows). A card has a title, a description,
+    a checklist, labels, the person working on it (any name; the ones used before are suggested) and a due date, red once
+    it is past.
+  - **About**: a card links to scenes, characters, puzzle charts and assets, and each opens where it lives. The links
+    follow when an id changes or a file moves; one whose target is gone shows crossed out.
+  - **Filters**: words, label, person, act (of the linked scenes and charts), and what it is linked to.
+  - Cards are **archived**, never deleted, and go back with a click. **Undo** and **Redo** take back any change to the
+    board while the project is open.
 
 Inside Cassetto none of them has a column of its own: the **project tree** on the left is the way around
 (acts, areas, scenes, charts, characters, assets), and each row's + adds what goes there.
 
-The four share one project and work on each other's data. Cassetto works without Godot. A Godot game
+The five share one project and work on each other's data. Cassetto works without Godot. A Godot game
 can be linked when you want one.
 
 ## Who Cassetto is for
@@ -109,7 +120,7 @@ of Qt the window never loads (`packaging/trim_qt.py`). The result is about 450 M
 
 ```
 My game/
-  cassetto.json        manifest: {"format": "cassetto.project", "version": 1, name, id, modules: {plastico: {version}, puzzles: {version}, characters: {version}, assets: {version}}}
+  cassetto.json        manifest: {"format": "cassetto.project", "version": 1, name, id, modules: {plastico: {version}, puzzles: {version}, characters: {version}, assets: {version}, production: {version}}}
   plastico/world.json  the world plan (Plastico's own format, "v": 3: block sizes in grid cells, parent scene, charts per scene,
                        groups of states: groups [{id, name, acts, states [{id, name}]}]), world.files/ sketches,
                        .history/ the last 60 saves
@@ -121,6 +132,9 @@ My game/
                        licence, url, owner, notes}} (a key is game/<path> or library/<path>), planned [{id, name,
                        kind, links, status, owner, notes, file}]
   assets/library/      the project's own files (not the game's)
+  production/board.json  the board ("v": 1): columns [{id, name, done, cards: [ids in order]}], labels [{id, name, color}],
+                       cards {id: {title, description, checklist, labels, person, due, links, archived, from, created,
+                       updated}} (a link is scene:id, character:id, chart:id or asset:key)
   backups/             what each Godot build replaced; backups/assets and backups/assets-library what Assets changed
 ```
 
@@ -189,6 +203,7 @@ puzzle-charts/       Puzzle Charts: index.html is still the claude.ai artifact p
                      cassetto-db.js stands in for the artifact's database and saves into the project
 characters/          Characters' page (index.html, app.css, app.js): plain JS, no build step
 assets/              Assets' page (index.html, app.css, app.js, preview3d.js with Plastico's three.js)
+board/               Board's page (index.html, app.css, app.js)
 ```
 
 - **Modules.** A module owns one folder of the project. It answers its own API, serves its own page,
@@ -252,6 +267,7 @@ assets/              Assets' page (index.html, app.css, app.js, preview3d.js wit
 | A character's id changing | Characters or Plastico's World settings | `world.change_person_id`, then `puzzles.rename_person` and `characters.rename_person` | the world and who is where, the puzzle steps' Who, the sheets and their relations | at once |
 | The character sheets | Characters | `characters.cast` (the cast with their step counts) | the project tree's Characters branch | on every `characters.changed` |
 | A scene's or character's id changing (Assets' links) | Plastico or Characters | `assets.rename_ref` | the links of the files and planned assets | at once |
+| A scene's or character's id changing, or an asset moving (the cards' links) | Plastico, Characters or Assets | `production.rename_ref` | the links of the board's cards | at once |
 | The assets of a scene, character, item, act or chart | worked out by Assets: what the scene's file in the game uses (down through its pieces, not into other scenes), the files linked by hand, the pictures the game keeps for a character | `assets.for_refs` | Plastico's scene inspector (*Assets*), a character's sheet (*Assets*), an item step in Puzzle Charts (its picture) | on every look |
 | How many assets of each kind, planned, missing | Assets | `assets.summary` | the project tree's Assets branch (its red dot: files named but not there) | on every `assets.changed` |
 | The linked game's files, its scenes' files, its items | Plastico (through the connector) | `world.game_files` | Assets | on every look |
@@ -463,6 +479,9 @@ uvx playwright install chromium                           # once, if there is no
 the scenes' assets, missing and unused files, moves that change every reference and undo every byte, what is refused
 (paths outside, the engine's files, a used file, a scene of the world, the editor open), names in any script, the
 library without a game, links following ids, the agent tools and the HTTP API.
+
+`tests/test_board.py` runs Board without a browser: order, what is refused, undo and redo of every kind of change, the
+archive, links following ids through every module, a damaged file and one edited by hand, the agent tools and the HTTP API.
 
 `tests/test_agent.py` runs the agent panel's server side against `tests/fake_acp_agent.py`, a small ACP agent that
 uses Cassetto's real MCP server: a conversation, permissions, modes, stopping, signing in, a conversation loaded

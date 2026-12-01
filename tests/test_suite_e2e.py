@@ -478,7 +478,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.press("body", "Control+,")
     page.wait_for_selector(".modal-box.settings .kb-row")
     assert page.text_content(".set-tab[aria-current=true]").startswith("Keyboard shortcuts")
-    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters", "Assets"]
+    assert [h.strip() for h in page.eval_on_selector_all(".kb-sec-h h4", "hs => hs.map(h => h.textContent)")] == ["Everywhere", "Plastico", "Puzzle Charts", "Characters", "Assets", "Board"]
     shot(page, "20-settings-keys")
 
     # search by name, then by pressing the keys
@@ -487,7 +487,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.click(".kb-find")
     page.keyboard.press("Control+Z")
     assert page.input_value(".kb-search input") == "Ctrl+Z"
-    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo", "Undo the last change to the files"]
+    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo", "Undo the last change to the files", "Undo"]
 
     # give "Add a scene" the key G instead of N
     page.fill(".kb-search input", "add a scene")
@@ -525,7 +525,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     pl.wait_for_selector("#f-new-name")
     pl.press("#f-new-name", "Escape")
     assert pl.get_attribute("#btn-add", "title").endswith("(G)")
-    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)", "Assets (Ctrl+4)"]
+    assert page.eval_on_selector_all("#tabs .tab", "ts => ts.map(t => t.title)") == ["Plastico (Ctrl+1)", "Puzzle Charts (Ctrl+2)", "Characters (Ctrl+3)", "Assets (Ctrl+4)", "Board (Ctrl+5)"]
     assert page.locator("#tabs kbd").count() == 0      # the keys on the tabs only when asked for (Settings › Appearance)
     before = page.evaluate("CassettoTheme.get()")
     pl.press("body", "Control+b")                      # now the theme's, not the tree's
@@ -1404,4 +1404,146 @@ def test_retro_themes_are_picked_in_their_own_settings_section(server, browser, 
     page.click(".set-retro-link >> text=Retro themes…")
     page.wait_for_selector(".set-tab[data-pane=retro][aria-current=true]")
     assert page.eval_on_selector_all(".theme-card[aria-checked=true]", "bs => bs.length") == 0
+    assert not errors, errors
+
+
+def test_the_board_in_a_browser(server, browser, home):
+    """Board: cards are written, dragged, moved with the keys, filled in, linked, filtered, archived and undone; a change
+    made by an agent shows at once, and what someone is writing is never taken away by it."""
+    core, srv = server()
+    core.create_project(home / "projects" / "Harbour", "Harbour")
+    core.call_tool("world_add", {"scenes": [{"name": "Café Écluse", "id": "cafe"}]})
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#tabs .tab >> text=Board")
+    page.click("#tabs .tab >> text=Board")
+    bd = frame(page, "production")
+    bd.wait_for_selector(".col")
+    assert bd.eval_on_selector_all(".col h3", "hs => hs.map(h => h.textContent)") == ["Ideas", "To do", "In progress", "To try", "Done"]
+    column = lambda c: bd.eval_on_selector_all(f'.col[data-col="{c}"] .bcard .ti', "ns => ns.map(n => n.textContent)")  # noqa: E731
+    mod = core.modules["production"]
+
+    def shows(c, want):
+        bd.wait_for_function("([c, want]) => JSON.stringify([...document.querySelectorAll(`.col[data-col=\"${c}\"] .bcard .ti`)].map(n => n.textContent)) === JSON.stringify(want)", arg=[c, want])
+
+    # written one after the other, without leaving the keyboard
+    bd.click('.col[data-col="todo"] .add')
+    for t in ("Draw the café", "Écrire le menu", "Music"):
+        bd.fill("#new-card", t)
+        bd.press("#new-card", "Enter")
+        bd.wait_for_selector(f'.bcard >> text="{t}"')
+    bd.press("#new-card", "Escape")
+    shows("todo", ["Draw the café", "Écrire le menu", "Music"])
+    shot(page, "50-board")
+
+    def drag(what, onto, dy):
+        """As a hand does it, in steps: one jump from card to column sometimes never drops in headless Chromium."""
+        a, b = (bd.locator(x).bounding_box() for x in (what, onto))
+        page.mouse.move(a["x"] + 30, a["y"] + 12)
+        page.mouse.down()
+        page.mouse.move(a["x"] + 40, a["y"] + 16, steps=4)
+        page.mouse.move(b["x"] + 100, b["y"] + dy, steps=8)
+        page.mouse.move(b["x"] + 102, b["y"] + dy)
+        page.mouse.up()
+
+    # dragged to another column, then above a card of it
+    drag('.bcard:has-text("Music")', '.col[data-col="doing"]', 30)
+    shows("doing", ["Music"])
+    drag('.bcard:has-text("Draw")', '.bcard:has-text("Music")', 3)
+    shows("doing", ["Draw the café", "Music"])
+    assert not bd.query_selector(".drop") and not bd.query_selector(".dragging")
+
+    # picked, and moved with the keys
+    bd.click('.bcard:has-text("Draw")')
+    bd.wait_for_selector("#insp:not([hidden])")
+    bd.press('.bcard:has-text("Draw")', "Alt+ArrowDown")
+    shows("doing", ["Music", "Draw the café"])
+    bd.press('.bcard:has-text("Draw")', "Alt+ArrowRight")
+    shows("try", ["Draw the café"])
+
+    # filled in: a label, a checklist, a past day, a link to a scene
+    bd.click('#insp .labels.pick >> text=Art')
+    bd.wait_for_selector('.bcard:has-text("Draw") .label >> text=Art')
+    for t in ("walls", "lights"):
+        bd.fill('[data-f="ck:new"]', t)
+        bd.press('[data-f="ck:new"]', "Enter")
+    bd.wait_for_selector('.bcard:has-text("Draw") >> text=0/2')
+    bd.check('[data-f="ck:0"]')
+    bd.wait_for_selector('.bcard:has-text("Draw") >> text=1/2')
+    bd.fill('#insp input[type=date]', "2020-01-31")
+    bd.wait_for_selector('.bcard:has-text("Draw") .late')
+    bd.fill('[data-f="link:new"]', "écluse")
+    bd.click('.found >> text=Café Écluse')
+    bd.wait_for_selector('.bcard:has-text("Draw") .lk >> text=Café Écluse')
+    shot(page, "51-board-card")
+
+    # what is being written stays while an agent changes the board, and is saved by picking another card
+    bd.fill('[data-f="description"]', "Half a sen")
+    core.call_tool("board_add", {"cards": [{"title": "From the agent"}], "column": "Ideas"})
+    shows("ideas", ["From the agent"])
+    assert bd.input_value('[data-f="description"]') == "Half a sen"
+    bd.click('.bcard:has-text("Music")')       # the click isn't lost to the board drawing itself again
+    bd.wait_for_function("document.querySelector('#insp .title').value === 'Music'")
+    draw = next(i for i, c in mod.board()["cards"].items() if c["title"] == "Draw the café")
+    for _ in range(50):
+        if mod.board()["cards"][draw]["description"]:
+            break
+        page.wait_for_timeout(50)
+    assert mod.board()["cards"][draw]["description"] == "Half a sen"
+
+    # filters, and a card shown from elsewhere takes them off when they hide it
+    bd.select_option('[aria-label="Label"]', label="Art")
+    shows("doing", [])
+    assert column("try") == ["Draw the café"] and bd.text_content("#view-note") == "1 of 4 cards"
+    music = next(i for i, c in mod.board()["cards"].items() if c["title"] == "Music")
+    core.call_tool("cassetto_show", {"module": "production", "card": music})
+    shows("doing", ["Music"])
+    bd.fill("#q", "lights")
+    shows("doing", [])
+    bd.click("text=Show every card")
+    shows("doing", ["Music"])
+
+    # archived, put back, undone
+    bd.click('.bcard:has-text("Music")')
+    bd.click("#insp >> text=Archive")
+    shows("doing", [])
+    bd.click('#views-seg [data-view="archive"]')
+    bd.click('.arow:has-text("Music") >> text=Put it back')
+    bd.wait_for_selector("text=Nothing archived")
+    bd.click('#views-seg [data-view="board"]')
+    shows("doing", ["Music"])
+    bd.click("#btn-undo")
+    shows("doing", [])
+    bd.click("#btn-redo")
+    shows("doing", ["Music"])
+
+    # columns and labels
+    bd.click('.col[data-col="doing"] header button')
+    bd.click("#col-menu >> text=Take out the column…")
+    bd.select_option("#modal select", label="Done")
+    bd.click("#modal .btn.primary")
+    shows("done", ["Music"])
+    bd.click("text=Add a column")
+    bd.fill("#modal input", "Polish ✨")
+    bd.press("#modal input", "Enter")
+    bd.wait_for_selector('.col h3 >> text=Polish ✨')
+    bd.click("#btn-labels")
+    bd.fill('[aria-label="A new label"]', "Story")
+    bd.press('[aria-label="A new label"]', "Enter")
+    bd.wait_for_selector('[aria-label="Name of Story"]')
+    shot(page, "52-board-labels")
+    bd.click("#modal .btn.primary")
+
+    # a link opens what it names, in its module
+    bd.click('.bcard:has-text("Draw")')
+    bd.click("#insp .links >> text=Café Écluse")
+    page.wait_for_selector('iframe[src="/m/plastico/"]:not([hidden])')
+    assert not errors, errors
+
+    # a file that can't be read: said, and nothing offered that would write over it
+    mod.file.write_text("{oops", encoding="utf-8")
+    page.click("#tabs .tab >> text=Board")
+    bd.wait_for_selector("text=The board can’t be read")
+    assert bd.is_disabled("#btn-add")
+    shot(page, "53-board-damaged")
+    assert mod.file.read_text(encoding="utf-8") == "{oops"
     assert not errors, errors

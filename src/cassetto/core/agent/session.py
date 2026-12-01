@@ -38,7 +38,8 @@ from .acp import Closed, Connection, RpcError
 PROTOCOL = 1
 KEEP_ITEMS = 400
 TEXT_MAX = 60_000
-MODULE_NAMES = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters", "assets": "Assets"}
+MODULE_NAMES = {"plastico": "Plastico", "puzzles": "Puzzle Charts", "characters": "Characters", "assets": "Assets",
+                "production": "Board"}
 CONTRIBUTE = re.compile(r"^/contribute(?:\s+|$)", re.I)
 OWN_COMMANDS = [{"name": "contribute", "description": "Contribute a change to Cassetto: describe it, the agent makes it, "
                  "you open the pull request with one click (no git needed)"}]
