@@ -26,7 +26,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
-from plastico.files import save_file
+from plastico.files import read_file, save_file
 
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..paths import BOARD_WEB
@@ -182,11 +182,11 @@ class BoardModule(Module):
         undo: its steps are about the board as it was."""
         with self._lock:
             try:
-                raw = self.file.read_bytes()
+                raw = read_file(self.file)
             except FileNotFoundError:
                 raw = b""
             except OSError as e:
-                raise ValueError(f"production/board.json can't be read: {e.strerror}.") from e
+                raise ValueError(f"production/board.json can't be read: {e.strerror or e}") from e
             if self._doc is not None and raw == self._raw:
                 return self._doc
             if raw:

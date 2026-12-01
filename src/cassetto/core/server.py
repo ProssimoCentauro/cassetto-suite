@@ -358,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["settings"]:
             if method == "PUT":
                 agents.save(self._jbody())
-            st = agents.load()
+            st = agents.load(to_change=True)
             g = (self.core.optional("world.catalog") or {}).get("godot", "")
             dirs = [d for d in (g, str(self.core.project.path) if self.core.project else "") if d]
             return self._json({"settings": st, "agents": agents.agents(st), "file": str(agents.path()),

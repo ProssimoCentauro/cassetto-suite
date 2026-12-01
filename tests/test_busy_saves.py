@@ -1,6 +1,6 @@
-"""Saves while another program has the file open, which Windows refuses to replace: every save waits a little and gets
-there, or says why it couldn't and leaves what was saved whole. Elsewhere the refusal is made up, so it is tested on
-every system."""
+"""Saves while another program has the file open, which Windows refuses to replace, and reads while it is replaced,
+which Windows refuses too: each waits a little and gets there, or says why it couldn't. What was saved stays whole, and
+a read that was refused is never an empty file. Elsewhere the refusal is made up, so it is tested on every system."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 from plastico import files, store
 
+from cassetto.core import project as projects
 from cassetto.core import settings
+from cassetto.core.agent import registry
 
 
 def refusal(code=32):
@@ -158,6 +160,161 @@ def test_two_saves_of_the_world_from_one_version_conflict_even_while_one_waits(g
         store.save({**w, "name": "Two"}, w["rev"], root)
     one.join(10)
     assert store.load("world", root)["name"] == "One"
+
+
+# --- reads ---
+
+@pytest.fixture
+def unreadable(monkeypatch):
+    """unreadable(file, n): the next n times the file is opened are refused, as on Windows (None: all of them)."""
+    real = Path.read_bytes
+    monkeypatch.setattr(files, "WINDOWS", True)
+
+    def set_(file, n):
+        set_.times = 0
+
+        def read_bytes(self):
+            if self == file and (n is None or set_.times < n):
+                set_.times += 1
+                raise PermissionError(13, "Permission denied", str(self))
+            return real(self)
+        monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    return set_
+
+
+READS = {
+    "project": lambda c: projects.load(c.project.path).name,
+    "settings": lambda c: settings.load_keys(),
+    "world": lambda c: store.load("world", c.modules["plastico"].ctx.data_dir)["name"],
+    "chart": lambda c: c.modules["puzzles"].docs(),
+    "character": lambda c: c.modules["characters"].sheet("elda"),
+    "board": lambda c: c.modules["production"].board(),
+    "assets": lambda c: c.modules["assets"].meta(),
+}
+
+
+@pytest.mark.parametrize("what", READS)
+def test_a_read_waits_for_a_busy_file(game, unreadable, what):
+    f, want = SAVES[what][0](game), READS[what](game)
+    unreadable(f, 3)
+    assert READS[what](game) == want and unreadable.times == 3
+
+
+@pytest.mark.parametrize("what", READS)
+def test_a_file_that_cant_be_read_isnt_an_empty_one(game, unreadable, monkeypatch, what):
+    monkeypatch.setattr(files, "PATIENCE", 0.05)
+    f = SAVES[what][0](game)
+    unreadable(f, None)
+    with pytest.raises((files.FileBusy, projects.ProjectError, ValueError), match=f"Can't read {f.name}: another program"):
+        READS[what](game)
+
+
+CHANGES = {
+    "assets": lambda c: c.modules["assets"].plan(fields={"name": "Second"}),
+    "character": lambda c: c.modules["characters"].write("elda", {"summary": "Second"}),
+    "board": lambda c: c.modules["production"].add([{"title": "Second"}], "todo"),
+    "world": lambda c: store.undo("world", c.modules["plastico"].ctx.data_dir),
+    "settings": lambda c: settings.save_keys({"shell.find": ["Ctrl+J"]}),
+}
+
+
+@pytest.mark.parametrize("what", CHANGES)
+def test_a_change_never_writes_over_what_couldnt_be_read(game, unreadable, monkeypatch, what):
+    monkeypatch.setattr(files, "PATIENCE", 0.05)
+    f = SAVES[what][0](game)
+    before = f.read_bytes()
+    with monkeypatch.context():
+        unreadable(f, None)
+        with pytest.raises((files.FileBusy, ValueError), match="another program is using it"):
+            CHANGES[what](game)
+    unreadable(f, 0)
+    assert f.read_bytes() == before
+
+
+def test_the_worlds_redo_isnt_forgotten(game, unreadable, monkeypatch):
+    monkeypatch.setattr(files, "PATIENCE", 0.05)
+    root = game.modules["plastico"].ctx.data_dir
+    world_save(game)
+    world_save(game)
+    assert store.undo("world", root)["done"]
+    f = root / ".history" / "world" / "undo-state.json"
+    unreadable(f, None)
+    rev = store.load("world", root)["rev"]
+    with pytest.raises(files.FileBusy):
+        store.undo("world", root)
+    assert store.load("world", root)["rev"] == rev
+    unreadable(f, 0)
+    assert store.redo("world", root)["done"]
+
+
+def test_the_recent_projects_stay_and_the_project_opens(game, home, unreadable, monkeypatch):
+    monkeypatch.setattr(files, "PATIENCE", 0.05)
+    path, f = game.project.path, home / "config" / "recent.json"
+    game.close_project()
+    before = f.read_bytes()
+    unreadable(f, None)
+    assert game.open_project(path).path == path
+    with pytest.raises(files.FileBusy):
+        projects.forget(str(path))
+    unreadable(f, 0)
+    assert f.read_bytes() == before
+
+
+def test_the_agents_settings_arent_shown_empty_to_be_saved(home, unreadable, monkeypatch):
+    monkeypatch.setattr(files, "PATIENCE", 0.05)
+    registry.save({"agent": "fake"})
+    unreadable(registry.path(), None)
+    with pytest.raises(files.FileBusy):
+        registry.load(to_change=True)
+    unreadable(registry.path(), 2)
+    assert registry.load()["agent"] == "fake"
+
+
+def test_a_folder_or_a_refusal_elsewhere_isnt_waited_for(tmp_path, unreadable, monkeypatch):
+    f = tmp_path / "a.json"
+    files.save_file(f, "one")
+    monkeypatch.setattr(files, "WINDOWS", False)
+    unreadable(f, None)
+    with pytest.raises(PermissionError) as e:
+        files.read_file(f)
+    assert unreadable.times == 1 and not isinstance(e.value, files.FileBusy)
+
+
+def test_a_read_waits_for_a_save_in_progress(tmp_path, first_refused):
+    f = tmp_path / "a.json"
+    files.save_file(f, "one")
+    waiting = first_refused()
+    t = threading.Thread(target=files.save_file, args=(f, "two"))
+    t.start()
+    assert waiting.wait(10)
+    assert files.read_file(f) == b"two"
+    t.join(10)
+
+
+def test_reads_and_saves_at_once(tmp_path):
+    f = tmp_path / "a.json"
+    files.save_file(f, json.dumps({"n": 0, "x": "y" * 20000}))
+    stop, failed = threading.Event(), []
+
+    def reader():
+        while not stop.is_set():
+            try:
+                assert f.exists() and len(files.read_json(f)["x"]) == 20000
+            except Exception as e:  # noqa: BLE001
+                failed.append(e)
+                return
+    ts = [threading.Thread(target=reader) for _ in range(3)]
+    for t in ts:
+        t.start()
+    try:
+        for n in range(100):
+            files.save_file(f, json.dumps({"n": n, "x": "y" * 20000}))
+    finally:
+        stop.set()
+        for t in ts:
+            t.join(10)
+    assert not failed, failed
+    assert files.read_json(f)["n"] == 99 and leftovers(f) == []
 
 
 @pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to replace a file that is open")

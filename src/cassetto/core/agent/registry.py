@@ -22,6 +22,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from plastico.files import FileBusy, read_json
+
 from ...paths import config_dir
 from ..project import _write_json
 
@@ -90,10 +92,13 @@ def path() -> Path:
     return config_dir() / FILE
 
 
-def load() -> dict:
+def load(to_change: bool = False) -> dict:
+    """The choices. `to_change` (they go to the page that saves them): a file that can't be read now isn't an empty one."""
     try:
-        d = json.loads(path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        d = read_json(path())
+    except (OSError, ValueError) as e:
+        if to_change and isinstance(e, FileBusy):
+            raise
         d = {}
     if not isinstance(d, dict) or d.get("format") != FORMAT or int(d.get("version", 1)) > VERSION:
         d = {} if not isinstance(d, dict) or d.get("format") != FORMAT else d

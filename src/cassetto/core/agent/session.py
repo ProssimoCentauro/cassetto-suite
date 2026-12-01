@@ -26,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from plastico.files import read_json
+
 from ... import __version__
 from ...contrib import relaunch
 from ...contrib import rules as contrib_rules
@@ -385,7 +387,7 @@ class AgentHost:
 
     def _read_store(self, pid: str) -> dict:
         try:
-            d = json.loads(self._store(pid).read_text(encoding="utf-8"))
+            d = read_json(self._store(pid))
             return d if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}

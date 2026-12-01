@@ -25,7 +25,7 @@ import shutil
 import time
 from pathlib import Path
 
-from plastico.files import save_file
+from plastico.files import FileBusy, read_json, save_file
 
 from ..core.modules import Interface, Module, Tool, schema, titled, with_suite_look
 from ..core.project import ProjectError
@@ -181,7 +181,9 @@ class PuzzlesModule(Module):
 
     def _read(self, f: Path) -> dict | None:
         try:
-            d = json.loads(f.read_text(encoding="utf-8"))
+            d = read_json(f)
+        except FileBusy:
+            raise            # a chart that can't be opened now isn't one that isn't there
         except (OSError, ValueError):
             return None
         return d if isinstance(d, dict) else None
