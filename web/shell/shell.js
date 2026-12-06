@@ -39,6 +39,9 @@
   const S = {
     state: null, active: null, seq: 0,
     frames: new Map(),        // module id -> iframe
+    hints: new Map(),         // module id -> what the mouse and the keys do on what is under its pointer (the status bar)
+    sels: new Map(),          // module id -> what is picked there, in words (the status bar)
+    treeHint: null,           // the same, while the pointer is on the project tree
     links: new Map(),         // module id -> {subs, hooks}
     signals: new Map(),       // "<module>.<type>" -> the last {source, data} a page signalled (cassetto.signal)
     statuses: new Map(),      // module id -> {state, text}
@@ -95,6 +98,10 @@
         navigate: (mod, target) => show(mod, target),
         status(state, text) { S.statuses.set(id, { state, text: text || '' }); renderStatus(); },
         selected(t) { if (id === S.active || !t) treeSelect(t, true); },
+        // the status bar: [{mouse: 'left'|'right'|'middle'|'wheel', action: a keys.js id, keys: 'Shift', text}] or null,
+        // and what is picked, in a few words ("Harbour", "3 files")
+        hint(items) { S.hints.set(id, Array.isArray(items) && items.length ? items : null); if (id === S.active) renderHints(); },
+        selection(text) { S.sels.set(id, String(text || '')); if (id === S.active) renderSel(); },
         act: () => S.act,
         setAct: (a, follow) => setAct(a, id, follow),
         state: (g) => S.states[g] || '',
@@ -129,6 +136,13 @@
     pickFiles: async () => { const p = window.pywebview && window.pywebview.api; return p && p.pick_files ? p.pick_files('') : null; },
     error: (msg) => toast(msg, 'bad'),
     // what the panel keeps (open or hidden, its width, what is being written)
+    // the agent panel says what its agent is doing; the status bar shows it while it is worth knowing
+    agentState(state, text) {
+      const a = $('#sb-agent'); if (!a) return;
+      const show = ['busy', 'starting', 'auth', 'error'].includes(state);
+      a.hidden = !show; a.dataset.s = state || '';
+      a.textContent = show ? `Agent: ${text || state}` : '';
+    },
     agentUi: {
       get: () => ({ ...S.agentUi }),
       set(patch) {
@@ -210,6 +224,7 @@
     if (prev && prev !== id) emitTo(prev, 'deactivate', {});
     emitTo(id, 'activate', {});
     if (prev !== id) emitShell('module', { module: id });
+    renderHints(); renderSel();
     if (target) { S.pendingNav.set(id, target); deliverNav(id); }
     try { f.contentWindow && f.contentWindow.focus(); } catch (e) { /* not ready */ }
     reportScreen();
@@ -308,6 +323,50 @@
     st.title = all.length ? all.map(([id, s]) => `${titleOf(id)}: ${s.text || s.state}`).join('\n') : 'Every change is saved as you make it';
     renderTabs();
   }
+  // The status bar's hints: the mouse's buttons drawn as in Blender's, an action's keys as they are now (keys.js);
+  // an action without keys says nothing. The project tree's own while the pointer is on it.
+  const MOUSE_BODY = '<rect x="1" y="1" width="9" height="12" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M5.5 1v5M1.2 6h8.6" fill="none" stroke="currentColor" stroke-width="1.1"/>';
+  const MOUSE_PART = { left: '<path d="M5.5 1.4A4.1 4.1 0 0 0 1.4 5.5V6h4.1z" fill="currentColor"/>', right: '<path d="M5.5 1.4A4.1 4.1 0 0 1 9.6 5.5V6H5.5z" fill="currentColor"/>',
+    middle: '<rect x="4.5" y="2.4" width="2" height="3" rx="1" fill="currentColor"/>', wheel: '<rect x="4.5" y="2.4" width="2" height="3" rx="1" fill="currentColor"/><path d="M5.5 7.5v3" stroke="currentColor" stroke-width="1.1" stroke-dasharray="1 1"/>' };
+  const MOUSE_NAME = { left: 'Left button', right: 'Right button', middle: 'Middle button', wheel: 'Wheel' };
+  function hintEl(h) {
+    const keys = h.action ? K.label(h.action) : h.keys || '';
+    if (h.action && !keys) return null;
+    const s = el('span', 'sb-h');
+    if (h.mouse && MOUSE_PART[h.mouse]) {
+      const i = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); i.setAttribute('viewBox', '0 0 11 14');
+      i.setAttribute('role', 'img'); i.setAttribute('aria-label', MOUSE_NAME[h.mouse]); i.innerHTML = MOUSE_BODY + MOUSE_PART[h.mouse]; s.append(i);
+    }
+    if (keys) s.append(el('kbd', '', keys));
+    s.append(document.createTextNode(h.text || ''));
+    return s;
+  }
+  function renderHints() {
+    const box = $('#sb-hints'); if (!box) return;
+    const items = S.treeHint || (project() && S.hints.get(S.active)) || [];
+    const key = JSON.stringify(items) + K.label('suite.find');
+    if (box._key === key) return;
+    box._key = key; box.textContent = '';
+    for (const h of items) { const e = hintEl(h); if (e) box.append(e); }
+  }
+  function renderSel() { const s = $('#sb-sel'); if (s) s.textContent = project() ? S.sels.get(S.active) || '' : ''; }
+  function treeHints(row) {
+    const items = [], kids = row.hasAttribute('aria-expanded');
+    if (row.closest('#files-body')) items.push({ mouse: 'left', text: kids ? 'Fold, unfold' : 'Pick · double-click: open' });
+    else if (row._pick) items.push({ mouse: 'left', text: 'Open' });
+    if (row.draggable) items.push({ mouse: 'left', text: 'Drag: move it' });
+    if (window.CassettoMenu) items.push({ mouse: 'right', text: 'Menu' });
+    items.push({ keys: '↑ ↓', text: 'Up and down the tree' });
+    if (kids) items.push({ keys: '← →', text: 'Fold, unfold' });
+    items.push({ action: 'suite.find', text: 'Find' });
+    return items;
+  }
+  K.onChange(() => { const b = $('#sb-hints'); if (b) b._key = ''; renderHints(); });
+  $('#tree').addEventListener('pointerover', (e) => {
+    const row = e.target.closest && e.target.closest('.tn');
+    S.treeHint = row ? treeHints(row) : null; renderHints();
+  });
+  $('#tree').addEventListener('pointerleave', () => { S.treeHint = null; renderHints(); });
   // a development build (0.2.0.dev1) is a test version: it says so in the bar, the title and Settings
   function appVersion() { return (S.state && S.state.app && S.state.app.version) || ''; }
   function isTest() { return /\.dev\d*$/.test(appVersion()); }
@@ -618,7 +677,7 @@
       }
     });
     li.append(row);
-    row._drag = drag || null; row._drop = drop || null; row._open = setOpen;
+    row._drag = drag || null; row._drop = drop || null; row._open = setOpen; row._pick = onPick || null;
     if (drag) { row.draggable = true; row.classList.add('can-drag'); }
     if (kids) {
       ul = el('ul'); ul.setAttribute('role', 'group'); ul.hidden = !open;

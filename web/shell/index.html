@@ -32,16 +32,9 @@
       </button>
       <div class="menu" id="menu-project" hidden></div>
     </div>
-    <span class="status" id="status" data-s="ok" title="" role="status"><span class="dot"></span><span id="status-text">Ready</span></span>
     </div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Modules"></nav>
     <div class="bar-right">
-      <div class="menu-wrap">
-        <button class="chip" id="btn-links" type="button" hidden aria-haspopup="true" aria-expanded="false"></button>
-        <div class="menu right wide" id="menu-links" hidden></div>
-      </div>
-      <button class="chip" id="btn-godot" type="button" hidden></button>
-      <span class="bar-sep" aria-hidden="true"></span>
       <div class="menu-wrap">
         <button class="bar-icon" id="btn-theme" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Theme" title="Theme: System">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/></svg>
@@ -99,6 +92,19 @@
     </div>
     <aside class="ag-dock" id="agent-dock" aria-label="Agent" hidden></aside>
   </main>
+  <!-- the status bar, as in an editor: what the mouse and the keys do on what is under the pointer, what is picked,
+       the agent, the links that are broken, the linked game and whether everything is saved -->
+  <footer class="statusbar" id="statusbar">
+    <div class="sb-hints" id="sb-hints" aria-label="What the mouse and the keys do here"></div>
+    <span class="sb-sel" id="sb-sel"></span>
+    <span class="sb-agent" id="sb-agent" hidden></span>
+    <div class="menu-wrap">
+      <button class="chip" id="btn-links" type="button" hidden aria-haspopup="true" aria-expanded="false"></button>
+      <div class="menu right wide" id="menu-links" hidden></div>
+    </div>
+    <button class="chip" id="btn-godot" type="button" hidden></button>
+    <span class="status" id="status" data-s="ok" title="" role="status"><span class="dot"></span><span id="status-text">Ready</span></span>
+  </footer>
 </div>
 <div class="menu pop" id="tree-pop" role="menu" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
