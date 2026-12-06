@@ -14,6 +14,7 @@ The core never reads a module's files. It knows only the manifest, the interface
 """
 from __future__ import annotations
 
+import re
 import shutil
 import threading
 import traceback
@@ -69,10 +70,19 @@ def schema(props: dict | None = None, required: tuple[str, ...] = ()) -> dict:
 
 
 def with_suite_look(html: str) -> str:
-    """A module page as Cassetto serves it: with /shared/module.css after the page's own styles, so the three
-    modules share one header, one kind of button and toggle and one inspector inside the suite (its rules only
-    apply under .in-cassetto), then /shared/retro.css, the retro themes' tokens and looks, so a retro theme reaches
-    every module too. The agent panel is the shell's, beside every module, never in a module page."""
+    """A module page as Cassetto serves it.
+
+    /shared/tokens.css, the suite's colours and fonts, goes first in the <head>, so the page's own styles come after
+    it: Plastico and Puzzle Charts keep their own copy of the tokens for when they run on their own, and the other
+    modules take theirs from it. The Editor theme in it wins wherever it comes (:root:root).
+
+    /shared/module.css goes after the page's own styles, so the modules share one header, one kind of button and
+    toggle and one inspector inside the suite (its rules only apply under .in-cassetto), then /shared/retro.css, the
+    retro themes' tokens and looks, so a retro theme reaches every module too. The agent panel is the shell's,
+    beside every module, never in a module page."""
+    tokens = '<link rel="stylesheet" href="/shared/tokens.css">\n'
+    m = re.search(r"<head[^>]*>\n?", html, re.I)
+    html = html[:m.end()] + tokens + html[m.end():] if m else tokens + html
     css = '<link rel="stylesheet" href="/shared/module.css">\n<link rel="stylesheet" href="/shared/retro.css">\n'
     i = html.rfind("</body>")
     return html[:i] + css + html[i:] if i >= 0 else html + css

@@ -1282,7 +1282,7 @@
     }
     box.append(el('div', 'mi-note', 'Add what is missing to the world, or open a step to change it in Puzzle Charts.'));
   });
-  const BASE_THEMES = { system: ['System', 'Light or dark, as the system is'], light: ['Light', ''], dark: ['Dark', ''], oled: ['Black', 'Dark on true black, for OLED screens'] };
+  const BASE_THEMES = { editor: ['Editor', 'Neutral greys, as game engines and 3D tools'], system: ['System', 'Light or dark, as the system is'], light: ['Light', ''], dark: ['Dark', ''], oled: ['Black', 'Dark on true black, for OLED screens'] };
   // the retro themes (/shared/retro.css), in Settings › Retro themes
   const RETRO_THEMES = {
     cartridge: ['Cartridge', 'An 8-bit console: pixel outlines, sixteen colours'],
@@ -1651,6 +1651,7 @@
     close: 'M4 4l8 8M12 4l-8 8',
   };
   const THEME_LOOK = {
+    editor: { p: '#1E1E1E', s: '#282828', i: '#E6E6E6', l: '#404040', a: '#4C93E6' },
     light: { p: '#E8EDF0', s: '#FAFBFC', i: '#14202A', l: '#C6D0D7', a: '#C2410C' },
     dark: { p: '#0D141A', s: '#151E26', i: '#E2E9EE', l: '#2D3B46', a: '#F08A4B' },
     oled: { p: '#000000', s: '#0A0A0A', i: '#E6E6E6', l: '#262626', a: '#F08A4B' },

@@ -1849,3 +1849,46 @@ def test_the_board_in_a_browser(server, browser, home):
     shot(page, "63-board-damaged")
     assert mod.file.read_text(encoding="utf-8") == "{oops"
     assert not errors, errors
+
+
+def test_editor_is_the_default_theme_everywhere_and_the_tree_selection_has_two_states(server, browser, home):
+    """With no theme chosen, the shell and every module page are in Editor (tokens.css), the modules that only run
+    inside Cassetto get the shared controls, and a row picked in the project tree is firm blue while the tree has the
+    focus and quiet grey when the focus is elsewhere."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    token = "n => getComputedStyle(document.documentElement).getPropertyValue(n).trim()"
+    assert page.evaluate("document.documentElement.dataset.theme") == "editor"
+    assert page.evaluate(token, "--paper") == "#1E1E1E"
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Grey Island")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#empty:not([hidden])")
+    pl.wait_for_function("document.documentElement && document.documentElement.dataset.theme === 'editor'")
+    assert pl.evaluate(token, "--surface") == "#282828"       # Plastico's own dark tokens give way to Editor's
+
+    page.click(".tab >> text=Characters")
+    ch = frame(page, "characters")
+    ch.wait_for_function("document.documentElement && document.documentElement.dataset.theme === 'editor'")
+    assert ch.evaluate(token, "--paper") == "#1E1E1E"
+    assert ch.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(30, 30, 30)"
+    btn = ch.locator(".btn:not(:disabled)").first
+    btn.wait_for()
+    # .btn comes from /shared/controls.css, loaded with its rules (a plain button has no pointer)
+    assert ch.evaluate("[...document.styleSheets].some(s => (s.href || '').endsWith('/shared/controls.css') && s.cssRules.length > 20)")
+    assert btn.evaluate("b => getComputedStyle(b).cursor") == "pointer"
+
+    row = page.locator(".tn:has-text('The player')").first
+    row.click()
+    page.wait_for_selector(".tn.sel:has-text('The player')")
+    row.focus()
+    bg = "r => getComputedStyle(r).backgroundColor"
+    page.wait_for_function("getComputedStyle(document.querySelector('.tn.sel')).backgroundColor === 'rgb(70, 119, 181)'")
+    assert row.evaluate("r => getComputedStyle(r.querySelector('.nm')).color") == "rgb(255, 255, 255)"
+    shot(page, "70-editor-theme")
+    page.evaluate("document.activeElement.blur()")
+    assert row.evaluate(bg) == "rgb(62, 62, 62)"
+    assert not errors, errors

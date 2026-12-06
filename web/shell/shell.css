@@ -1,28 +1,4 @@
-:root{
-  /* The modules' workbench, one level up: ink on paper, hue only for warnings. */
-  --paper:#E8EDF0;--surface:#FAFBFC;--surface-2:#EFF3F5;--ink:#14202A;--ink-2:#3A4954;--muted:#5D6D79;
-  --line:#C6D0D7;--line-2:#D9E1E6;--accent:#C2410C;--danger:#B42318;--danger-bg:#FBEAE8;--ok:#15766A;--warn:#8A5E0E;
-  --scrim:rgba(14,22,28,.38);--shadow:0 1px 2px rgba(20,32,42,.06),0 8px 24px rgba(20,32,42,.10);
-  --f-display:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif;
-  --f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  color-scheme:light;
-}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){--paper:#0D141A;--surface:#151E26;--surface-2:#1B2630;--ink:#E2E9EE;--ink-2:#BCC8D0;--muted:#8C9CA8;
-    --line:#2D3B46;--line-2:#22303A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#3A1A16;--ok:#58C4B2;--warn:#E0B060;
-    --scrim:rgba(0,0,0,.55);--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.4);color-scheme:dark}
-}
-:root[data-theme="dark"]{--paper:#0D141A;--surface:#151E26;--surface-2:#1B2630;--ink:#E2E9EE;--ink-2:#BCC8D0;--muted:#8C9CA8;
-  --line:#2D3B46;--line-2:#22303A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#3A1A16;--ok:#58C4B2;--warn:#E0B060;
-  --scrim:rgba(0,0,0,.55);--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.4);color-scheme:dark}
-/* dark on true black, for OLED screens */
-:root[data-theme="oled"]{--paper:#000;--surface:#0A0A0A;--surface-2:#151515;--ink:#E6E6E6;--ink-2:#BDBDBD;--muted:#8A8A8A;
-  --line:#262626;--line-2:#1A1A1A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#2A0F0C;--ok:#58C4B2;--warn:#E0B060;
-  --scrim:rgba(0,0,0,.7);--shadow:0 0 0 1px #1F1F1F,0 8px 24px rgba(0,0,0,.6);color-scheme:dark}
-:root{--a0:#2A6F97;--a1:#B5651D;--a2:#7A4E9E;--a3:#2E8B57;--a4:#0F7C8C;--a5:#9C3D54;--a6:#7A7F2A;--a7:#5C6770}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0}}
-:root[data-theme="dark"],:root[data-theme="oled"]{--a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0}
+/* The colours and fonts are /shared/tokens.css, linked before this file. */
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--paper);color:var(--ink);font:400 14px/1.45 var(--f-ui);overflow:hidden}
@@ -121,7 +97,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .tree-body ul{list-style:none;margin:0;padding:0}
 .tn{display:flex;align-items:center;gap:4px;height:26px;padding-right:6px;border-radius:5px;cursor:pointer;font-size:13px;color:var(--ink);white-space:nowrap;user-select:none}
 .tn:hover{background:var(--surface-2)}
-.tn.sel{background:color-mix(in srgb,var(--ink) 10%,var(--surface));font-weight:500}
+/* the selection, as in an editor: firm while the tree has the focus, quiet while the focus is elsewhere (a module) */
+.tn.sel{background:var(--sel-quiet);font-weight:500}
 .tn:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 .tn .tw{width:16px;height:16px;flex:none;display:grid;place-items:center;color:var(--muted);border-radius:3px}
 .tn .tw svg{width:10px;height:10px;transition:transform .12s}
@@ -150,6 +127,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 .tn.state.cur .nm{color:var(--ink);font-weight:600}
 .tn.state.cur .ic{color:var(--accent);fill:currentColor}
 .tn.state.cur .ic path{fill:currentColor}
+/* the firm selection wins over the act on screen (.tn.act.cur); a retro theme's own .tn.sel, later and as firm, wins over it */
+:where(.tree-body:focus-within) .tn.sel.sel{background:var(--sel);color:var(--sel-ink)}
+/* Editor: the firm selection is a colour of its own, so what is written on it takes the selection's ink */
+:root[data-theme="editor"] :where(.tree-body:focus-within) .tn.sel :is(.nm,.ic,.ct,.tw){color:var(--sel-ink)}
 .tn.chart.off .nm{color:var(--muted);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 55%,transparent)}
 .tn.chart.off .ic{opacity:.5}
 /* guide lines: each branch runs a line down from under its arrow, with a tick to each child (├ └) */
