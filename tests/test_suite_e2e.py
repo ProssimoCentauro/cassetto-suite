@@ -494,7 +494,7 @@ def test_keyboard_shortcuts_are_set_in_the_settings(server, browser, home):
     page.click(".kb-find")
     page.keyboard.press("Control+Z")
     assert page.input_value(".kb-search input") == "Ctrl+Z"
-    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo", "Undo the last change to the files", "Undo"]
+    assert page.eval_on_selector_all(".kb-row .kb-label", "ls => ls.map(l => l.textContent)") == ["Undo", "Undo", "Undo", "Undo the last change to the files", "Undo", "Undo"]   # every module has one
 
     # give "Add a scene" the key G instead of N
     page.fill(".kb-search input", "add a scene")
@@ -1928,4 +1928,106 @@ def test_the_density_sizes_every_page_and_settings_switch_it(server, browser, ho
     page.click(".set-seg-btn[data-density=compact]")
     pl.wait_for_function("document.documentElement.dataset.density === 'compact'")
     assert pl.eval_on_selector("#btn-add", height) == "24px"
+    assert not errors, errors
+
+
+def test_undo_and_redo_in_every_module_and_from_the_shell(server, browser, home):
+    """Ctrl+Z undoes and Ctrl+Shift+Z redoes in every module, and a toast says what (Characters, Story, Assets).
+    In a text field Ctrl+Z stays the field's own. Pressed in the shell (the project tree), they go to the module on
+    screen."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Undo Island")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#empty:not([hidden])")
+    away = "() => { if (document.activeElement) document.activeElement.blur(); }"
+
+    def keys(doc, *presses):
+        doc.evaluate(away)
+        for k in presses:
+            page.keyboard.press(k)
+
+    # Plastico: a scene added, undone, redone; then undone from the project tree
+    add_scene(pl, "Harbour")
+    keys(pl, "Control+z")
+    pl.wait_for_function("!window.plastico.S.world.scenes.some(s => s.name === 'Harbour')")
+    keys(pl, "Control+Shift+z")
+    pl.wait_for_function("window.plastico.S.world.scenes.some(s => s.name === 'Harbour')")
+    page.wait_for_selector(".tn:has-text('Harbour')")
+    page.locator(".tn:has-text('Harbour')").focus()
+    page.keyboard.press("Control+z")                 # in the shell: Plastico's undo
+    pl.wait_for_function("!window.plastico.S.world.scenes.some(s => s.name === 'Harbour')")
+
+    # Puzzle Charts: a step added, undone, redone
+    page.click("#tabs >> text=Puzzle Charts")
+    pz = frame(page, "puzzles")
+    pz.click("#btn-new")
+    pz.wait_for_selector(".node")
+    pz.dblclick("#stage", position={"x": 300, "y": 300})          # a step where the chart is empty
+    pz.wait_for_function("document.querySelectorAll('.node').length === 2")
+    keys(pz, "Control+z")
+    pz.wait_for_function("document.querySelectorAll('.node').length === 1")
+    keys(pz, "Control+Shift+z")
+    pz.wait_for_function("document.querySelectorAll('.node').length === 2")
+
+    # Characters: what was typed in a field is one step; in the field, Ctrl+Z is the field's own
+    page.click("#tabs >> text=Characters")
+    ch = frame(page, "characters")
+    ch.wait_for_selector(".name-in")
+    field = ch.locator("[data-f$=':logline']").first
+    field.click()
+    field.type("A stranger")
+    assert ch.is_disabled("#btn-redo") and not ch.is_disabled("#btn-undo")
+    keys(ch, "Control+z")
+    ch.wait_for_selector(".toast >> text=Undone")
+    assert field.input_value() == ""
+    keys(ch, "Control+Shift+z")
+    ch.wait_for_selector(".toast >> text=Redone")
+    assert ch.locator("[data-f$=':logline']").first.input_value() == "A stranger"
+
+    # Story: a node added, undone, redone, with what it was in the toast
+    page.click("#tabs >> text=Story")
+    st = frame(page, "story")
+    st.evaluate("""() => fetch('/api/story/new', {method: 'POST', headers: {'X-Cassetto': '1', 'Content-Type': 'application/json'},
+                                                    body: JSON.stringify({name: 'At the gate'})})""")
+    page.click("#tree .tn.conv >> text=At the gate")
+    st.wait_for_selector(".g-card")
+    keys(st, "l")                                    # the next line
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 2")
+    keys(st, "Control+z")
+    st.wait_for_selector(".toast >> text=Undone: line")
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 1")
+    keys(st, "Control+Shift+z")
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 2")
+
+    # Board: a card added, undone, redone (the board's own undo, on the server)
+    page.click("#tabs >> text=Board")
+    bd = frame(page, "production")
+    bd.wait_for_selector(".col-cards")
+    keys(bd, "n")
+    bd.fill("#new-card", "Paint the gate")
+    bd.press("#new-card", "Enter")
+    bd.wait_for_selector(".bcard:has-text('Paint the gate')")
+    keys(bd, "Control+z")
+    bd.wait_for_selector(".bcard:has-text('Paint the gate')", state="detached")
+    keys(bd, "Control+Shift+z")
+    bd.wait_for_selector(".bcard:has-text('Paint the gate')")
+
+    # Assets: a file put in the library, undone, redone
+    from test_assets import _png
+    core.modules["assets"].put("library", "refs/mood.png", _png())
+    page.click("#tabs >> text=Assets")
+    a = frame(page, "assets")
+    a.wait_for_selector("#btn-undo:not([hidden])")
+    keys(a, "Control+z")
+    a.wait_for_selector(".toast >> text=Undone")
+    a.wait_for_selector("#btn-redo:not([hidden])")
+    assert not (core.modules["assets"].lib_dir / "refs/mood.png").exists()
+    keys(a, "Control+Shift+z")
+    a.wait_for_selector(".toast >> text=Redone")
+    assert (core.modules["assets"].lib_dir / "refs/mood.png").is_file()
     assert not errors, errors

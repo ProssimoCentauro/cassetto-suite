@@ -108,6 +108,8 @@
     ['puzzles.zoomOut', 'Zoom out', ['-']],
   ]);
   add('characters', 'Cast', [
+    ['characters.undo', 'Undo', ['Ctrl+Z'], 'A change to a sheet'],
+    ['characters.redo', 'Redo', ['Ctrl+Shift+Z', 'Ctrl+Y']],
     ['characters.new', 'New character', ['N']],
     ['characters.next', 'Next character', ['J', 'Alt+Down']],
     ['characters.prev', 'Previous character', ['K', 'Alt+Up']],
@@ -122,6 +124,7 @@
     ['assets.delete', 'Delete the files picked', ['Delete']],
     ['assets.open', 'Open in its program', ['O'], 'The program this computer opens it with'],
     ['assets.undo', 'Undo the last change to the files', ['Ctrl+Z']],
+    ['assets.redo', 'Redo the change to the files undone last', ['Ctrl+Shift+Z', 'Ctrl+Y']],
     ['assets.all', 'Pick every file shown', ['Ctrl+A']],
     ['assets.find', 'Search the assets', ['/']],
   ]);
@@ -149,6 +152,8 @@
     ['production.archived', 'Archive', ['2'], 'The archived cards'],
   ]);
   add('story', 'Conversations', [
+    ['story.undo', 'Undo', ['Ctrl+Z'], 'A change to a conversation'],
+    ['story.redo', 'Redo', ['Ctrl+Shift+Z', 'Ctrl+Y']],
     ['story.new', 'New conversation', ['N']],
     ['story.line', 'Add the next line', ['L'], 'After the node picked (Enter does it too, on the graph)'],
     ['story.choice', 'Add a choice', ['C'], 'The player picks one of its options'],

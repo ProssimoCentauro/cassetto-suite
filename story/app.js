@@ -54,6 +54,7 @@ const S = {
   reg: null, regTimer: 0, regDirty: false, stateFilter: { q: '', kind: '' }, focusVar: '',
   g: null, talkBuilt: false, fitNext: true, scriptConv: '', scriptTimer: 0,
   play: null, journeys: null, armed: '',
+  hist: [], fwd: [],     // undo and redo: [{conv, before, after, label, key, t}], the conversations as they were and became
 };
 const convs = () => (S.D ? S.D.conversations : []);
 const convById = (id) => convs().find((c) => c.id === id) || null;
@@ -149,15 +150,70 @@ function edit(fn, opt = {}) {
   const c0 = cur(); if (!c0) return null;
   const c = clone(c0); fn(c);
   const i = S.D.conversations.findIndex((x) => x.id === c.id); S.D.conversations[i] = c;
-  S.dirty.set(c.id, c);
-  status('dirty', 'Not saved yet');
-  clearTimeout(S.timers.get(c.id));
-  S.timers.set(c.id, setTimeout(() => save(c.id), opt.now ? 0 : 650));
+  remember(c0, c, opt.label);
+  changed(c, opt.now);
   if (opt.graph !== false && S.view === 'talk') drawGraph();
   if (opt.insp) renderInspector();
   if (opt.head) renderHead();
   return c;
 }
+function changed(c, now) {
+  S.dirty.set(c.id, c);
+  status('dirty', 'Not saved yet');
+  clearTimeout(S.timers.get(c.id));
+  S.timers.set(c.id, setTimeout(() => save(c.id), now ? 0 : 650));
+}
+
+/* --- undo and redo: every edit() is a step, as the conversation was and became. What is typed in one field, one
+   keystroke after another, is one step; so is a card dragged. An undone step can be redone until the next edit. */
+const HIST_MAX = 200;
+function remember(before, after, label) {
+  const ev = window.event, key = ev && ev.type === 'input' && ev.target ? ev.target : null;
+  const last = S.hist[S.hist.length - 1], now = Date.now();
+  if (key && last && last.key === key && last.conv === after.id && now - last.t < 2000) { last.after = clone(after); last.t = now; }
+  else { S.hist.push({ conv: after.id, before, after: clone(after), label: label || '', key, t: now }); if (S.hist.length > HIST_MAX) S.hist.shift(); }
+  S.fwd = [];
+  histButtons();
+}
+function histButtons() {
+  const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
+  if (u) u.disabled = !S.hist.length; if (r) r.disabled = !S.fwd.length;
+}
+// what a step changed, in a few words: the node added or taken out, the name, the text of a node, the cards' places
+function describe(h) {
+  if (h.label) return h.label;
+  const a = new Map(h.before.nodes.map((n) => [n.id, n])), b = new Map(h.after.nodes.map((n) => [n.id, n]));
+  const kind = (n) => (KIND_NAME[n.kind] || 'Node').toLowerCase();
+  const added = [...b.values()].filter((n) => !a.has(n.id)), gone = [...a.values()].filter((n) => !b.has(n.id));
+  if (added.length === 1 && !gone.length) return `${kind(added[0])} ${added[0].id} added`;
+  if (gone.length === 1 && !added.length) return `${kind(gone[0])} ${gone[0].id} deleted`;
+  if (added.length || gone.length) return `${added.length + gone.length} nodes added or deleted`;
+  if (h.before.name !== h.after.name) return 'the conversation’s name';
+  const strip = ({ x, y, ...rest }) => JSON.stringify(rest);
+  const edited = [...b.values()].filter((n) => strip(n) !== strip(a.get(n.id)));
+  if (edited.length === 1) return `${kind(edited[0])} ${edited[0].id} changed`;
+  if (edited.length) return `${edited.length} nodes changed`;
+  const moved = [...b.values()].filter((n) => n.x !== a.get(n.id).x || n.y !== a.get(n.id).y);
+  if (moved.length) return moved.length === 1 ? `card ${moved[0].id} moved` : `${moved.length} cards moved`;
+  return 'a change to the conversation';
+}
+function travel(back) {
+  const from = back ? S.hist : S.fwd, to = back ? S.fwd : S.hist;
+  const h = from.pop();
+  if (!h) { toast(back ? 'Nothing to undo.' : 'Nothing to redo.'); return; }
+  const i = S.D.conversations.findIndex((x) => x.id === h.conv);
+  if (i < 0) { toast('That conversation isn’t there any more: nothing undone.', 'bad'); S.hist = []; S.fwd = []; histButtons(); return; }
+  const c = clone(back ? h.before : h.after);
+  S.D.conversations[i] = c; to.push(h);
+  changed(c);
+  if (S.conv !== h.conv) openConv(h.conv);
+  else { if (S.sel && !nodeOf(c, S.sel)) S.sel = null; if (S.view === 'talk') drawGraph(); renderInspector(); renderHead(); }
+  histButtons();
+  toast(`${back ? 'Undone' : 'Redone'}: ${describe(h)}.`);
+}
+document.getElementById('btn-undo').addEventListener('click', () => travel(true));
+document.getElementById('btn-redo').addEventListener('click', () => travel(false));
+
 async function save(id) {
   const c = S.dirty.get(id); if (!c) return;
   S.inflight.add(id); status('busy', 'Saving');
@@ -1302,6 +1358,8 @@ const KEYS = {
   'story.end': talkOnly(() => addNode('end')),
   'story.option': talkOnly(() => { const n = nodeOf(cur(), S.sel); if (n && n.kind === 'choice') { edit((c) => nodeOf(c, n.id).options.push({ text: '', if: '', do: '', next: '' }), { insp: true }); } }),
   'story.delete': talkOnly(() => { if (S.sel) removeNode(S.sel); }),
+  'story.undo': () => travel(true),
+  'story.redo': () => travel(false),
   'story.next': talkOnly(() => { const n = nodeOf(cur(), S.sel); const t = n ? (n.next || ((n.options || []).find((o) => o.next) || {}).next) : cur().start; if (t) { S.sel = t; S.g.select(t); S.g.center(t); renderInspector(); } }),
   'story.prev': talkOnly(() => { const c = cur(); const p = c.nodes.find((m) => m.next === S.sel || (m.options || []).some((o) => o.next === S.sel)); if (p) { S.sel = p.id; S.g.select(p.id); S.g.center(p.id); renderInspector(); } }),
   'story.talk': () => setView('talk'), 'story.script': () => setView('script'), 'story.state': () => setView('state'), 'story.play': () => setView('play'),
@@ -1316,7 +1374,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (!K || !K.find) return;
   const id = K.find(e, 'story'); if (!id || !KEYS[id]) return;
-  if (typing(e.target) && !(K.hasMod && K.hasMod(K.chord(e)))) return;
+  // in a text field, Ctrl+Z is the field's own; other keys with Ctrl run anyway
+  if (typing(e.target) && (/\.(undo|redo)$/.test(id) || !(K.hasMod && K.hasMod(K.chord(e))))) return;
   e.preventDefault(); KEYS[id]();
 });
 window.addEventListener('resize', () => { if (S.g && S.view === 'talk') S.g.redraw(); });
@@ -1324,7 +1383,7 @@ window.addEventListener('resize', () => { if (S.g && S.view === 'talk') S.g.redr
 if (CS.on) {
   CS.on('story.changed', (ev) => { if (ev && (ev.source !== 'story' || (ev.data && ev.data.reason))) { reloadSoon(); S.journeys = null; } });
   for (const t of ['world.changed', 'puzzles.changed', 'characters.changed']) CS.on(t, () => reloadSoon());
-  CS.on('project.opened', () => { S.conv = lsGet(`story:conv:${pid()}`) || ''; S.dirty.clear(); S.play = null; S.journeys = null; S.regDirty = false; S.talkBuilt = false; reloadSoon(0); });
+  CS.on('project.opened', () => { S.conv = lsGet(`story:conv:${pid()}`) || ''; S.dirty.clear(); S.hist = []; S.fwd = []; histButtons(); S.play = null; S.journeys = null; S.regDirty = false; S.talkBuilt = false; reloadSoon(0); });
   CS.on('project.closed', () => { S.D = null; S.play = null; S.talkBuilt = false; render(); });
   CS.on('activate', () => { if (S.conv && CS.selected) CS.selected({ conversation: S.conv }); reloadSoon(0); });
 }

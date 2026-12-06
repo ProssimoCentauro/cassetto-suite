@@ -19,6 +19,7 @@ and later the file that is it.
 Data:   <project>/assets/assets.json   what is written about the files and the planned assets ("v": 1)
         <project>/assets/library/      the project's own files
         <project>/backups/assets/<time>/, backups/assets-library/<time>/   what each change replaced (undo)
+        <project>/backups/assets-redo/<time>/, backups/assets-library-redo/<time>/   what each undo replaced (redo)
 Offers: assets.summary     how many assets of each kind, planned, problems: for the project tree
         assets.for_refs    the assets of scenes, characters, items, acts: for Plastico, Characters, Puzzle Charts
         assets.rename_ref  a scene's or character's id changed: the links follow
@@ -36,6 +37,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -647,7 +649,7 @@ class AssetsModule(Module):
                 "write": {"game": {"on": on, "why": why}, "library": {"on": True, "why": ""}}, "library": str(self.lib_dir),
                 "kinds": [[k, KIND_LABEL[k], counts[k]] for k in KINDS], "assets": assets, "planned": self.planned(),
                 "checks": self.checks(assets), "suggestions": self.suggestions(assets, proj), **proj,
-                "statuses": [[s, STATUS_LABEL[s]] for s in ("",) + PLAN_STATUSES], "last": self.last_change(),
+                "statuses": [[s, STATUS_LABEL[s]] for s in ("",) + PLAN_STATUSES], "last": self.last_change(), "next": self.next_redo(),
                 "problems": self.problems(), "ms": g["ms"]}
 
     def summary(self) -> dict:
@@ -782,6 +784,20 @@ class AssetsModule(Module):
         from plastico.apply import Backup
         return Backup(root, name, root=self.ctx.project.backups_dir)
 
+    def _finish(self, bk, report: dict) -> None:
+        """Records a change to the files (its backup is what undo reads). A new change means the changes undone
+        before it can't be redone any more: they would undo it."""
+        if bk.finish(report):
+            self._forget_redo(bk.dir.parent.name)
+
+    def _forget_redo(self, name: str) -> None:
+        d = self.ctx.project.backups_dir / f"{name}-redo"
+        if not d.is_dir():
+            return
+        for b in d.iterdir():
+            if (b / "manifest.json").exists() and not (b / "undone").exists():
+                (b / "undone").write_text(str(int(time.time())), encoding="utf-8")
+
     def _scene_file(self, src: str, rel: str) -> str:
         return self.graph()["scene_of"].get(key_of(src, rel), "") if src == "game" else ""
 
@@ -814,7 +830,7 @@ class AssetsModule(Module):
                 tmp.write_bytes(data)
                 tmp.replace(f)
                 written = [rel]
-            bk.finish({"op": "replace" if replace else "put", "src": src, "path": rel, "files": written,
+            self._finish(bk, {"op": "replace" if replace else "put", "src": src, "path": rel, "files": written,
                        "text": f"{'Replaced' if replace else 'Added'} {rel} in the {'game' if src == 'game' else 'library'}"})
             self._graph = None
         return {"key": key_of(src, rel), "written": written, "replaced": replace}
@@ -864,7 +880,7 @@ class AssetsModule(Module):
                     changed.append(b)
             report = {"op": "move", "src": src, "moves": [list(m) for m in moves], "files": changed,
                       "text": f"Moved {moves[0][0]} to {moves[0][1]}" + (f" and {len(moves) - 1} more" if len(moves) > 1 else "")}
-            bk.finish(report)
+            self._finish(bk, report)
             self._rekey(src, moves)
             self._graph = None
         follow = [c for c in changed if c not in tos and not c.endswith((".import", ".uid"))]
@@ -917,7 +933,7 @@ class AssetsModule(Module):
                     bk.touch(root / p)
                     (root / p).unlink()
                     gone.append(p)
-            bk.finish({"op": "delete", "src": src, "paths": paths, "files": gone,
+            self._finish(bk, {"op": "delete", "src": src, "paths": paths, "files": gone,
                        "text": f"Deleted {paths[0]}" + (f" and {len(paths) - 1} more" if len(paths) > 1 else "")})
             self._graph = None
         return {"deleted": paths, "files": gone, **({"left_broken": {p: [split_key(x)[1] for x in u] for p, u in used.items()}} if used else {})}
@@ -956,14 +972,69 @@ class AssetsModule(Module):
                 if not on:
                     raise ValueError(why)
         with self._lock:
+            # what the undo replaces is kept too, so redo can bring the change back
+            project = Path(b["project"])
+            again = self._backup(project, f"{name}-redo")
             try:
+                for e in b.get("entries") or []:
+                    if e.get("kind") == "file":
+                        again.touch(project / e["path"])
                 out = undo_last(name, self.ctx.project.backups_dir)
-            except BuildError as e:
+            except (BuildError, OSError) as e:
+                shutil.rmtree(again.dir, ignore_errors=True)
                 raise ValueError(str(e)) from None
+            again.finish({**r, "redo_of": b["dir"]})
             if r.get("op") == "move":
                 self._rekey(r.get("src", "game"), [(b2, a2) for a2, b2 in r.get("moves") or []])
             self._graph = None
         return {"undone": r.get("text", ""), "restored": out["restored"]}
+
+    def next_redo(self) -> dict | None:
+        """The change undone last, which redo brings back: {text, time}, or None."""
+        from plastico.apply import last_backup
+        best = None
+        for name in ("assets", "assets-library"):
+            try:
+                b = last_backup(f"{name}-redo", self.ctx.project.backups_dir)
+            except (OSError, ValueError):
+                b = None
+            if b and (best is None or b["time"] > best["time"]):
+                best = b
+        if not best:
+            return None
+        r = best.get("report") or {}
+        return {"text": r.get("text", ""), "time": best["time"]}
+
+    def redo(self) -> dict:
+        """Does again the change to the files undone last, if nobody changed them since and no other change came after."""
+        from plastico.apply import BuildError, last_backup, undo_last
+        bests = []
+        for name in ("assets", "assets-library"):
+            b = last_backup(f"{name}-redo", self.ctx.project.backups_dir)
+            if b:
+                bests.append((b["time"], name, b))
+        if not bests:
+            raise ValueError("There is no change to the files to redo.")
+        _, name, b = max(bests)
+        r = b.get("report") or {}
+        if name == "assets":
+            con, root, _ = self._game()
+            if con:
+                on, why = con.asset_write_check(root)
+                if not on:
+                    raise ValueError(why)
+        with self._lock:
+            try:
+                out = undo_last(f"{name}-redo", self.ctx.project.backups_dir)
+            except BuildError as e:
+                raise ValueError(str(e)) from None
+            done = Path(r.get("redo_of") or "") / "undone"      # the change is there again: undo can take it back
+            if r.get("redo_of") and done.exists():
+                done.unlink()
+            if r.get("op") == "move":
+                self._rekey(r.get("src", "game"), [(a2, b2) for a2, b2 in r.get("moves") or []])
+            self._graph = None
+        return {"redone": r.get("text", ""), "restored": out["restored"]}
 
     def open_file(self, key: str, folder: bool = False) -> dict:
         """Opens a file in the program this computer opens it with (or its folder in the file manager)."""
@@ -1119,6 +1190,9 @@ class AssetsModule(Module):
     def _t_undo(self, a: dict) -> dict:
         return self.undo()
 
+    def _t_redo(self, a: dict) -> dict:
+        return self.redo()
+
     def _t_credits(self, a: dict) -> dict:
         return {"markdown": self.credits()}
 
@@ -1161,6 +1235,8 @@ class AssetsModule(Module):
                  self._t_delete, destructive=True),
             Tool("assets_undo", "Undoes the last change to the files (import, move or delete), if nobody changed them since.",
                  schema(), self._t_undo),
+            Tool("assets_redo", "Does again the change to the files undone last (assets_undo), if nobody changed them since "
+                 "and no other change came after.", schema(), self._t_redo),
             Tool("assets_checks", "What is worth a look in the assets: files named but not there, unused ones, pictures too big, big "
                  "uncompressed sounds, duplicates, someone else's with no licence; and suggestions: scenes, characters and items with no "
                  "picture yet.", schema(), self._t_checks, read_only=True),
@@ -1171,7 +1247,7 @@ class AssetsModule(Module):
                  schema(), self._t_credits, read_only=True),
         ], {"assets_list": ("Read the assets", ""), "asset_get": ("Read an asset", "key"), "asset_update": ("Changed an asset", "key"),
             "asset_plan": ("Planned an asset", "id"), "asset_import": ("Added a file", "path"), "asset_move": ("Moved files", ""),
-            "asset_delete": ("Deleted files", ""), "assets_undo": ("Undid a change to the files", ""),
+            "asset_delete": ("Deleted files", ""), "assets_undo": ("Undid a change to the files", ""), "assets_redo": ("Redid a change to the files", ""),
             "assets_checks": ("Checked the assets", ""), "assets_for": ("Read the assets of", ""), "assets_credits": ("Wrote the credits", "")})
 
     # --- HTTP ---
@@ -1219,6 +1295,10 @@ class AssetsModule(Module):
         if rest == ["undo"] and method == "POST":
             out = self.undo()
             self.ctx.core.settle(self.id, reason="undo")
+            return h._json(out)
+        if rest == ["redo"] and method == "POST":
+            out = self.redo()
+            self.ctx.core.settle(self.id, reason="redo")
             return h._json(out)
         if rest == ["open"] and method == "POST":
             b = h._jbody()

@@ -165,6 +165,8 @@
     const cc = $('#checks-count'); cc.hidden = !warn; cc.textContent = String(warn);
     const ub = $('#btn-undo'); ub.hidden = !S.D.last;
     if (S.D.last) ub.title = `Undo: ${S.D.last.text}`;
+    const rb = $('#btn-redo'); rb.hidden = !S.D.next;
+    if (S.D.next) rb.title = `Redo: ${S.D.next.text}`;
     const n = all().length, c = S.D.connector;
     $('#view-note').textContent = !S.D.linked ? `${plural(n, 'file')} · no game linked: the project’s library`
       : !c ? `${plural(n, 'file')} · the linked game can’t be read`
@@ -657,6 +659,11 @@
     try { const r = await api('POST', '/api/assets/undo', {}); await load(); toast(`Undone: ${r.undone || 'the last change'}.`); }
     catch (e) { toast(`Couldn’t undo: ${e.message}`, 'bad'); }
   }
+  async function redo() {
+    if (!S.D || !S.D.next) { toast('There is no change to the files to redo.'); return; }
+    try { const r = await api('POST', '/api/assets/redo', {}); await load(); toast(`Redone: ${r.redone || 'the change undone last'}.`); }
+    catch (e) { toast(`Couldn’t redo: ${e.message}`, 'bad'); }
+  }
   async function putFile(src, path, file, replace) {
     const r = await fetch(`/api/assets/put?src=${encodeURIComponent(src)}&path=${encodeURIComponent(path)}${replace ? '&replace=1' : ''}`, {
       method: 'POST', headers: { 'X-Cassetto': '1', 'Content-Type': 'application/octet-stream' }, body: file,
@@ -1010,6 +1017,7 @@
   $$('#views-seg button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   $('#btn-add').addEventListener('click', () => pickFiles());
   $('#btn-undo').addEventListener('click', undo);
+  $('#btn-redo').addEventListener('click', redo);
   let qTimer = 0;
   $('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.q = $('#q').value; if (S.view !== 'browse') S.view = 'browse'; render(); }, 160); });
   $('#q').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#q').value = ''; S.q = ''; render(); $('#q').blur(); } });
@@ -1025,7 +1033,8 @@
     if (!$('#modal').hidden) return;
     const id = K ? K.find(e, 'assets') : null;
     if (e.key === 'Escape' && !typing(e.target)) { if (S.sel.size) { S.sel.clear(); markSel(); renderInspector(); if (CS.selected) CS.selected(null); } return; }
-    if (!id || (typing(e.target) && !K.hasMod(K.chord(e)))) return;
+    // in a text field, Ctrl+Z is the field's own; other keys with Ctrl run anyway
+    if (!id || (typing(e.target) && (/\.(undo|redo)$/.test(id) || !K.hasMod(K.chord(e))))) return;
     const one = S.sel.size === 1 ? get([...S.sel][0]) : null; const many = [...S.sel].map(get).filter(Boolean);
     const run = {
       'assets.add': () => pickFiles(),
@@ -1033,6 +1042,7 @@
       'assets.delete': () => { if (many.length && many.every((a) => writable(a.src).on && !a.scene && a.src === many[0].src)) openDelete(many); },
       'assets.open': () => { if (one) openFile(one.key); },
       'assets.undo': () => undo(),
+    'assets.redo': () => redo(),
       'assets.all': () => { if (S.view === 'browse') { S.sel = new Set(filtered().map((a) => a.key)); markSel(); renderInspector(); } },
       'assets.find': () => { $('#q').focus(); $('#q').select(); },
       'assets.browse': () => setView('browse'), 'assets.production': () => setView('production'), 'assets.checks': () => setView('checks'),

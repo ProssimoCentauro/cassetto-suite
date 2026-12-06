@@ -74,6 +74,7 @@
     D: null, sel: lsGet(`characters:sel:${pid()}`) || null, view: 'sheet',
     act: CS.act ? CS.act() : 'all',          // the act on screen in the suite: the sheet's arc and places start there
     dirty: new Map(), timers: new Map(), inflight: new Set(), loading: null, reloadTimer: 0,
+    hist: [], fwd: [],     // undo and redo: [{id, before, after, key, t}], a sheet as it was and became
   };
   const chars = () => (S.D ? S.D.characters : []);
   const byId = (id) => chars().find((c) => c.id === id) || null;
@@ -151,12 +152,51 @@
   function reloadSoon(ms = 250) { clearTimeout(S.reloadTimer); S.reloadTimer = setTimeout(load, ms); }
   /** Change a character's sheet: `fn` gets a copy to change. It saves a moment later. */
   function edit(c, fn, now) {
-    const s = JSON.parse(JSON.stringify(sheetOf(c)));
+    const before = JSON.parse(JSON.stringify(sheetOf(c)));
+    const s = JSON.parse(JSON.stringify(before));
     fn(s);
+    remember(c.id, before, s);
+    changed(c, s, now);
+  }
+  function changed(c, s, now) {
     c.sheet = s; S.dirty.set(c.id, s);
     status('dirty', 'Not saved yet');
     clearTimeout(S.timers.get(c.id));
     S.timers.set(c.id, setTimeout(() => save(c.id), now ? 0 : 700));
+  }
+  /* --- undo and redo of the sheets: every edit() is a step, as the sheet was and became. What is typed in one field,
+     one keystroke after another, is one step. An undone step can be redone until the next edit. Taking someone out
+     of the cast or giving them a new id isn't a step here: those change the world and the charts too. */
+  function remember(id, before, after) {
+    const ev = window.event, key = ev && ev.type === 'input' && ev.target ? ev.target : null;
+    const last = S.hist[S.hist.length - 1], now = Date.now();
+    if (key && last && last.key === key && last.id === id && now - last.t < 2000) { last.after = JSON.parse(JSON.stringify(after)); last.t = now; }
+    else { S.hist.push({ id, before, after: JSON.parse(JSON.stringify(after)), key, t: now }); if (S.hist.length > 200) S.hist.shift(); }
+    S.fwd = [];
+    histButtons();
+  }
+  function histButtons() { $('#btn-undo').disabled = !S.hist.length; $('#btn-redo').disabled = !S.fwd.length; }
+  function describe(h) {
+    if (h.kind === 'name') return `the name ${firstName(h.before)} → ${firstName(h.after)}`;
+    const who = firstName(nameOf(h.id));
+    const keys = [...new Set([...Object.keys(h.before), ...Object.keys(h.after)])].filter((k) => JSON.stringify(h.before[k]) !== JSON.stringify(h.after[k]));
+    if (keys.length === 1) return `${who}’s ${keys[0].replace(/^_+/, '').replace(/_/g, ' ')}`;
+    return keys.length ? `${keys.length} changes to ${who}’s sheet` : `a change to ${who}’s sheet`;
+  }
+  function travel(back) {
+    const from = back ? S.hist : S.fwd, to = back ? S.fwd : S.hist;
+    const h = from.pop();
+    if (!h) { toast(back ? 'Nothing to undo.' : 'Nothing to redo.'); return; }
+    const c = byId(h.id);
+    if (!c) { toast('That character isn’t in the cast any more: nothing undone.', 'bad'); S.hist = S.hist.filter((x) => x.id !== h.id); S.fwd = S.fwd.filter((x) => x.id !== h.id); histButtons(); return; }
+    to.push(h);
+    histButtons();
+    if (h.kind === 'name') { setName(c, back ? h.before : h.after, true); toast(`${back ? 'Undone' : 'Redone'}: ${describe(h)}.`); return; }
+    const s = JSON.parse(JSON.stringify(back ? h.before : h.after));
+    if ('name' in s) s.name = c.name;          // the name has steps of its own (it goes through the world)
+    changed(c, s);
+    if (S.sel !== h.id) select(h.id, S.view === 'relations' ? null : 'sheet'); else render();
+    toast(`${back ? 'Undone' : 'Redone'}: ${describe(h)}.`);
   }
   async function save(id) {
     const s = S.dirty.get(id); if (!s) return;
@@ -849,13 +889,15 @@
   }
 
   /* ------------------------------------------------------------------ changes that go through the world */
-  async function setName(c, v) {
+  async function setName(c, v, undoing) {
     v = v.split(/\s+/).join(' ').trim();
     if (!v || v === c.name) { renderSheet(); return; }
     try {
       await flush();
+      const was = c.name;
       const r = await api('POST', '/api/characters/name', { id: c.id, name: v });
       c.name = r.name; if (c.sheet) c.sheet.name = r.name;
+      if (!undoing) { S.hist.push({ id: c.id, kind: 'name', before: was, after: r.name, t: Date.now() }); S.fwd = []; histButtons(); }   // a step of its own
       status('saved', 'Saved'); render(); reloadSoon(100);
     } catch (e) { toast(`Couldn’t rename them: ${e.message}`, 'bad'); render(); }
   }
@@ -1509,6 +1551,8 @@
 
   /* ------------------------------------------------------------------ wiring */
   $('#btn-new').addEventListener('click', openNew);
+  $('#btn-undo').addEventListener('click', () => travel(true));
+  $('#btn-redo').addEventListener('click', () => travel(false));
   for (const b of $$('#views-seg button')) b.addEventListener('click', () => { S.view = b.dataset.view; render(); });
   if (K && K.decorate) { K.decorate(document); if (K.onChange) K.onChange(() => K.decorate(document)); }
   const typing = (t) => !!(t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]'));
@@ -1518,6 +1562,8 @@
     'characters.relations': () => { S.view = 'relations'; render(); },
     'characters.next': () => step(1),
     'characters.prev': () => step(-1),
+    'characters.undo': () => travel(true),
+    'characters.redo': () => travel(false),
   };
   document.addEventListener('keydown', (e) => {
     if (!$('#modal').hidden) { if (e.key === 'Escape') { $('#modal').hidden = true; } return; }
@@ -1527,7 +1573,8 @@
     }
     if (!K || !K.find) return;
     const id = K.find(e, 'characters'); if (!id || !KEYS[id]) return;
-    if (typing(e.target) && !(K.hasMod && K.hasMod(K.chord(e)))) return;
+    // in a text field, Ctrl+Z is the field's own; other keys with Ctrl run anyway
+    if (typing(e.target) && (/\.(undo|redo)$/.test(id) || !(K.hasMod && K.hasMod(K.chord(e))))) return;
     e.preventDefault(); KEYS[id]();
   });
   window.addEventListener('resize', () => { if (S.view === 'relations') { clearTimeout(S.rz); S.rz = setTimeout(render, 120); } });
@@ -1537,7 +1584,7 @@
     CS.on('world.changed', () => reloadSoon());
     CS.on('puzzles.changed', () => reloadSoon());
     CS.on('characters.changed', (ev) => { if (ev && (ev.source !== 'characters' || (ev.data && ev.data.reason))) reloadSoon(); });
-    CS.on('project.opened', () => { S.sel = lsGet(`characters:sel:${pid()}`) || null; S.dirty.clear(); reloadSoon(0); });
+    CS.on('project.opened', () => { S.sel = lsGet(`characters:sel:${pid()}`) || null; S.dirty.clear(); S.hist = []; S.fwd = []; histButtons(); reloadSoon(0); });
     CS.on('project.closed', () => { S.D = null; S.sel = null; render(); });
     CS.on('act', (ev) => { S.act = ev && ev.act ? String(ev.act) : 'all'; render(); });
     CS.on('state', () => render());

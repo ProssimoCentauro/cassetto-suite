@@ -299,3 +299,46 @@ def test_http_files_thumbnails_and_uploads(assets, core, game):
         assert "Assets" in req("GET", "/m/assets/").read().decode()
     finally:
         srv.shutdown()
+
+
+def test_redo_brings_an_undone_change_back(assets, game, core):
+    """Undo keeps what it replaces, so redo does the change again: a move with every reference that followed it and
+    what is written about the file; undo takes it back again. A new change ends what can be redone."""
+    assets.set_meta(["game/art/bg.png"], {"status": "draft"})
+    assets.move("game", [["art/bg.png", "art/backdrops/bg_day.png"]])
+    moved = (game / "levels/level_1.tscn").read_text(encoding="utf-8")
+    assert assets.next_redo() is None
+    assets.undo()
+    assert assets.next_redo()["text"] == assets.index()["next"]["text"] != ""
+    out = assets.redo()
+    assert out["redone"] and (game / "levels/level_1.tscn").read_text(encoding="utf-8") == moved
+    assert (game / "art/backdrops/bg_day.png").is_file() and not (game / "art/bg.png").exists()
+    assert by(assets)["game/art/backdrops/bg_day.png"]["status"] == "draft"      # what was written follows it again
+    assert assets.next_redo() is None
+    with pytest.raises(ValueError, match="no change to the files to redo"):
+        assets.redo()
+    assets.undo()                                    # the redone change can be undone again
+    assert (game / "art/bg.png").is_file() and not (game / "art/backdrops").exists()
+    # a new change: what was undone can't be redone any more (it would undo the new one)
+    assets.put("game", "art/new.png", _png())
+    assert assets.next_redo() is None
+    with pytest.raises(ValueError, match="no change to the files to redo"):
+        assets.redo()
+
+
+def test_redo_in_the_library_and_for_agents(core, home):
+    core.create_project(home / "projects" / "Redo", "Redo")
+    m = core.modules["assets"]
+    m.put("library", "refs/été.png", _png())
+    m.delete("library", ["refs/été.png"])
+    m.undo()
+    assert (m.lib_dir / "refs/été.png").is_file()
+    assert core.call_tool("assets_redo", {})["redone"].startswith("Deleted refs/été.png")
+    assert not (m.lib_dir / "refs/été.png").exists()
+    m.undo()
+    m.undo()                                         # and the add before it
+    assert not (m.lib_dir / "refs").exists()
+    m.redo()                                         # the add again, then the delete again
+    assert (m.lib_dir / "refs/été.png").is_file()
+    m.redo()
+    assert not (m.lib_dir / "refs/été.png").exists()

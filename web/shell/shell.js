@@ -262,8 +262,22 @@
   };
   // these open a dialog of their own: not over another one, which would lose what was typed there
   const DIALOGS = new Set(['suite.new', 'suite.open', 'suite.rename', 'suite.export', 'suite.info']);
+  // Undo and redo pressed in the shell itself (the project tree, the bar): the module on screen's, as an editor's
+  // Edit › Undo is the one of the panel in use. The module gets the same key press, with its own keys for them.
+  function forwardUndo(e) {
+    if (!S.active || !project() || modalOpen() || typingIn(e.target)) return false;
+    if ((e.target && e.target.ownerDocument) !== document && e.target !== document) return false;   // a module's own
+    const a = K.find(e, S.active);
+    if (!a || !/\.(undo|redo)$/.test(a)) return false;
+    const f = S.frames.get(S.active), w = f && f.contentWindow;
+    if (!w || !w.document || !w.document.body) return false;
+    w.document.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey,
+      altKey: e.altKey, metaKey: e.metaKey, bubbles: true, cancelable: true }));
+    return true;
+  }
   function shortcut(e) {
     if (S.recording || e.defaultPrevented) return false;
+    if (forwardUndo(e)) return true;
     const id = K.find(e, 'suite'); if (!id) return false;
     if (!K.hasMod(K.chord(e)) && typingIn(e.target)) return false;
     if (id.startsWith('suite.go.')) {
