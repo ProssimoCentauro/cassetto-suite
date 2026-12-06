@@ -1666,6 +1666,7 @@
     homepage: { p: '#E6F0FF', s: '#000033', i: '#FFFF00', l: '#C0C0C0', a: '#0000EE', f: '"Comic Neue"' },
     phosphor: { p: '#0B0A07', s: '#0F0D08', i: '#FFB000', l: '#8A6A1C', a: '#FFB000', f: '"VT323"' },
   };
+  const DENSITY = { compact: 'Compact, as in an editor', comfortable: 'Comfortable' };
   const PHOSPHOR = { amber: ['Amber', '#FFB000'], green: ['Green', '#33FF66'], white: ['White', '#E8EEF2'] };
   const kbdOf = (c, cls) => { const s = el('span', cls || 'keycap'); for (const p of K.parts(c)) s.append(el('kbd', '', K.show(p))); return s; };
 
@@ -1732,6 +1733,18 @@
       const now = RETRO_THEMES[cur] ? `Now: ${RETRO_THEMES[cur][0]}, a retro theme. ` : '';
       more.append(el('span', '', `${now}Nine more looks, from old games, computers and the early web.`), btn('Retro themes…', 'btn small', () => go('retro')));
       body.append(more);
+      // the density: how big the controls, rows and bands are, in every theme (tokens.css)
+      body.append(el('h4', 'set-sec', 'Density'));
+      const dseg = el('div', 'set-seg'); dseg.setAttribute('role', 'radiogroup'); dseg.setAttribute('aria-label', 'Density');
+      const dn = window.CassettoTheme.opt('density');
+      for (const [v, label] of Object.entries(DENSITY)) {
+        const b = btn('', 'set-seg-btn', () => { setThemeOpt('density', v); buildPane(); });
+        b.dataset.density = v;
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(v === dn));
+        b.append(el('span', '', label));
+        dseg.append(b);
+      }
+      body.append(dseg);
       body.append(el('h4', 'set-sec', 'Hints'));
       const lab = el('label', 'set-switch');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = lsGet('cassetto:tabkeys') === 'on';

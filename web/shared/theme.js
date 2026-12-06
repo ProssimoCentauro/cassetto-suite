@@ -9,6 +9,8 @@
  * The retro themes have three options, each on <html> too: data-retro-fonts (on, off: Cassetto's usual fonts),
  * data-retro-fx (on, off: no scanlines, glow or dither) and data-phosphor (amber, green, white).
  *
+ * data-density (compact, comfortable) sizes the controls, rows and bands of every theme (tokens.css).
+ *
  * The choices are kept in localStorage (one origin for the shell and its pages), and a change made in
  * one page reaches the others through the storage event.
  */
@@ -24,6 +26,7 @@
     fonts: ['cassetto:retro-fonts', 'retroFonts', ['on', 'off'], 'on'],
     effects: ['cassetto:retro-fx', 'retroFx', ['on', 'off'], 'on'],
     phosphor: ['cassetto:phosphor', 'phosphor', ['amber', 'green', 'white'], 'amber'],
+    density: ['cassetto:density', 'density', ['compact', 'comfortable'], 'compact'],
   };
   const KEYS = [KEY].concat(Object.values(OPTS).map((o) => o[0]));
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };

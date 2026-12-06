@@ -47,7 +47,8 @@ assets/                   Assets' page (preview3d.js uses Plastico's vendored th
 board/                    Board's page
 story/                    Story's page (script.js: the screenplay, tested by story/tests/script.test.mjs)
 web/shell/, web/shared/   the shell and what every page gets (bridge, theme, keys, module.css, agent panel; tokens.css the colours of
-                          every theme, Editor the default; controls.css the controls of the suite-only modules; graph.js the node graph, expr.js;
+                          every theme, Editor the default, and the density (--h-ctl, --h-row…, compact or comfortable);
+                          font sizes stay on the scale 11/12/13/15/20 (tests/test_density.py); controls.css the controls of the suite-only modules; graph.js the node graph, expr.js;
                           vendor/modern-screenshot the shell drawn for that picture in a browser)
 tests/                    the suite's tests; plastico/tests/ Plastico's (Python and node)
 ```

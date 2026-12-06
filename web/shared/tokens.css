@@ -26,7 +26,7 @@
   --k-setup:#15766A;--k-subgoal:#14202A;--k-goal:#14202A;--k-action:#2A5E94;--k-item:#8A5E0E;--k-combo:#6A49A0;--k-phase:#7B5C45;
   --t-family:#15766A;--t-warm:#2A5E94;--t-hostile:#B42318;--t-work:#8A5E0E;--t-other:#7C8B96;
   --block:#F4F7F9;--goal-bg:#14202A;--goal-fg:#F3F6F8;
-  --f-display:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif;
+  --f-display:var(--f-ui);
   --f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   color-scheme:light;
@@ -75,6 +75,15 @@
   --goal-bg:#E6E6E6;--goal-fg:#1E1E1E;
   --sel:#4677B5;--sel-ink:#FFFFFF;--sel-quiet:#3E3E3E;
   color-scheme:dark}
+
+/* the type and the density, as an editor has them: one UI face (the brand's face is for the name and the welcome
+   only), and controls, rows and bands sized by the density: compact (the default) or comfortable (Settings ›
+   Appearance), data-density on <html>. Font sizes come from a scale: 11, 12, 13, 15 (titles), 20 (empty states). */
+:root{--f-brand:var(--f-display);
+  --h-ctl:24px;--h-ctl-s:20px;--h-row:22px;--h-bar:36px;--h-head:38px}
+:root:is(:not([data-theme]),[data-theme="editor"],[data-theme="light"],[data-theme="dark"],[data-theme="oled"]){
+  --f-brand:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif}
+:root[data-density="comfortable"]{--h-ctl:30px;--h-ctl-s:26px;--h-row:26px;--h-bar:44px;--h-head:50px}
 
 /* the selection in every other theme: a tint of the ink, firmer while focused */
 :root{--sel:color-mix(in srgb,var(--ink) 13%,var(--surface));--sel-ink:var(--ink);--sel-quiet:color-mix(in srgb,var(--ink) 7%,var(--surface))}

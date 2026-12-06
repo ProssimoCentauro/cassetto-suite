@@ -1576,11 +1576,12 @@ def test_the_agent_sees_cassetto_when_the_eye_lets_it(server, browser, home, mon
     page.wait_for_function("document.querySelector('.ag-shot img').naturalWidth > 0")
     assert "looked at your screen" in page.text_content(".ag-shot figcaption")
     shot(page, "50-agent-screenshot")
-    # what the agent saw isn't blank: Plastico's page (and its 3D view) was drawn in it
+    # what the agent saw isn't blank: Plastico's page (and its 3D view) was drawn in it. The colours are counted at
+    # 5 bits a channel: the default theme is in neutral greys, which 4 bits fold into a handful of values
     seen = page.evaluate("""async (src) => { const im = new Image(); im.src = src; await im.decode();
         const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
         const d = g.getImageData(0, 0, c.width, c.height).data; const colours = new Set();
-        for (let i = 0; i < d.length; i += 4 * 97) colours.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+        for (let i = 0; i < d.length; i += 4 * 97) colours.add((d[i] >> 3) * 1024 + (d[i + 1] >> 3) * 32 + (d[i + 2] >> 3));
         return colours.size; }""", shown.get_attribute("src"))
     assert seen > 20, seen
     page.click(".ag-ctx")                            # the eye off: refused
@@ -1891,4 +1892,40 @@ def test_editor_is_the_default_theme_everywhere_and_the_tree_selection_has_two_s
     shot(page, "70-editor-theme")
     page.evaluate("document.activeElement.blur()")
     assert row.evaluate(bg) == "rgb(62, 62, 62)"
+    assert not errors, errors
+
+
+def test_the_density_sizes_every_page_and_settings_switch_it(server, browser, home):
+    """Compact by default: 24px buttons in the shell and in the modules (Plastico's own 32px give way inside Cassetto),
+    22px rows in the project tree, Plastico's stage and inspector docked edge to edge. Settings › Appearance › Density
+    makes it comfortable in the shell and every module page at once."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Dense Island")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#empty:not([hidden])")
+    height = "e => getComputedStyle(e).height"
+    assert page.eval_on_selector("#btn-settings", height) == "24px"
+    assert page.eval_on_selector(".tn", height) == "22px"
+    assert pl.eval_on_selector("#btn-add", height) == "24px"
+    assert pl.eval_on_selector("#stage", "e => [getComputedStyle(e).borderRadius, getComputedStyle(e).borderTopWidth]") == ["0px", "0px"]
+    assert pl.eval_on_selector("#insp", "e => getComputedStyle(e).borderLeftWidth") == "1px"
+    assert pl.evaluate("getComputedStyle(document.querySelector('.head h1, #cur-name b') || document.body).fontFamily").startswith('"IBM Plex Sans"')
+
+    page.click("#btn-settings")
+    page.click(".set-tab[data-pane=look]")
+    page.click(".set-seg-btn[data-density=comfortable]")
+    page.wait_for_selector(".set-seg-btn[data-density=comfortable][aria-checked=true]")
+    for doc in (page, pl):
+        doc.wait_for_function("document.documentElement.dataset.density === 'comfortable'")
+    assert pl.eval_on_selector("#btn-add", height) == "30px"
+    assert page.eval_on_selector(".tn", height) == "26px"
+    assert page.evaluate("localStorage.getItem('cassetto:density')") == "comfortable"
+    page.click(".set-seg-btn[data-density=compact]")
+    pl.wait_for_function("document.documentElement.dataset.density === 'compact'")
+    assert pl.eval_on_selector("#btn-add", height) == "24px"
     assert not errors, errors
