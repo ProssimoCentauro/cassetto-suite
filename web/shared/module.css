@@ -12,7 +12,7 @@
  */
 
 /* ---------------------------------------------------------------- header: the same in every module */
-.in-cassetto .head{height:52px;padding-block:0;gap:12px}
+.in-cassetto .head{height:var(--h-head);padding:0 10px;gap:10px;background:var(--surface);border-bottom:1px solid var(--line)}
 .in-cassetto .head .brand{display:none}
 .in-cassetto #cur-name{display:flex!important;align-items:baseline;gap:9px;flex:1;min-width:0;padding-left:2px;border-left:0;white-space:nowrap;overflow:hidden}
 .in-cassetto #cur-name b{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;font:600 15px/1.2 var(--f-ui);color:var(--ink);letter-spacing:-.005em}
@@ -28,9 +28,10 @@
 }
 
 /* Characters: its view switch is its title, in the same band */
-.in-cassetto .viewbar{height:52px;padding:0 16px;gap:12px;background:none;border-bottom:0}
-.in-cassetto .work > .viewbar .btn{height:32px;padding:0 12px;font-size:13px}
-.in-cassetto .work > .viewbar .seg button{height:26px;padding:0 11px}
+.in-cassetto .viewbar{height:var(--h-head);padding:0 10px;gap:10px;background:none;border-bottom:0}
+.in-cassetto .work > .viewbar{background:var(--surface);border-bottom:1px solid var(--line)}
+.in-cassetto .work > .viewbar .btn{height:var(--h-ctl);padding:0 10px;font-size:12px}
+.in-cassetto .work > .viewbar .seg button{height:calc(var(--h-ctl) - 6px);padding:0 9px}
 
 /* ---------------------------------------------------------------- buttons and toggles */
 /* a toggle that is on: tinted, with a firmer edge; the primary action keeps the solid ink */
@@ -62,16 +63,16 @@
 .in-cassetto .btn.primary:hover:not(:disabled){background:var(--ink-2);border-color:var(--ink-2)}
 
 /* ---------------------------------------------------------------- inspector: labels read as labels */
-.in-cassetto .insp{padding:16px 16px 20px;gap:16px}
-.in-cassetto .insp-head h2{font:600 16px/1.25 var(--f-display);letter-spacing:-.005em}
+.in-cassetto .insp{padding:10px 12px 16px;gap:10px}
+.in-cassetto .insp-head h2{font:600 15px/1.25 var(--f-display);letter-spacing:-.005em}
 .in-cassetto .f > span,.in-cassetto .f > label{font:500 12px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink-2)}
 .in-cassetto .f .help{font-size:12px;color:var(--muted)}
-.in-cassetto .sec{gap:9px;padding-top:14px}
+.in-cassetto .sec{gap:6px;padding-top:10px}
 .in-cassetto .sec h3,.in-cassetto .side-sec h3{font:600 13px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink);margin-bottom:2px}
 .in-cassetto .sec h3 em{font-weight:500;color:var(--muted)}
 /* Characters: the same labels and section titles */
 .in-cassetto .prop > span:first-child{font:500 12px/1.2 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink-2)}
-.in-cassetto .from-game > b,.in-cassetto .inverse > b{font:600 12.5px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
+.in-cassetto .from-game > b,.in-cassetto .inverse > b{font:600 12px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
 .in-cassetto .card h3,.in-cassetto .rp-sec h3,.in-cassetto .rp-other h3{font:600 13px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
 .in-cassetto .card h3 svg{color:var(--muted)}
 .in-cassetto .card h3 em{font:500 12px/1 var(--f-ui);color:var(--muted);font-variant-numeric:tabular-nums}
@@ -80,7 +81,7 @@
 .in-cassetto .stats{display:flex;flex-direction:column;gap:0;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
 .in-cassetto .stat{display:flex;align-items:baseline;gap:10px;padding:8px 11px;border-radius:0;background:none}
 .in-cassetto .stat + .stat{border-top:1px solid var(--line-2)}
-.in-cassetto .stat b{flex:none;min-width:2.2ch;font:600 14px/1.2 var(--f-ui);text-align:right;font-variant-numeric:tabular-nums}
+.in-cassetto .stat b{flex:none;min-width:2.2ch;font:600 13px/1.2 var(--f-ui);text-align:right;font-variant-numeric:tabular-nums}
 .in-cassetto .stat span{font-size:13px;color:var(--ink-2)}
 
 /* ---------------------------------------------------------------- stage: one quiet line of help */
@@ -93,6 +94,37 @@
 .in-cassetto .keycard .how-h{margin-top:12px;padding-top:11px;border-top:1px solid var(--line-2)}
 .in-cassetto .keycard .how{margin:0;padding:0 0 0 14px;display:flex;flex-direction:column;gap:5px;font-size:12px;line-height:1.4;color:var(--ink-2)}
 .in-cassetto .keycard .how li::marker{color:var(--muted)}
-.in-cassetto .keycard .how kbd{font:500 10.5px/1 var(--f-mono);border:1px solid var(--line);border-radius:3px;padding:1px 4px}
+.in-cassetto .keycard .how kbd{font:500 11px/1 var(--f-mono);border:1px solid var(--line);border-radius:3px;padding:1px 4px}
 /* a group's name inside a segmented control (Time of day: Morning, Day…) */
 .in-cassetto .seg .seg-label{font:500 12px/1 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--muted)}
+
+/* ---------------------------------------------------------------- the editor's density and docking
+   Controls, rows and bands take their size from the density (tokens.css: --h-ctl, --h-ctl-s, --h-head), the
+   display face is the UI face, and the panels sit edge to edge with one line between them, as in an editor, instead
+   of floating as cards. Plastico and Puzzle Charts keep their own sizes when they run on their own. */
+:root.in-cassetto{--f-display:var(--f-ui)}
+.in-cassetto .btn{height:var(--h-ctl);border-radius:4px}
+.in-cassetto .btn.small{height:var(--h-ctl-s)}
+.in-cassetto .btn.icon{width:var(--h-ctl)}
+.in-cassetto .btn.small.icon{width:var(--h-ctl-s)}
+.in-cassetto .seg{padding:2px;border-radius:5px}
+.in-cassetto .seg button{height:calc(var(--h-ctl) - 6px);border-radius:3px}
+.in-cassetto .seg.small button{height:calc(var(--h-ctl-s) - 2px)}
+.in-cassetto select.txt,.in-cassetto .search{height:var(--h-ctl)}
+.in-cassetto input.txt{padding-block:2px}
+.in-cassetto .f > :is(input:not([type=checkbox],[type=radio],[type=color],[type=range]),select){height:var(--h-ctl);padding:0 7px;border-radius:4px}
+
+/* Plastico and Puzzle Charts: the header, the stage and the inspector docked, edge to edge */
+.in-cassetto .app{gap:0;padding:0}
+.in-cassetto .app > .stage{border:0;border-radius:0}
+.in-cassetto .app > .insp.panel{border:0;border-left:1px solid var(--line);border-radius:0}
+
+.in-cassetto .stepper button{width:var(--h-ctl);height:var(--h-ctl);border-radius:4px;font-size:13px}
+.in-cassetto .stepper input{height:var(--h-ctl)}
+
+/* the inspector's fields: the label in a column on the left, the value on the right (a field that shares its row
+   with another, in .row2 or .row3, keeps its label on top: there is no room for a column) */
+.in-cassetto .insp .f:not(.row2 > .f,.row3 > .f):has(> :is(input:not([type=checkbox],[type=radio],[type=color],[type=range]),select,.stepper)){
+  display:grid;grid-template-columns:minmax(64px,30%) minmax(0,1fr);column-gap:8px;row-gap:3px;align-items:center}
+.in-cassetto .insp .f:not(.row2 > .f,.row3 > .f):has(> :is(input:not([type=checkbox],[type=radio],[type=color],[type=range]),select,.stepper)) > :not(:first-child){grid-column:2}
+

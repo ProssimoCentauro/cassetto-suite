@@ -1,0 +1,89 @@
+/* The suite's colours and fonts: one set of tokens for the shell and every module page.
+
+   The shell links this file first; Cassetto serves every module page with it at the top of its <head>
+   (core/modules.py, with_suite_look), so a page's own styles come after it. Plastico and Puzzle Charts keep a
+   copy of these tokens in their own styles because they also run on their own (and Puzzle Charts as a claude.ai
+   artifact); Characters, Assets, Board and Story only run inside Cassetto and take them from here.
+
+     editor   the default: neutral greys in three layers (canvas, panels, raised), a blue selection and accent,
+              as game engines and 3D tools have them
+     system   light or dark, as the system is (no data-theme)
+     light, dark, oled   data-theme on <html>
+     the retro themes are in retro.css
+
+   The selection has two states, as in an editor: --sel while the list or view holding it has the focus, --sel-quiet
+   when the focus is elsewhere. Every theme has them; a theme without its own derives them from its ink.
+
+   Plastico's 3D view reads --paper, --ink, --edge, --block, --grid and the --a* hues and hands them to three.js:
+   those stay plain hex or rgba in every theme. */
+
+:root{
+  --paper:#E8EDF0;--surface:#FAFBFC;--surface-2:#EFF3F5;--ink:#14202A;--ink-2:#3A4954;--muted:#5D6D79;
+  --line:#C6D0D7;--line-2:#D9E1E6;--accent:#C2410C;--danger:#B42318;--danger-bg:#FBEAE8;--ok:#15766A;--warn:#8A5E0E;--warn-bg:#FBF3E4;
+  --scrim:rgba(14,22,28,.38);--shadow:0 1px 2px rgba(20,32,42,.06),0 8px 24px rgba(20,32,42,.10);
+  --grid:rgba(36,72,100,.07);--edge:#7C8B96;
+  --a0:#2A6F97;--a1:#B5651D;--a2:#7A4E9E;--a3:#2E8B57;--a4:#0F7C8C;--a5:#9C3D54;--a6:#7A7F2A;--a7:#5C6770;
+  --k-setup:#15766A;--k-subgoal:#14202A;--k-goal:#14202A;--k-action:#2A5E94;--k-item:#8A5E0E;--k-combo:#6A49A0;--k-phase:#7B5C45;
+  --t-family:#15766A;--t-warm:#2A5E94;--t-hostile:#B42318;--t-work:#8A5E0E;--t-other:#7C8B96;
+  --block:#F4F7F9;--goal-bg:#14202A;--goal-fg:#F3F6F8;
+  --f-display:var(--f-ui);
+  --f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#0D141A;--surface:#151E26;--surface-2:#1B2630;--ink:#E2E9EE;--ink-2:#BCC8D0;--muted:#8C9CA8;
+    --line:#2D3B46;--line-2:#22303A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#3A1A16;--ok:#58C4B2;--warn:#E0B060;--warn-bg:#2E2412;
+    --scrim:rgba(0,0,0,.55);--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.4);--grid:rgba(150,190,220,.05);--edge:#6F818E;
+    --a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0;
+    --k-setup:#58C4B2;--k-subgoal:#E2E9EE;--k-goal:#E2E9EE;--k-action:#7BAEE8;--k-item:#DDAE52;--k-combo:#B89DEB;--k-phase:#CBAA8E;
+    --t-family:#58C4B2;--t-warm:#7BAEE8;--t-hostile:#F4806F;--t-work:#DDAE52;--t-other:#6F818E;
+    --block:#22303A;--goal-bg:#E2E9EE;--goal-fg:#0D141A;color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0D141A;--surface:#151E26;--surface-2:#1B2630;--ink:#E2E9EE;--ink-2:#BCC8D0;--muted:#8C9CA8;
+  --line:#2D3B46;--line-2:#22303A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#3A1A16;--ok:#58C4B2;--warn:#E0B060;--warn-bg:#2E2412;
+  --scrim:rgba(0,0,0,.55);--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.4);--grid:rgba(150,190,220,.05);--edge:#6F818E;
+  --a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0;
+  --k-setup:#58C4B2;--k-subgoal:#E2E9EE;--k-goal:#E2E9EE;--k-action:#7BAEE8;--k-item:#DDAE52;--k-combo:#B89DEB;--k-phase:#CBAA8E;
+  --t-family:#58C4B2;--t-warm:#7BAEE8;--t-hostile:#F4806F;--t-work:#DDAE52;--t-other:#6F818E;
+    --block:#22303A;--goal-bg:#E2E9EE;--goal-fg:#0D141A;color-scheme:dark;
+}
+:root[data-theme="oled"]{
+  --paper:#000;--surface:#0A0A0A;--surface-2:#151515;--ink:#E6E6E6;--ink-2:#BDBDBD;--muted:#8A8A8A;
+  --line:#262626;--line-2:#1A1A1A;--accent:#F08A4B;--danger:#F4806F;--danger-bg:#2A0F0C;--ok:#58C4B2;--warn:#E0B060;--warn-bg:#211A0C;
+  --scrim:rgba(0,0,0,.7);--shadow:0 0 0 1px #1F1F1F,0 8px 24px rgba(0,0,0,.6);--grid:rgba(255,255,255,.04);--edge:#6E6E6E;
+  --a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0;
+  --k-setup:#58C4B2;--k-subgoal:#E6E6E6;--k-goal:#E6E6E6;--k-action:#7BAEE8;--k-item:#DDAE52;--k-combo:#B89DEB;--k-phase:#CBAA8E;
+  --t-family:#58C4B2;--t-warm:#7BAEE8;--t-hostile:#F4806F;--t-work:#DDAE52;--t-other:#6E6E6E;
+  --block:#161616;--goal-bg:#E6E6E6;--goal-fg:#000;color-scheme:dark;
+}
+
+/* Editor: neutral greys, the default. Contrast (WCAG): --ink on --surface 11.8:1, --muted on --surface 5.6:1,
+   white on --sel 4.6:1, --sel against --surface 3.2:1 (non-text contrast, 1.4.11). The :root:root wins over a
+   page's own dark rule, wherever this file comes in the page. */
+:root:root[data-theme="editor"]{
+  --paper:#1E1E1E;--surface:#282828;--surface-2:#323232;--ink:#E6E6E6;--ink-2:#BEBEBE;--muted:#A0A0A0;
+  --line:#404040;--line-2:#333333;--accent:#4C93E6;--danger:#F07067;--danger-bg:#3A1F1D;--ok:#5CC08A;--warn:#E2B341;--warn-bg:#33291A;
+  --scrim:rgba(0,0,0,.55);--shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.45);
+  --grid:rgba(255,255,255,.06);--grid-major:rgba(255,255,255,.13);--edge:#7C7C7C;--block:#3A3A3A;
+  --a0:#6FB3DC;--a1:#E0A060;--a2:#B79BDD;--a3:#6FCB95;--a4:#4FC3D2;--a5:#E07A92;--a6:#C2C76A;--a7:#9AA6B0;
+  --k-setup:#58C4B2;--k-subgoal:#E6E6E6;--k-goal:#E6E6E6;--k-action:#7BAEE8;--k-item:#DDAE52;--k-combo:#B89DEB;--k-phase:#CBAA8E;
+  --t-family:#58C4B2;--t-warm:#7BAEE8;--t-hostile:#F07067;--t-work:#DDAE52;--t-other:#7C7C7C;
+  --goal-bg:#E6E6E6;--goal-fg:#1E1E1E;
+  --sel:#4677B5;--sel-ink:#FFFFFF;--sel-quiet:#3E3E3E;
+  color-scheme:dark}
+
+/* the type and the density, as an editor has them: one UI face (the brand's face is for the name and the welcome
+   only), and controls, rows and bands sized by the density: compact (the default) or comfortable (Settings ›
+   Appearance), data-density on <html>. Font sizes come from a scale: 11, 12, 13, 15 (titles), 20 (empty states). */
+:root{--f-brand:var(--f-display);
+  --h-ctl:24px;--h-ctl-s:20px;--h-row:22px;--h-bar:36px;--h-head:38px}
+:root:is(:not([data-theme]),[data-theme="editor"],[data-theme="light"],[data-theme="dark"],[data-theme="oled"]){
+  --f-brand:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif}
+:root[data-density="comfortable"]{--h-ctl:30px;--h-ctl-s:26px;--h-row:26px;--h-bar:44px;--h-head:50px}
+
+/* the selection in every other theme: a tint of the ink, firmer while focused */
+:root{--sel:color-mix(in srgb,var(--ink) 13%,var(--surface));--sel-ink:var(--ink);--sel-quiet:color-mix(in srgb,var(--ink) 7%,var(--surface))}

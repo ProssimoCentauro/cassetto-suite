@@ -1282,7 +1282,7 @@
     }
     box.append(el('div', 'mi-note', 'Add what is missing to the world, or open a step to change it in Puzzle Charts.'));
   });
-  const BASE_THEMES = { system: ['System', 'Light or dark, as the system is'], light: ['Light', ''], dark: ['Dark', ''], oled: ['Black', 'Dark on true black, for OLED screens'] };
+  const BASE_THEMES = { editor: ['Editor', 'Neutral greys, as game engines and 3D tools'], system: ['System', 'Light or dark, as the system is'], light: ['Light', ''], dark: ['Dark', ''], oled: ['Black', 'Dark on true black, for OLED screens'] };
   // the retro themes (/shared/retro.css), in Settings › Retro themes
   const RETRO_THEMES = {
     cartridge: ['Cartridge', 'An 8-bit console: pixel outlines, sixteen colours'],
@@ -1651,6 +1651,7 @@
     close: 'M4 4l8 8M12 4l-8 8',
   };
   const THEME_LOOK = {
+    editor: { p: '#1E1E1E', s: '#282828', i: '#E6E6E6', l: '#404040', a: '#4C93E6' },
     light: { p: '#E8EDF0', s: '#FAFBFC', i: '#14202A', l: '#C6D0D7', a: '#C2410C' },
     dark: { p: '#0D141A', s: '#151E26', i: '#E2E9EE', l: '#2D3B46', a: '#F08A4B' },
     oled: { p: '#000000', s: '#0A0A0A', i: '#E6E6E6', l: '#262626', a: '#F08A4B' },
@@ -1665,6 +1666,7 @@
     homepage: { p: '#E6F0FF', s: '#000033', i: '#FFFF00', l: '#C0C0C0', a: '#0000EE', f: '"Comic Neue"' },
     phosphor: { p: '#0B0A07', s: '#0F0D08', i: '#FFB000', l: '#8A6A1C', a: '#FFB000', f: '"VT323"' },
   };
+  const DENSITY = { compact: 'Compact, as in an editor', comfortable: 'Comfortable' };
   const PHOSPHOR = { amber: ['Amber', '#FFB000'], green: ['Green', '#33FF66'], white: ['White', '#E8EEF2'] };
   const kbdOf = (c, cls) => { const s = el('span', cls || 'keycap'); for (const p of K.parts(c)) s.append(el('kbd', '', K.show(p))); return s; };
 
@@ -1731,6 +1733,18 @@
       const now = RETRO_THEMES[cur] ? `Now: ${RETRO_THEMES[cur][0]}, a retro theme. ` : '';
       more.append(el('span', '', `${now}Nine more looks, from old games, computers and the early web.`), btn('Retro themes…', 'btn small', () => go('retro')));
       body.append(more);
+      // the density: how big the controls, rows and bands are, in every theme (tokens.css)
+      body.append(el('h4', 'set-sec', 'Density'));
+      const dseg = el('div', 'set-seg'); dseg.setAttribute('role', 'radiogroup'); dseg.setAttribute('aria-label', 'Density');
+      const dn = window.CassettoTheme.opt('density');
+      for (const [v, label] of Object.entries(DENSITY)) {
+        const b = btn('', 'set-seg-btn', () => { setThemeOpt('density', v); buildPane(); });
+        b.dataset.density = v;
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(v === dn));
+        b.append(el('span', '', label));
+        dseg.append(b);
+      }
+      body.append(dseg);
       body.append(el('h4', 'set-sec', 'Hints'));
       const lab = el('label', 'set-switch');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = lsGet('cassetto:tabkeys') === 'on';
