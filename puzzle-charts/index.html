@@ -2298,6 +2298,7 @@ function defaultAction(e) {
   if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) return 'puzzles.redo';
   if (mod || e.altKey) return null;
   if (e.key === 'Delete' || e.key === 'Backspace') return 'puzzles.delete';
+  if (e.key === 'F2') return 'puzzles.rename';
   if (e.key === 'f' || e.key === 'F') return 'puzzles.fit';
   return null;
 }
@@ -2312,9 +2313,50 @@ const KEY_ACTIONS = {
   'puzzles.arrange': () => { if (!cur() || S.play || S.readOnly) return false; toggleAuto(); },
   'puzzles.new': () => { if (S.readOnly) return false; newChart(); },
   'puzzles.play': () => { if (!cur()) return false; if (S.play) stopPlay(); else startPlay(); },
+  'puzzles.rename': () => {
+    if (!cur() || S.play || S.readOnly) return false;
+    if (S.sel && S.sel.type === 'node') { const i = $('#f-title'); if (i) { i.focus(); i.select(); } return; }
+    S.sel = null; S.sheet = true; renderCanvas(); renderInspector(); updateChrome();        // the chart's own name
+    const i = $('#f-chart-name'); if (i) { i.focus(); i.select(); }
+  },
   'puzzles.info': () => { if (!cur()) return false; S.sheet = !S.sheet; if (S.sheet) S.sel = null; renderCanvas(); renderInspector(); updateChrome(); },
 };
 matchMedia('(max-width: 999px)').addEventListener('change', () => { if (!isDrawer()) S.drawer = false; updateChrome(); });
+// The right-click menu of the chart (and Shift+F10 or the Menu key): a step or a link is picked first, as in an
+// editor, then its actions; on the empty chart, the kinds of step to add there and the chart's own actions. Inside
+// Cassetto only (CassettoMenu, /shared/menu.js).
+function chartMenu(ev) {
+  const c = cur();
+  if (!c) return S.readOnly ? [] : [{ label: 'New chart', action: 'puzzles.new', run: () => KEY_ACTIONS['puzzles.new']() }];
+  if (S.play || !$('#modal').hasAttribute('hidden')) return [];
+  const mouse = ev && ev.type === 'contextmenu' && ev.button === 2;
+  const under = mouse ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
+  const nodeEl = under && under.closest('.node'), hit = under && under.closest('.edge-hit');
+  if (nodeEl) select({ type: 'node', id: nodeEl.dataset.id });
+  else if (hit) select({ type: 'edge', from: hit.getAttribute('data-from'), to: hit.getAttribute('data-to') });
+  const run = (id) => () => KEY_ACTIONS[id]();
+  const ro = !!S.readOnly;
+  if (S.sel && S.sel.type === 'node' && (nodeEl || !mouse)) {
+    return [
+      { label: 'Rename…', action: 'puzzles.rename', disabled: ro, run: run('puzzles.rename') },
+      '-',
+      { label: 'Delete step', action: 'puzzles.delete', danger: true, disabled: ro, run: run('puzzles.delete') },
+    ];
+  }
+  if (S.sel && S.sel.type === 'edge' && (hit || !mouse)) return [{ label: 'Delete link', action: 'puzzles.delete', danger: true, disabled: ro, run: run('puzzles.delete') }];
+  if (mouse) select(null);
+  const w = mouse ? toWorld(ev.clientX, ev.clientY) : null;
+  const add = ro ? [] : KIND_LIST.map((k) => ({ label: `Add ${KINDS[k].label.toLowerCase()}${w ? ' here' : ''}`, hint: KINDS[k].hint,
+    run: () => (w ? addNodeAt(k, w.x - NODE_W / 2, w.y - 30) : addAtCenter(k)) }));
+  return [...add, '-',
+    { label: 'Chart details', action: 'puzzles.info', run: run('puzzles.info') },
+    { label: 'Rename the chart…', disabled: ro, run: () => { S.sel = null; KEY_ACTIONS['puzzles.rename'](); } },
+    { label: 'Fit the chart to the screen', action: 'puzzles.fit', run: run('puzzles.fit') },
+    '-',
+    { label: 'Undo', action: 'puzzles.undo', disabled: ro, run: run('puzzles.undo') },
+    { label: 'Redo', action: 'puzzles.redo', disabled: ro, run: run('puzzles.redo') }];
+}
+if (window.CassettoMenu) window.CassettoMenu.bind(stage, { empty: chartMenu });
 
 /* ------------------------------------------------------------------ export */
 function exportJson() {
@@ -2623,6 +2665,7 @@ if (CS) {
         if (c && c.nodes.some((n) => n.id === t.step)) { S.sel = { type: 'node', id: t.step }; S.play = null; render(); requestAnimationFrame(() => centerOn(t.step)); }
         else toast('That step isn’t on the chart any more.');
       }
+      if (t.then === 'rename' && cur()) { if (!t.step) S.sel = null; KEY_ACTIONS['puzzles.rename'](); }   // from the project tree's menu
     },
   });
 }

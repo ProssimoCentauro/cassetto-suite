@@ -806,7 +806,7 @@ function goCheck(i) {
 }
 function convInspector(p, c) {
   const set = (fn, o = {}) => edit((cc) => fn(cc), { head: true, ...o });
-  const name = el('input', 'txt'); name.value = c.name; name.style.font = '700 17px/1.25 var(--f-display)';
+  const name = el('input', 'txt conv-name'); name.value = c.name; name.style.font = '600 15px/1.25 var(--f-display)';
   name.addEventListener('input', () => set((cc) => { cc.name = name.value; }, { head: false }));
   name.addEventListener('change', () => renderHead());
   p.append(field('Conversation', name));
@@ -1302,12 +1302,47 @@ const KEYS = {
   'story.end': talkOnly(() => addNode('end')),
   'story.option': talkOnly(() => { const n = nodeOf(cur(), S.sel); if (n && n.kind === 'choice') { edit((c) => nodeOf(c, n.id).options.push({ text: '', if: '', do: '', next: '' }), { insp: true }); } }),
   'story.delete': talkOnly(() => { if (S.sel) removeNode(S.sel); }),
+  'story.rename': talkOnly(() => {          // the conversation's name, at the top of its panel
+    S.sel = null; S.g.select(null); renderInspector();
+    const i = document.querySelector('.conv-name'); if (i) { i.focus(); i.select(); }
+  }),
   'story.next': talkOnly(() => { const n = nodeOf(cur(), S.sel); const t = n ? (n.next || ((n.options || []).find((o) => o.next) || {}).next) : cur().start; if (t) { S.sel = t; S.g.select(t); S.g.center(t); renderInspector(); } }),
   'story.prev': talkOnly(() => { const c = cur(); const p = c.nodes.find((m) => m.next === S.sel || (m.options || []).some((o) => o.next === S.sel)); if (p) { S.sel = p.id; S.g.select(p.id); S.g.center(p.id); renderInspector(); } }),
   'story.talk': () => setView('talk'), 'story.script': () => setView('script'), 'story.state': () => setView('state'), 'story.play': () => setView('play'),
   'story.fit': talkOnly(() => S.g.fit()),
   'story.arrange': talkOnly(() => toggleAuto()),
 };
+// The right-click menu of the conversation (and Shift+F10 or the Menu key): a card is picked first, as in an editor,
+// then what can follow it and Delete; on the empty canvas, the kinds of node to add there and the conversation's own
+// actions. Inside Cassetto only (CassettoMenu, /shared/menu.js).
+function talkMenu(ev) {
+  if (S.view !== 'talk' || !cur()) return [];
+  const mouse = ev && ev.type === 'contextmenu' && ev.button === 2;
+  if (mouse && !ev.target.closest('.g-host')) return [];             // the panel on the right: its fields have their own
+  const card = mouse ? ev.target.closest('.g-card') : null;
+  if (card) { S.sel = card.dataset.id; S.g.select(S.sel); renderInspector(); }
+  const run = (id) => () => KEYS[id]();
+  const n = nodeOf(cur(), S.sel);
+  if (n && (card || !mouse)) {
+    const after = KINDS.map(([k, l]) => ({ label: k === 'line' ? 'Add the next line' : `Add ${l.toLowerCase()} after it`, action: `story.${k}`, run: run(`story.${k}`) }));
+    return [...after,
+      n.kind === 'choice' && { label: 'Add an option', action: 'story.option', run: run('story.option') },
+      '-',
+      { label: `Delete ${KIND_NAME[n.kind].toLowerCase()}`, action: 'story.delete', danger: true, run: run('story.delete') }];
+  }
+  if (mouse) { S.sel = null; S.g.select(null); renderInspector(); }
+  const at = mouse ? S.g.toCanvas(ev.clientX, ev.clientY) : null;
+  return [
+    ...KINDS.map(([k, l]) => ({ label: `Add ${l.toLowerCase()}${at ? ' here' : ''}`, run: () => { const id = addNode(k, at ? { x: at.x, y: at.y - 17 } : {}); if (id && (k === 'line' || k === 'choice')) focusText(); } })),
+    '-',
+    { label: 'Rename the conversation…', action: 'story.rename', run: run('story.rename') },
+    { label: 'Fit the graph to the screen', action: 'story.fit', run: run('story.fit') },
+    { label: cur().auto ? 'Stop auto-arranging' : 'Auto-arrange', action: 'story.arrange', run: run('story.arrange') },
+    '-',
+    { label: 'New conversation…', action: 'story.new', run: run('story.new') },
+  ];
+}
+if (window.CassettoMenu) window.CassettoMenu.bind(document.querySelector('#v-talk'), { empty: talkMenu });
 document.addEventListener('keydown', (e) => {
   if (!$('#modal').hidden) return;
   if (S.view === 'talk' && !typing(e.target) && cur()) {
@@ -1340,6 +1375,7 @@ if (CS.register) {
         if (!convById(id)) { toast(`No conversation ${id}.`); return; }
         if (S.view !== 'script') setView('talk');
         openConv(id, t.node || null);
+        if (t.then === 'rename') { setView('talk'); KEYS['story.rename'](); }        // from the project tree's menu
       } else if (t.new) openNew(typeof t.new === 'object' ? t.new : {});
       else if (t.var) { S.focusVar = t.var; setView('state'); }
       else if (t.view) setView(t.view);

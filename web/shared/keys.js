@@ -74,6 +74,7 @@
     ['plastico.redo', 'Redo', ['Ctrl+Shift+Z', 'Ctrl+Y']],
     ['plastico.add', 'Add a scene', ['N']],
     ['plastico.delete', 'Remove the selection', ['Delete', 'Backspace'], 'A scene, or a way between two scenes'],
+    ['plastico.rename', 'Rename the scene picked', ['F2'], 'Its name, in the panel on the right'],
   ]);
   add('plastico', 'Tools', [
     ['plastico.route', 'Find a route', ['R'], 'The shortest way between two scenes'],
@@ -95,6 +96,7 @@
     ['puzzles.redo', 'Redo', ['Ctrl+Shift+Z', 'Ctrl+Y']],
     ['puzzles.add', 'Add a step', ['N'], 'Opens the list of kinds'],
     ['puzzles.delete', 'Delete the selection', ['Delete', 'Backspace'], 'A step, or a link between two'],
+    ['puzzles.rename', 'Rename the step picked', ['F2'], 'Or the chart, when no step is picked'],
     ['puzzles.arrange', 'Auto-arrange on or off', []],
     ['puzzles.new', 'New chart', []],
   ]);
@@ -109,6 +111,8 @@
   ]);
   add('characters', 'Cast', [
     ['characters.new', 'New character', ['N']],
+    ['characters.rename', 'Rename the character', ['F2']],
+    ['characters.remove', 'Remove the character from the cast…', [], 'Asks first: their sheet goes to the project’s trash'],
     ['characters.next', 'Next character', ['J', 'Alt+Down']],
     ['characters.prev', 'Previous character', ['K', 'Alt+Up']],
   ]);
@@ -138,6 +142,7 @@
     ['production.undo', 'Undo', ['Ctrl+Z']],
     ['production.redo', 'Redo', ['Ctrl+Shift+Z', 'Ctrl+Y']],
     ['production.archive', 'Archive the card picked', ['Delete']],
+    ['production.rename', 'Rename the card picked', ['F2']],
     ['production.left', 'Move the card to the column before', ['Alt+Left']],
     ['production.right', 'Move the card to the next column', ['Alt+Right']],
     ['production.up', 'Move the card up', ['Alt+Up']],
@@ -150,6 +155,7 @@
   ]);
   add('story', 'Conversations', [
     ['story.new', 'New conversation', ['N']],
+    ['story.rename', 'Rename the conversation', ['F2']],
     ['story.line', 'Add the next line', ['L'], 'After the node picked (Enter does it too, on the graph)'],
     ['story.choice', 'Add a choice', ['C'], 'The player picks one of its options'],
     ['story.option', 'Add an option to the choice picked', ['O']],

@@ -1518,7 +1518,33 @@
     'characters.relations': () => { S.view = 'relations'; render(); },
     'characters.next': () => step(1),
     'characters.prev': () => step(-1),
+    'characters.rename': () => {
+      if (!S.sel || !byId(S.sel)) return;
+      if (S.view !== 'sheet') { S.view = 'sheet'; render(); }
+      const n = $('.name-in'); if (n) { n.focus(); n.select(); }
+    },
+    'characters.remove': () => { const c = byId(S.sel); if (c && !c.player) openRemove(c); },
   };
+  // The right-click menu (and Shift+F10 or the Menu key): a character on the relations, or the one on the sheet;
+  // on the relations' empty space, what can be made. Inside Cassetto only (CassettoMenu, /shared/menu.js).
+  const charItems = (c) => [
+    S.view !== 'sheet' && { label: 'Open their sheet', action: 'characters.sheet', run: () => select(c.id, 'sheet') },
+    { label: 'Rename…', action: 'characters.rename', run: () => { select(c.id, S.view === 'sheet' ? 'sheet' : null); KEYS['characters.rename'](); } },
+    '-',
+    { label: 'Remove from the cast…', action: 'characters.remove', danger: true, disabled: !!c.player, hint: c.player ? 'The player stays in every game' : '', run: () => openRemove(c) },
+  ];
+  const castItems = () => ['-',
+    { label: 'New character…', action: 'characters.new', run: () => openNew() },
+    S.view === 'sheet' ? { label: 'Relations', action: 'characters.relations', run: () => KEYS['characters.relations']() } : { label: 'Sheet', action: 'characters.sheet', run: () => KEYS['characters.sheet']() }];
+  if (window.CassettoMenu) {
+    window.CassettoMenu.bind($('#v-relations'), {
+      item: '.n[data-id]',
+      select: (g) => relSelect({ type: 'char', id: g.dataset.id }),
+      items: (g) => { const c = byId(g.dataset.id); return c ? [...charItems(c), ...castItems()] : []; },
+      empty: () => castItems(),
+    });
+    window.CassettoMenu.bind($('#v-sheet'), { empty: () => { const c = byId(S.sel); return [...(c ? charItems(c) : []), ...castItems()]; } });
+  }
   document.addEventListener('keydown', (e) => {
     if (!$('#modal').hidden) { if (e.key === 'Escape') { $('#modal').hidden = true; } return; }
     if (S.view === 'relations' && S.D && !typing(e.target)) {
@@ -1553,6 +1579,8 @@
           if (!byId(t.character)) await load();
           if (!byId(t.character)) { toast(`Nobody called ${t.character} in the cast.`); return; }
           select(t.character, t.view || (S.view === 'relations' ? null : 'sheet'));   // on the relations, they are picked there
+          if (t.then === 'rename') KEYS['characters.rename']();                        // from the project tree's menu
+          else if (t.then === 'remove') KEYS['characters.remove']();
           if (t.section) { const s = $(`#s-${t.section}`); if (s) s.scrollIntoView({ block: 'start' }); }
         } else if (t.new) { openNew(); }
         else if (t.view) { S.view = t.view === 'relations' ? 'relations' : 'sheet'; render(); }

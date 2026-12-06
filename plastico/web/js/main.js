@@ -355,7 +355,9 @@ function openAddScene(at = {}) {
     };
     fillParents();
     actSel.addEventListener('change', fillParents);
-    rAct.checked = true;
+    // from a scene's right-click menu (Add a scene inside): that scene, already picked, is the place
+    if (at.parent && [...parSel.options].some((o) => o.value === at.parent) && !parSel.disabled) { parSel.value = at.parent; rPar.checked = true; }
+    else rAct.checked = true;
     body.append(field('Where it goes', where));
     const preview = el('div', 'alert info'); preview.id = 'f-new-where'; body.append(preview);
     const draw = () => {
@@ -2018,6 +2020,7 @@ function defaultAction(e) {
   if (mod && !e.altKey && k === 'y') return 'plastico.redo';
   if (mod || e.altKey) return null;
   if (e.key === 'Delete' || e.key === 'Backspace') return 'plastico.delete';
+  if (e.key === 'F2') return 'plastico.rename';
   if (/^[1-9]$/.test(k)) return `plastico.phase${k}`;
   return { f: 'plastico.fit', t: 'plastico.top', s: 'plastico.mode', n: 'plastico.add', r: 'plastico.route', p: 'plastico.play', '=': 'plastico.zoomIn', '-': 'plastico.zoomOut' }[k] || null;
 }
@@ -2033,6 +2036,7 @@ const ACTIONS = {
     if (S.sel && S.sel.type === 'scene') deleteScene(S.sel.id);
     else if (S.sel && S.sel.type === 'pair') deletePair(S.sel.key);
   },
+  'plastico.rename': () => { if (S.sel && S.sel.type === 'scene') select(S.sel, { focusName: true }); },
   'plastico.fit': () => view.fit(),
   'plastico.top': () => toggleTop(),
   'plastico.mode': () => setMode(S.ui.mode === 'skeleton' ? 'pictures' : 'skeleton'),
@@ -2045,6 +2049,46 @@ const ACTIONS = {
   'plastico.steps': toggleSteps,
   'plastico.names': toggleNames,
 };
+// The right-click menu of the 3D view (and Shift+F10 or the Menu key): a scene or a way is picked first, as in an
+// editor, then its actions; on the ground, what can be added there and the view's own. Inside Cassetto only
+// (CassettoMenu, /shared/menu.js). It listens before the view's controls, which take the right button to pan.
+function stageMenu(ev) {
+  if (!S.world || S.route || S.play || !$('#modal').hidden) return [];
+  const mouse = ev && ev.type === 'contextmenu' && ev.button === 2;
+  let hit = S.sel;
+  if (mouse) {
+    const id = view.sceneUnder(ev);
+    hit = id ? { type: 'scene', id } : view.pick(ev);
+    if (hit) select(hit);
+  }
+  const run = (id) => () => ACTIONS[id]();
+  const viewItems = ['-',
+    { label: 'Fit the world to the screen', action: 'plastico.fit', run: run('plastico.fit') },
+    { label: S.ui.top ? 'Leave the map view' : 'Map view', action: 'plastico.top', run: run('plastico.top') },
+    { label: S.ui.mode === 'skeleton' ? 'Show the pictures' : 'Show the skeleton', action: 'plastico.mode', run: run('plastico.mode') }];
+  if (hit && hit.type === 'scene' && S.M.scenes.has(hit.id)) {
+    const s = S.M.scenes.get(hit.id);
+    return [
+      { label: 'Rename…', action: 'plastico.rename', run: run('plastico.rename') },
+      { label: 'Add a scene inside…', run: () => openAddScene({ parent: s.id }) },
+      { label: 'Find a route from here', action: 'plastico.route', run: run('plastico.route') },
+      '-',
+      s.delete ? { label: 'Keep this scene', run: () => keepScene(s.id) } : { label: 'Delete scene', action: 'plastico.delete', danger: true, run: run('plastico.delete') },
+    ];
+  }
+  if (hit && hit.type === 'pair' && S.M.pairs.has(hit.key)) {
+    return [{ label: 'Delete this way', action: 'plastico.delete', danger: true, run: run('plastico.delete') }, ...viewItems];
+  }
+  const p = mouse ? view.ground(ev, 0) : null;
+  return [
+    { label: p ? 'Add a scene here…' : 'Add a scene…', action: 'plastico.add', run: () => openAddScene(p ? { x: p.x, z: p.z } : {}) },
+    ...viewItems,
+    '-',
+    { label: 'Undo', action: 'plastico.undo', run: run('plastico.undo') },
+    { label: 'Redo', action: 'plastico.redo', run: run('plastico.redo') },
+  ];
+}
+if (window.CassettoMenu) window.CassettoMenu.bind($('#stage'), { empty: stageMenu, capture: true });
 document.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
   if (e.key === 'Escape') {
@@ -2134,7 +2178,11 @@ if (CS) {
       }
       if (!t.scene) return;
       if (S.ui.act !== 'all') { const sc = S.M && S.M.scenes.get(t.scene); if (sc && sc.act !== S.ui.act) { showAct(sc.act); renderSide(); renderView(); } }
-      if (S.M && S.M.scenes.has(t.scene)) { select({ type: 'scene', id: t.scene }); view.focus(t.scene); }
+      if (S.M && S.M.scenes.has(t.scene)) {
+        select({ type: 'scene', id: t.scene }); view.focus(t.scene);
+        if (t.then === 'rename') ACTIONS['plastico.rename']();          // from the project tree's menu
+        else if (t.then === 'delete') ACTIONS['plastico.delete']();
+      }
       else toast(`There’s no scene ${t.scene} in this world.`);
     },
   });

@@ -1021,27 +1021,55 @@
   window.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
   window.addEventListener('drop', (e) => { e.preventDefault(); hideCover(); if (e.dataTransfer.files.length) pickFiles(e.dataTransfer.files); });
   const typing = (t) => !!(t && t.closest && t.closest('input, textarea, select, [contenteditable]'));
+  const picked = () => ({ one: S.sel.size === 1 ? get([...S.sel][0]) : null, many: [...S.sel].map(get).filter(Boolean) });
+  const canDelete = (many) => many.length && many.every((a) => writable(a.src).on && !a.scene && a.src === many[0].src);
+  const ACTIONS = {
+    'assets.add': () => pickFiles(),
+    'assets.rename': () => { const { one, many } = picked(); if (one && writable(one.src).on && !one.scene) openMove([one]); else if (many.length > 1) openMove(many); },
+    'assets.delete': () => { const { many } = picked(); if (canDelete(many)) openDelete(many); },
+    'assets.open': () => { const { one } = picked(); if (one) openFile(one.key); },
+    'assets.undo': () => undo(),
+    'assets.all': () => { if (S.view === 'browse') { S.sel = new Set(filtered().map((a) => a.key)); markSel(); renderInspector(); } },
+    'assets.find': () => { $('#q').focus(); $('#q').select(); },
+    'assets.browse': () => setView('browse'), 'assets.production': () => setView('production'), 'assets.checks': () => setView('checks'),
+    'assets.layout': () => { S.layout = S.layout === 'grid' ? 'list' : 'grid'; lsSet('assets:layout', S.layout); renderBrowse(); },
+    'assets.bigger': () => { S.tile = Math.min(280, S.tile + 24); lsSet('assets:tile', S.tile); renderBrowse(); },
+    'assets.smaller': () => { S.tile = Math.max(72, S.tile - 24); lsSet('assets:tile', S.tile); renderBrowse(); },
+  };
   document.addEventListener('keydown', (e) => {
     if (!$('#modal').hidden) return;
     const id = K ? K.find(e, 'assets') : null;
     if (e.key === 'Escape' && !typing(e.target)) { if (S.sel.size) { S.sel.clear(); markSel(); renderInspector(); if (CS.selected) CS.selected(null); } return; }
     if (!id || (typing(e.target) && !K.hasMod(K.chord(e)))) return;
-    const one = S.sel.size === 1 ? get([...S.sel][0]) : null; const many = [...S.sel].map(get).filter(Boolean);
-    const run = {
-      'assets.add': () => pickFiles(),
-      'assets.rename': () => { if (one && writable(one.src).on && !one.scene) openMove([one]); else if (many.length > 1) openMove(many); },
-      'assets.delete': () => { if (many.length && many.every((a) => writable(a.src).on && !a.scene && a.src === many[0].src)) openDelete(many); },
-      'assets.open': () => { if (one) openFile(one.key); },
-      'assets.undo': () => undo(),
-      'assets.all': () => { if (S.view === 'browse') { S.sel = new Set(filtered().map((a) => a.key)); markSel(); renderInspector(); } },
-      'assets.find': () => { $('#q').focus(); $('#q').select(); },
-      'assets.browse': () => setView('browse'), 'assets.production': () => setView('production'), 'assets.checks': () => setView('checks'),
-      'assets.layout': () => { S.layout = S.layout === 'grid' ? 'list' : 'grid'; lsSet('assets:layout', S.layout); renderBrowse(); },
-      'assets.bigger': () => { S.tile = Math.min(280, S.tile + 24); lsSet('assets:tile', S.tile); renderBrowse(); },
-      'assets.smaller': () => { S.tile = Math.max(72, S.tile - 24); lsSet('assets:tile', S.tile); renderBrowse(); },
-    }[id];
+    const run = ACTIONS[id];
     if (run) { e.preventDefault(); run(); }
   });
+  // The right-click menu (and Shift+F10 or the Menu key): a file is picked first unless it is among the files
+  // picked already, as in a file manager, then what can be done with them; on the space around the files, adding
+  // more. Inside Cassetto only (CassettoMenu, /shared/menu.js).
+  if (window.CassettoMenu) {
+    window.CassettoMenu.bind($('#v-browse'), {
+      item: '[data-key]',
+      select: (n) => { if (!S.sel.has(n.dataset.key)) pick(n.dataset.key); },
+      items: () => {
+        const { one, many } = picked();
+        const canMove = (one && writable(one.src).on && !one.scene) || many.length > 1;
+        return [
+          one && { label: 'Open in its program', action: 'assets.open', run: ACTIONS['assets.open'] },
+          '-',
+          { label: many.length > 1 ? `Rename or move ${many.length} files…` : 'Rename or move…', action: 'assets.rename', disabled: !canMove, run: ACTIONS['assets.rename'] },
+          { label: many.length > 1 ? `Delete ${many.length} files…` : 'Delete…', action: 'assets.delete', danger: true, disabled: !canDelete(many), run: ACTIONS['assets.delete'] },
+        ];
+      },
+      empty: () => [
+        { label: 'Add files…', action: 'assets.add', run: ACTIONS['assets.add'] },
+        { label: 'Pick every file shown', action: 'assets.all', run: ACTIONS['assets.all'] },
+        '-',
+        { label: S.layout === 'grid' ? 'Show as a list' : 'Show as a grid', action: 'assets.layout', run: ACTIONS['assets.layout'] },
+        { label: 'Undo the last change to the files', action: 'assets.undo', run: ACTIONS['assets.undo'] },
+      ],
+    });
+  }
   if (K && K.onChange) K.onChange(() => $$('[data-keys]').forEach((b) => { const k = K.label(b.dataset.keys); if (k && !/\(/.test(b.title)) b.title += ` (${k})`; }));
   if (CS.on) {
     const outside = (ev) => { if (ev && ev.source === 'assets' && Date.now() < S.quietUntil) return; reloadSoon(); };

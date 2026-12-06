@@ -610,23 +610,59 @@
   for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, up, true);
   window.addEventListener('blur', up);
   const typing = (t) => !!(t && t.closest && t.closest('input:not([type=checkbox]), textarea, select'));
+  const ACTIONS = {
+    'production.add': () => startAdding(),
+    'production.undo': () => { if (S.B && !S.B.damaged && S.B.undo) undo('undo'); },
+    'production.redo': () => { if (S.B && !S.B.damaged && S.B.redo) undo('redo'); },
+    'production.archive': () => { const f = document.activeElement && document.activeElement.dataset.card; if (S.B && !S.B.damaged && S.view === 'board') archive(S.sel || f); },
+    'production.rename': () => {
+      const f = document.activeElement && document.activeElement.dataset.card;
+      if (!S.B || S.B.damaged || !(S.sel || f)) return;
+      if (!S.sel) pick(f);
+      const t = $('#insp textarea.title'); if (t) { t.focus(); t.select(); }
+    },
+    'production.left': () => nudge(-1, 0), 'production.right': () => nudge(1, 0), 'production.up': () => nudge(0, -1), 'production.down': () => nudge(0, 1),
+    'production.find': () => { $('#q').focus(); $('#q').select(); },
+    'production.board': () => setView('board'), 'production.archived': () => setView('archive'),
+  };
   document.addEventListener('keydown', (e) => {
     if (!$('#modal').hidden || $('#col-menu')) return;
     if (e.key === 'Escape') { if (S.sel) unpick(); return; }
     const id = K ? K.find(e, 'production') : null;
     if (!id || typing(e.target)) return;      // in a field Ctrl+Z is the field's own, and Alt+Left moves in the text
-    const onBoard = S.B && !S.B.damaged;
-    const run = {
-      'production.add': () => startAdding(),
-      'production.undo': () => { if (onBoard && S.B.undo) undo('undo'); },
-      'production.redo': () => { if (onBoard && S.B.redo) undo('redo'); },
-      'production.archive': () => { const f = document.activeElement && document.activeElement.dataset.card; if (onBoard && S.view === 'board') archive(S.sel || f); },
-      'production.left': () => nudge(-1, 0), 'production.right': () => nudge(1, 0), 'production.up': () => nudge(0, -1), 'production.down': () => nudge(0, 1),
-      'production.find': () => { $('#q').focus(); $('#q').select(); },
-      'production.board': () => setView('board'), 'production.archived': () => setView('archive'),
-    }[id];
+    const run = ACTIONS[id];
     if (run) { e.preventDefault(); run(); }
   });
+  // The right-click menu (and Shift+F10 or the Menu key): a card is picked first, as in an editor, then its actions;
+  // on a column's empty space, a new card there. Inside Cassetto only (CassettoMenu, /shared/menu.js).
+  if (window.CassettoMenu) {
+    const onBoard = () => S.B && !S.B.damaged && S.view === 'board';
+    window.CassettoMenu.bind($('#app'), {
+      item: '.bcard[data-card]',
+      select: (n) => { if (S.sel !== n.dataset.card) pick(n.dataset.card); },
+      items: () => !onBoard() ? [] : [
+        { label: 'Rename…', action: 'production.rename', run: ACTIONS['production.rename'] },
+        '-',
+        { label: 'Move to the column before', action: 'production.left', run: ACTIONS['production.left'] },
+        { label: 'Move to the next column', action: 'production.right', run: ACTIONS['production.right'] },
+        { label: 'Move up', action: 'production.up', run: ACTIONS['production.up'] },
+        { label: 'Move down', action: 'production.down', run: ACTIONS['production.down'] },
+        '-',
+        { label: 'Archive', action: 'production.archive', danger: true, run: ACTIONS['production.archive'] },
+      ],
+      empty: (ev) => {
+        if (!onBoard()) return [];
+        const c = ev && ev.target && ev.target.closest ? ev.target.closest('[data-col]') : null;
+        if (ev && ev.type === 'contextmenu' && !c) return [];          // the inspector, the bar: no menu of the board's
+        return [
+          { label: c ? 'Add a card here' : 'Add a card', action: 'production.add', run: () => startAdding(c ? c.dataset.col : undefined) },
+          '-',
+          { label: 'Undo', action: 'production.undo', disabled: !S.B.undo, run: ACTIONS['production.undo'] },
+          { label: 'Redo', action: 'production.redo', disabled: !S.B.redo, run: ACTIONS['production.redo'] },
+        ];
+      },
+    });
+  }
   if (CS.on) {
     CS.on('production.changed', () => reloadSoon());
     // a scene, a character, a chart or a file got another name, or is gone

@@ -1929,3 +1929,165 @@ def test_the_density_sizes_every_page_and_settings_switch_it(server, browser, ho
     pl.wait_for_function("document.documentElement.dataset.density === 'compact'")
     assert pl.eval_on_selector("#btn-add", height) == "24px"
     assert not errors, errors
+
+
+def open_menu(doc, selector, **kw):
+    """Right-clicks something and waits for the suite's context menu; returns its items as [label, keys]."""
+    doc.click(selector, button="right", **kw)
+    doc.wait_for_selector(".cs-menu")
+    return doc.eval_on_selector_all(".cs-menu .cs-mi", "bs => bs.map(b => [b.querySelector('.cs-l').textContent, (b.querySelector('.cs-k') || {}).textContent || ''])")
+
+
+def test_right_click_menus_in_the_tree_and_plastico(server, browser, home):
+    """A right-click on a row of the project tree opens its menu (Open, Rename…, Delete scene, each with its keys),
+    and Rename… puts the name in Plastico's panel up for editing. On the space around the rows: what can be made.
+    The keyboard opens the same menu (Shift+F10), Escape closes it and gives the row the focus back. In Plastico's 3D
+    view a scene's menu, the ground's, and none after a right-button drag (that pans the view). The browser's own menu
+    only shows in text fields."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Menu Island")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#empty:not([hidden])")
+    add_scene(pl, "Harbour")
+    page.wait_for_selector(".tn:has-text('Harbour')")
+
+    items = open_menu(page, ".tn:has-text('Harbour')")
+    assert items[:3] == [["Open", "Enter"], ["Rename…", "F2"], ["Delete scene", "Delete"]], items
+    page.click(".cs-menu >> text=Rename…")
+    page.wait_for_selector(".cs-menu", state="detached")
+    pl.wait_for_function("document.activeElement && document.activeElement.id === 'f-name'")
+
+    page.locator(".tn:has-text('Harbour')").focus()
+    page.keyboard.press("Shift+F10")
+    page.wait_for_selector(".cs-menu")
+    assert page.evaluate("document.activeElement.querySelector('.cs-l').textContent") == "Open"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.querySelector('.cs-l').textContent") == "Rename…"
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".cs-menu", state="detached")
+    assert page.evaluate("document.activeElement.classList.contains('tn') && document.activeElement.textContent.includes('Harbour')")
+
+    empty = open_menu(page, "#tree-body", position={"x": 60, "y": 400})
+    assert ["New scene…", "N"] in empty and ["Find in the project", "Ctrl+K"] in empty, empty
+    page.keyboard.press("Escape")
+
+    # the browser's own menu: never, except in a text field
+    prevented = "s => { const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2}); document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; }"
+    assert page.evaluate(prevented, ".brand") is True
+    assert page.evaluate(prevented, "#tree-q") is False
+    assert pl.evaluate(prevented, "#f-name") is False
+
+    # Plastico: a scene (its name on the map), the ground, and a drag with the right button
+    items = open_menu(pl, ".lab[data-id='harbour']")
+    assert ["Rename…", "F2"] in items and ["Delete scene", "Delete"] in items, items
+    page.keyboard.press("Escape")
+    box = pl.eval_on_selector("#stage", "e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; }")
+    x, y = box["x"] + 60, box["y"] + box["h"] - 60
+    pl_page = page
+    fx = page.eval_on_selector("iframe[src='/m/plastico/']", "f => { const r = f.getBoundingClientRect(); return [r.x, r.y]; }")
+    pl_page.mouse.click(fx[0] + x, fx[1] + y, button="right")
+    pl.wait_for_selector(".cs-menu")
+    ground = pl.eval_on_selector_all(".cs-menu .cs-l", "ls => ls.map(l => l.textContent)")
+    assert ground[0] == "Add a scene here…" and "Fit the world to the screen" in ground, ground
+    page.keyboard.press("Escape")
+    pl.wait_for_selector(".cs-menu", state="detached")
+    pl_page.mouse.move(fx[0] + x, fx[1] + y)
+    pl_page.mouse.down(button="right")
+    pl_page.mouse.move(fx[0] + x + 60, fx[1] + y - 30, steps=6)
+    pl_page.mouse.up(button="right")
+    pl_page.wait_for_timeout(300)
+    assert pl.locator(".cs-menu").count() == 0
+    assert not errors, errors
+
+
+def test_right_click_menus_in_every_module(server, browser, home):
+    """Each module's own menu, with each action's keys: Puzzle Charts adds a step where it is asked and renames it;
+    Characters renames the character on the sheet; Story adds a node and renames the conversation; Board adds a
+    card in the column clicked and offers its moves; Assets adds files. A menu never opens over a module's text
+    field, which keeps the browser's (Cut, Copy, Paste)."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Menus Everywhere")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    frame(page, "plastico").wait_for_selector("#empty:not([hidden])")
+    labels = lambda doc: doc.eval_on_selector_all(".cs-menu .cs-mi", "bs => bs.map(b => [b.querySelector('.cs-l').textContent, (b.querySelector('.cs-k') || {}).textContent || ''])")
+
+    # Puzzle Charts: the empty chart, then a step
+    page.click("#tabs >> text=Puzzle Charts")
+    pz = frame(page, "puzzles")
+    pz.click("#btn-new")
+    pz.wait_for_selector(".node")                    # a new chart comes with its end goal
+    pz.click("#stage", button="right", position={"x": 300, "y": 300})
+    pz.wait_for_selector(".cs-menu")
+    items = labels(pz)
+    assert ["Add action here", ""] in items and ["Fit the chart to the screen", "F"] in items, items
+    pz.click(".cs-menu >> text=Add action here")
+    pz.wait_for_function("document.querySelectorAll('.node').length === 2")
+    items = open_menu(pz, ".node")
+    assert items == [["Rename…", "F2"], ["Delete step", "Delete"]], items
+    pz.click(".cs-menu >> text=Rename…")
+    pz.wait_for_function("document.activeElement && document.activeElement.id === 'f-title'")
+    assert pz.evaluate("s => { const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2}); document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; }", "#f-title") is False
+
+    # Characters: the sheet of the player
+    page.click("#tabs >> text=Characters")
+    ch = frame(page, "characters")
+    ch.wait_for_selector(".name-in")
+    items = open_menu(ch, "#v-sheet", position={"x": 20, "y": 20})
+    assert ["Rename…", "F2"] in items and ["New character…", "N"] in items, items
+    assert ch.eval_on_selector(".cs-mi:has-text('Remove from the cast')", "b => b.disabled")      # the player stays
+    ch.click(".cs-menu >> text=Rename…")
+    ch.wait_for_function("document.activeElement && document.activeElement.classList.contains('name-in')")
+
+    # Story: a conversation, its first line, then the empty canvas
+    page.click("#tabs >> text=Story")
+    st = frame(page, "story")
+    st.evaluate("""() => fetch('/api/story/new', {method: 'POST', headers: {'X-Cassetto': '1', 'Content-Type': 'application/json'},
+                                                    body: JSON.stringify({name: 'At the gate'})})""")
+    page.click("#tree .tn.conv >> text=At the gate")
+    st.wait_for_selector(".g-card")
+    items = open_menu(st, ".g-card")
+    assert items[0] == ["Add the next line", "L"] and items[-1] == ["Delete line", "Delete"], items
+    page.keyboard.press("Escape")
+    gh = st.eval_on_selector(".g-host", "e => [e.clientWidth, e.clientHeight]")
+    st.click(".g-host", button="right", position={"x": gh[0] - 80, "y": gh[1] - 80})     # clear of the tools and the card
+    st.wait_for_selector(".cs-menu")
+    assert ["Rename the conversation…", "F2"] in labels(st)
+    st.click(".cs-menu >> text=Add line here")
+    st.wait_for_function("document.querySelectorAll('.g-card').length === 2")
+
+    # Board: a card added in the column clicked, then its menu
+    page.click("#tabs >> text=Board")
+    bd = frame(page, "production")
+    bd.wait_for_selector(".col-cards")
+    col = bd.eval_on_selector_all(".col[data-col]", "cs => cs.map(c => c.dataset.col)")[1]
+    bd.click(f".col-cards[data-col='{col}']", button="right")
+    bd.wait_for_selector(".cs-menu")
+    assert labels(bd)[0] == ["Add a card here", "N"]
+    bd.click(".cs-menu >> text=Add a card here")
+    bd.fill("#new-card", "Paint the gate")
+    bd.press("#new-card", "Enter")
+    bd.wait_for_selector(".bcard:has-text('Paint the gate')")
+    assert bd.eval_on_selector(".bcard:has-text('Paint the gate')", "n => n.closest('[data-col]').dataset.col") == col
+    items = open_menu(bd, ".bcard:has-text('Paint the gate')")
+    assert items[0] == ["Rename…", "F2"] and ["Move to the next column", "Alt+→"] in items and items[-1] == ["Archive", "Delete"], items
+    bd.click(".cs-menu >> text=Rename…")
+    bd.wait_for_function("document.activeElement && document.activeElement.matches('#insp textarea.title')")
+
+    # Assets: the space around the files
+    page.click("#tabs >> text=Assets")
+    a = frame(page, "assets")
+    a.wait_for_selector("#v-browse")
+    items = open_menu(a, "#v-browse", position={"x": 40, "y": 300})
+    assert items[0] == ["Add files…", "N"], items
+    page.keyboard.press("Escape")
+    a.wait_for_selector(".cs-menu", state="detached")
+    assert not errors, errors

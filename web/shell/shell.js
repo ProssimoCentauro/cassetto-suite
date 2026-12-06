@@ -573,7 +573,8 @@
   // open under a drag without the tree being drawn again (which would end the drag).
   //   drag: what the row is when it is dragged ({kind: 'scene', id, parent, act} or {kind: 'chart', id, act, from, pinned})
   //   drop: what it takes when something is dropped on it ({type: 'act'|'actcharts', act} or {type: 'scene', scene})
-  //   more: {add: [[label, sub, run]...], addTitle, mark: {cls, title}, tools: [button...], find: the words Find matches}
+  //   more: {add: [[label, sub, run]...], addTitle, mark: {cls, title}, tools: [button...], find: the words Find matches,
+  //          menu: [item...] more items for the row's right-click menu (CassettoMenu items: Rename, Delete…)}
   function treeNode(key, cls, icon, name, count, depth, kids, open, onPick, title, drag, drop, more) {
     const li = el('li'); li.setAttribute('role', 'none');
     const row = el('div', 'tn ' + cls); row.setAttribute('role', 'treeitem'); row.tabIndex = 0; row.dataset.key = key;
@@ -619,6 +620,7 @@
     });
     li.append(row);
     row._drag = drag || null; row._drop = drop || null; row._open = setOpen;
+    row._menu = { open: onPick || null, add: more.add || [], extra: more.menu || [], kids: !!kids, isOpen: () => !!ul && !ul.hidden, setOpen };
     if (drag) { row.draggable = true; row.classList.add('can-drag'); }
     if (kids) {
       ul = el('ul'); ul.setAttribute('role', 'group'); ul.hidden = !open;
@@ -746,6 +748,43 @@
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]; if (n) n.focus(); }
     else if (e.key === 'Escape') { e.preventDefault(); closeMenus(); if (S.popFor) S.popFor.closest('.tn').focus(); }
   });
+  // The right-click menu of the project tree and of the game's files (also Shift+F10 and the Menu key on a row):
+  // a row's own actions (Open, Rename, Delete…), what its "+" adds, Expand or Collapse; on the space around the
+  // rows, what can be made. CassettoMenu (/shared/menu.js) draws it and shows each action's keys as they are now.
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); toast(`Copied: ${text}`); }
+    catch (e) { toast('The clipboard isn’t reachable here.', 'bad'); }
+  }
+  function rowMenu(row) {
+    if (row._items) return row._items();
+    const m = row._menu; if (!m) return [];
+    const items = [];
+    if (m.open) items.push({ label: 'Open', keys: 'Enter', run: m.open });
+    items.push('-', ...m.extra, '-');
+    for (const [label, sub, run] of m.add) items.push({ label, hint: sub, run: () => { closeMenus(); run(); } });
+    if (m.kids) items.push('-', m.isOpen() ? { label: 'Collapse', keys: '←', run: () => m.setOpen(false) } : { label: 'Expand', keys: '→', run: () => m.setOpen(true) });
+    return items;
+  }
+  function treeMenu() {
+    if (!project()) return [];
+    const has = (id) => modules().some((m) => m.id === id);
+    const act = /^\d+$/.test(String(S.act)) ? Number(S.act) : '';
+    return [
+      has('plastico') && { label: 'New scene…', action: 'plastico.add', run: () => { treeSelect(null); show('plastico', { add: { act: act === '' ? '' : String(act) } }); } },
+      has('puzzles') && { label: 'New puzzle chart', action: 'puzzles.new', run: () => { treeSelect(null); show('puzzles', { newChart: act }); } },
+      has('characters') && { label: 'New character…', action: 'characters.new', run: () => { treeSelect(null); show('characters', { new: true }); } },
+      has('story') && { label: 'New conversation…', action: 'story.new', run: () => { treeSelect(null); show('story', { new: true }); } },
+      has('assets') && { label: 'Add files…', action: 'assets.add', run: () => { treeSelect(null); show('assets', { add: true }); } },
+      '-',
+      { label: 'Find in the project', action: 'suite.find', run: () => focusFind() },
+      { label: 'Collapse all', run: () => $('#tree-collapse').click() },
+    ];
+  }
+  if (window.CassettoMenu) {
+    const focusRow = (r) => r.focus({ preventScroll: true });
+    window.CassettoMenu.bind($('#tree-body'), { item: '.tn', items: rowMenu, select: focusRow, empty: treeMenu });
+    window.CassettoMenu.bind($('#files-body'), { item: '.tn', items: rowMenu, select: focusRow });
+  }
   // Find: only the rows whose name matches, with the rows above them, every branch on the way open
   function focusFind() {
     if (!S.treeOn) toggleTree();
@@ -833,6 +872,7 @@
     const offNote = (c) => (offNow(c) ? ` · not active in ${onNames(String(c.act))}` : '');
     const stuck = (c) => (c && c.deadlocks ? { cls: 'bad', title: `${plural(c.deadlocks, 'deadlock')}: steps that need each other, so none of them can be done first` } : null);
     const stuckNote = (c) => (c && c.deadlocks ? ` · ${plural(c.deadlocks, 'deadlock')}` : '');
+    const chartMenu = (cid) => [{ label: 'Rename…', action: 'puzzles.rename', run: () => { treeSelect({ chart: cid }); show('puzzles', { chart: cid, then: 'rename' }); } }];
     const chartLeaf = (q, cid, depth) => {
       const c = charts.get(cid);
       const here = (q.charts_from_steps || {})[cid] || 0;
@@ -841,7 +881,7 @@
         c ? c.name : 'Missing chart', c ? (here || null) : null, depth, null, false,
         () => { if (!c) { toast('That chart isn’t in the project any more: take it off the scene in Plastico.', 'bad'); return; } treeSelect({ chart: cid }); show('puzzles', { chart: cid }); },
         c ? `${c.name} · act ${c.act} · ${here ? `${plural(here, 'step')} in ${q.name}, of ${stepsOf(c)}` : `pinned to ${q.name}, no steps there yet`}${stuckNote(c)}${offNote(c)}` : `Chart ${cid} was deleted`,
-        c ? { kind: 'chart', id: cid, name: c.name, act: c.act, from: q.id, fromName: q.name || q.id, pinned: (q.charts_pinned || []).includes(cid) } : null, null, { mark: stuck(c) });
+        c ? { kind: 'chart', id: cid, name: c.name, act: c.act, from: q.id, fromName: q.name || q.id, pinned: (q.charts_pinned || []).includes(cid) } : null, null, { mark: stuck(c), menu: c ? chartMenu(cid) : [] });
       return n;
     };
     const sceneNode = (q, depth) => {
@@ -852,7 +892,11 @@
         null, depth, kids.length ? kids : null, !S.collapsed.has(key),
         () => { treeSelect({ scene: q.id }); show('plastico', { scene: q.id }); },
         `${q.name} (${q.id})${q.delete ? ' · marked to delete' : ''}`,
-        { kind: 'scene', id: q.id, parent: ids.has(q.parent) ? q.parent : '', act: q.act }, { type: 'scene', scene: q.id, charts: q.charts }, { find: `${q.name} ${q.id}` });
+        { kind: 'scene', id: q.id, parent: ids.has(q.parent) ? q.parent : '', act: q.act }, { type: 'scene', scene: q.id, charts: q.charts }, { find: `${q.name} ${q.id}`,
+          menu: q.delete ? [] : [
+            { label: 'Rename…', action: 'plastico.rename', run: () => { treeSelect({ scene: q.id }); show('plastico', { scene: q.id, then: 'rename' }); } },
+            { label: 'Delete scene', action: 'plastico.delete', danger: true, run: () => show('plastico', { scene: q.id, then: 'delete' }) },
+          ] });
     };
     // a chart under its act: every chart once, in the act it is for, with all its steps
     const inScenes = new Map();
@@ -860,7 +904,7 @@
     const actChart = (c, depth, keyAt) => treeNode(`chart:${keyAt}:${c.id}`, 'chart' + (offNow(c) ? ' off' : '') + (sel.chart === c.id ? ' sel' : ''), IC.chart, c.name, stepsOf(c), depth, null, false,
       () => { treeSelect({ chart: c.id }); show('puzzles', { chart: c.id }); },
       `${c.name} · act ${c.act} · ${plural(stepsOf(c), 'step')}${inScenes.get(c.id) ? `, in ${plural(inScenes.get(c.id), 'scene')}` : ', none placed in a scene yet'}${stuckNote(c)}${offNote(c)}`,
-      { kind: 'chart', id: c.id, name: c.name, act: c.act, from: '' }, null, { mark: stuck(c) });
+      { kind: 'chart', id: c.id, name: c.name, act: c.act, from: '' }, null, { mark: stuck(c), menu: chartMenu(c.id) });
     const byName = (a, b) => a.name.localeCompare(b.name);
     const root = el('ul'); root.setAttribute('role', 'group');
     const hasPz = modules().some((m) => m.id === 'puzzles');
@@ -932,7 +976,10 @@
       const person = (p, depth, gk) => treeNode(`person:${gk}${p.id}`, 'person' + (p.in_world ? '' : ' outside') + (sel.character === p.id ? ' sel' : ''), IC.person, first(p.name),
         p.steps || null, depth, null, false, () => { treeSelect({ character: p.id }); show('characters', { character: p.id }); },
         `${p.name}${p.role ? ` · ${p.role}` : ''}${p.logline ? `\n${p.logline}` : ''}\n${p.steps ? `${plural(p.steps, 'puzzle step')} · ` : ''}${p.in_world ? '' : 'not in the world yet · '}open their sheet in Characters`,
-        null, null, { find: [p.name, p.id, p.role, ...(p.tags || [])].join(' ') });
+        null, null, { find: [p.name, p.id, p.role, ...(p.tags || [])].join(' '), menu: [
+          { label: 'Rename…', action: 'characters.rename', run: () => { treeSelect({ character: p.id }); show('characters', { character: p.id, then: 'rename' }); } },
+          { label: 'Remove from the cast…', action: 'characters.remove', danger: true, run: () => { treeSelect({ character: p.id }); show('characters', { character: p.id, then: 'remove' }); } },
+        ] });
       let rows;
       if (S.castBy === 'none') rows = cast.map((p) => person(p, 1, ''));
       else {
@@ -964,7 +1011,8 @@
       const sceneName = (id) => { const s = (cat.hierarchy || []).find((q) => q.id === id); return s ? s.name : id; };
       const conv = (c, depth) => treeNode(`conv:${c.id}`, 'conv' + (sel.conversation === c.id ? ' sel' : ''), IC.conv, c.name, c.lines || null, depth, null, false,
         () => { treeSelect({ conversation: c.id }); show('story', { conversation: c.id }); },
-        `${c.name}${c.scene ? ` · ${sceneName(c.scene)}` : ''}\n${plural(c.lines, 'line')}, ${plural(c.words, 'word')}: open it in Story`, null, null, { find: `${c.name} ${c.id} ${c.scene || ''}` });
+        `${c.name}${c.scene ? ` · ${sceneName(c.scene)}` : ''}\n${plural(c.lines, 'line')}, ${plural(c.words, 'word')}: open it in Story`, null, null, { find: `${c.name} ${c.id} ${c.scene || ''}`,
+          menu: [{ label: 'Rename…', action: 'story.rename', run: () => { treeSelect({ conversation: c.id }); show('story', { conversation: c.id, then: 'rename' }); } }] });
       const acts = [...new Set(convs.map((c) => c.act || ''))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, undefined, { numeric: true })));
       const rows = acts.length > 1
         ? acts.map((a) => { const gk = `convact:${a}`; const in_ = convs.filter((c) => (c.act || '') === a); return treeNode(gk, 'group castgroup', null, actName(a), in_.length, 1, in_.map((c) => conv(c, 2)), !S.collapsed.has(gk), null); })
@@ -1133,6 +1181,13 @@
       saveFilesOpen(); renderFiles();
     };
     const run = () => { if (!x.dir) openFile(x.path, 'open'); else if (inFind) openFile(x.path, 'show'); else toggle(); };
+    row._items = () => [
+      !x.dir && { label: 'Open with the computer’s program', keys: 'Enter', run: () => { pick(); openFile(x.path, 'open'); } },
+      { label: 'Show in the file manager', run: () => { pick(); openFile(x.path, 'show'); } },
+      x.dir && !inFind && (open ? { label: 'Collapse', keys: '←', run: toggle } : { label: 'Expand', keys: '→', run: toggle }),
+      '-',
+      { label: 'Copy the path', hint: 'Its path inside the game’s folder', run: () => { pick(); copyText(x.path); } },
+    ];
     row.addEventListener('click', () => { pick(); if (x.dir && !inFind) toggle(); });
     row.addEventListener('dblclick', () => { if (!x.dir || inFind) run(); });
     row.addEventListener('keydown', (e) => {
