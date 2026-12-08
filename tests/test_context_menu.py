@@ -27,7 +27,8 @@ def test_every_menu_action_is_a_known_action():
     known = action_ids()
     for name, path in PAGES.items():
         js = path.read_text(encoding="utf-8")
-        used = set(re.findall(r"action: '([a-z]+\.[A-Za-z0-9.]+)'", js))
+        # a menu item runs something; the status bar's hints name actions too, but show nothing for one that doesn't exist yet
+        used = set(re.findall(r"action: '([a-z]+\.[A-Za-z0-9.]+)'(?=[^{}]*\brun:)", js))
         if "action: `story.${k}`" in js:            # Story's "Add … after it", one per kind of node
             used |= {f"story.{k}" for k in ("line", "choice", "branch", "hub", "jump", "end")}
         unknown = sorted(used - known)
