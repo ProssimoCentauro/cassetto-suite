@@ -1813,6 +1813,34 @@ function select(sel) {
   S.sel = sel;
   if (sel) S.sheet = false;
   renderCanvas(); renderInspector(); updateChrome();
+  if (CS && CS.selection) {         // the status bar, in words
+    const c = cur(), n = sel && sel.type === 'node' && c ? c.nodes.find((m) => m.id === sel.id) : null;
+    CS.selection(n ? `${KINDS[n.kind] ? KINDS[n.kind].label : 'Step'}: ${n.title || n.id}` : sel && sel.type === 'edge' ? 'A link' : '');
+  }
+}
+// The status bar (inside Cassetto): what the mouse and the keys do on what is under the pointer
+const HINTS = {
+  node: [{ mouse: 'left', text: 'Pick · drag: move it' }, { mouse: 'left', text: 'double-click: write what happens' }, { mouse: 'right', text: 'Menu', menu: true },
+    { action: 'puzzles.rename', text: 'Rename' }, { action: 'puzzles.delete', text: 'Remove' }],
+  port: [{ mouse: 'left', text: 'Drag onto another step: link them' }],
+  edge: [{ mouse: 'left', text: 'Pick the link' }, { mouse: 'right', text: 'Menu', menu: true }, { action: 'puzzles.delete', text: 'Remove' }],
+  empty: [{ mouse: 'left', text: 'Drag: pan · double-click: add a step' }, { mouse: 'wheel', text: 'Zoom' }, { keys: 'Shift', text: 'while dragging a step: place it freely' },
+    { mouse: 'right', text: 'Menu', menu: true }, { action: 'puzzles.add', text: 'Add a step' }, { action: 'puzzles.fit', text: 'Fit' }, { action: 'puzzles.undo', text: 'Undo' }],
+  play: [{ mouse: 'left', text: 'Click a step the player can do' }],
+};
+let hintKey = '';
+function stageHint(ev) {
+  if (!CS || !CS.hint) return;
+  const t = ev.target;
+  let k = 'empty';
+  if (S.play) k = 'play';
+  else if (!cur()) k = '';
+  else if (t.closest('.port')) k = 'port';
+  else if (t.closest('.node')) k = 'node';
+  else if (t.closest('.edge-hit')) k = 'edge';
+  if (k === hintKey) return;
+  hintKey = k;
+  CS.hint(k ? HINTS[k].filter((h) => !h.menu || window.CassettoMenu) : null);
 }
 
 /* ------------------------------------------------------------------ editing */
@@ -2227,6 +2255,10 @@ stage.addEventListener('wheel', (ev) => {
   const f = clamp(Math.exp(-dy * (ev.ctrlKey ? 0.01 : 0.0018)), 0.6, 1.6);
   zoomAt(ev.clientX - r.left, ev.clientY - r.top, f);
 }, { passive: false });
+if (CS && CS.hint) {
+  stage.addEventListener('pointerover', stageHint);
+  stage.addEventListener('pointerleave', () => { hintKey = ''; CS.hint(null); });
+}
 stage.addEventListener('dblclick', (ev) => {
   const c = cur(); if (!c || S.play || S.readOnly) return;
   if (ev.target.closest('.stage-ui')) return;

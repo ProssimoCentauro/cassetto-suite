@@ -466,6 +466,10 @@ function pick(sel) {
 }
 function select(sel, opts = {}) {
   S.sel = sel;
+  if (CS && CS.selection) {
+    const s = sel && sel.type === 'scene' && S.M ? S.M.scenes.get(sel.id) : null, p = sel && sel.type === 'pair' && S.M ? S.M.pairs.get(sel.key) : null;
+    CS.selection(s ? `Scene: ${s.name}` : p ? `Way: ${(S.M.scenes.get(p.a) || {}).name || p.a} – ${(S.M.scenes.get(p.b) || {}).name || p.b}` : '');
+  }
   if (CS && CS.selected) CS.selected(sel && sel.type === 'scene' ? { module: 'plastico', scene: sel.id } : null);
   refreshHighlight();
   renderInspector();
@@ -847,6 +851,7 @@ function worldInspector(box) {
     if (c.source) { const a = el('a', 'btn small', 'Open the puzzle charts'); a.href = c.source; a.target = '_blank'; a.rel = 'noopener'; ch.append(a); }
   } else ch.append(el('p', 'none', 'No puzzle charts with this world. Ask Claude to “sync Plastico with my puzzle charts” to see each scene’s steps here.'));
   box.append(ch);
+  if (CS && CS.hint) return;         // inside Cassetto the status bar says what the keys do, on what is under the pointer
   const k = section('Keys');
   const KS = window.CassettoKeys;
   if (KS) {
@@ -1994,6 +1999,34 @@ $('#z-in').addEventListener('click', () => view.zoom(0.75));
 $('#z-out').addEventListener('click', () => view.zoom(1.33));
 $('#z-fit').addEventListener('click', () => view.fit());
 $('#z-top').addEventListener('click', () => toggleTop());
+// The status bar (inside Cassetto): what the mouse and the keys do on what is under the pointer, and what is picked.
+// Worked out once per frame at most, and sent only when it changes.
+const HINTS = {
+  scene: [{ mouse: 'left', text: 'Pick · drag: move it' }, { keys: 'Shift', text: 'off the grid' }, { mouse: 'wheel', text: 'while holding it: up or down a floor' },
+    { mouse: 'left', text: 'its dot onto another: join them' }, { mouse: 'right', text: 'Menu', menu: true },
+    { action: 'plastico.rename', text: 'Rename' }, { action: 'plastico.delete', text: 'Remove' }],
+  pair: [{ mouse: 'left', text: 'Pick the way' }, { mouse: 'right', text: 'Menu', menu: true }, { action: 'plastico.delete', text: 'Remove' }],
+  ground: [{ mouse: 'left', text: 'Drag: pan · double-click: add a scene' }, { mouse: 'middle', text: 'Turn' }, { mouse: 'wheel', text: 'Zoom' },
+    { mouse: 'right', text: 'Menu', menu: true }, { action: 'plastico.add', text: 'Add a scene' }, { action: 'plastico.fit', text: 'Fit' }, { action: 'plastico.undo', text: 'Undo' }],
+  route: [{ mouse: 'left', text: 'Pick the scenes of the route' }, { keys: 'Esc', text: 'Stop' }],
+  play: [{ mouse: 'left', text: 'Click a lit scene to walk there' }, { keys: 'Esc', text: 'Stop' }],
+};
+let hintKey = '', hintFrame = 0;
+function stageHint(ev) {
+  if (!CS || !CS.hint || hintFrame) return;
+  hintFrame = requestAnimationFrame(() => {
+    hintFrame = 0;
+    let k = S.route ? 'route' : S.play ? 'play' : 'ground';
+    if (k === 'ground' && !ev.buttons && S.world) { const h = view.sceneUnder(ev) ? { type: 'scene' } : view.pick(ev); if (h) k = h.type; }
+    if (k === hintKey) return;
+    hintKey = k;
+    CS.hint(HINTS[k].filter((h) => !h.menu || window.CassettoMenu));
+  });
+}
+if (CS && CS.hint) {
+  $('#stage').addEventListener('pointermove', stageHint);
+  $('#stage').addEventListener('pointerleave', () => { hintKey = ''; CS.hint(null); });
+}
 // the key, from the corner of the stage (inside Cassetto, where there is no side column)
 function keyOn(on) { $('#keycard').hidden = !on; $('#z-key').setAttribute('aria-pressed', String(on)); }
 $('#z-key').addEventListener('click', (e) => { e.stopPropagation(); keyOn($('#keycard').hidden); });

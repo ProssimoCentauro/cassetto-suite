@@ -205,6 +205,7 @@
 
   function select(id, view) {
     S.sel = id; if (id) lsSet(`characters:sel:${pid()}`, id);
+    if (CS && CS.selection) CS.selection(id ? `Character: ${nameOf(id)}` : '');
     if (view) S.view = view;
     if (S.view === 'relations' && id) S.rel.sel = { type: 'char', id };
     if (CS.selected) CS.selected(id ? { character: id } : null);
@@ -1559,6 +1560,26 @@
       },
     });
   }
+  // The status bar (inside Cassetto): what the mouse and the keys do on what is under the pointer
+  function statusHints(root, kindOf, HINTS) {
+    if (!root || !CS || !CS.hint) return;
+    let last = '';
+    root.addEventListener('pointerover', (e) => {
+      const k = kindOf(e.target) || '';
+      if (k === last) return;
+      last = k; CS.hint(k ? HINTS[k].filter((h) => !h.menu || window.CassettoMenu) : null);
+    });
+    root.addEventListener('pointerleave', () => { last = ''; CS.hint(null); });
+  }
+  statusHints($('#v-relations'), (t) => (t.closest('.hd') ? 'handle' : t.closest('.n[data-id]') ? 'person' : t.closest('.e-hit') ? 'relation' : 'space'), {
+    person: [{ mouse: 'left', text: 'Pick · drag: move them · double-click: their sheet' }, { mouse: 'right', text: 'Menu', menu: true }, { action: 'characters.sheet', text: 'Sheet' }],
+    handle: [{ mouse: 'left', text: 'Drag onto someone: what they are to them' }],
+    relation: [{ mouse: 'left', text: 'Pick the relation' }, { keys: 'Delete', text: 'Take it out' }],
+    space: [{ action: 'characters.new', text: 'New character' }, { action: 'characters.sheet', text: 'Sheet' }],
+  });
+  statusHints($('#v-sheet'), () => 'sheet', {
+    sheet: [{ action: 'characters.next', text: 'Next character' }, { action: 'characters.prev', text: 'Previous' }, { action: 'characters.new', text: 'New character' }, { action: 'characters.relations', text: 'Relations' }],
+  });
   window.addEventListener('pagehide', () => { flush(); });
   render();
   load();

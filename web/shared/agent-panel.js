@@ -353,6 +353,7 @@
       starting: 'Starting…', ready: m.title || 'Ready', busy: 'Working…', auth: 'Needs a sign-in', error: 'Stopped',
     }[m.status] || '';
     const sub = el('div', `ag-state ${m.status}`, said); sub.title = said;
+    if (C.agentState) C.agentState(m.status, said);          // the shell's status bar, while the panel is folded too
     txt.append(line, sub);
     who.append(mark, txt);
     h.append(who);

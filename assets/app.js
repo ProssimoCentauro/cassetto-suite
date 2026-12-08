@@ -346,7 +346,10 @@
     markSel(); renderInspector();
     if (CS.selected) CS.selected(S.sel.size === 1 ? { asset: key } : null);
   }
-  function markSel() { $$('[data-key]', $('#v-browse')).forEach((n) => n.setAttribute('aria-selected', String(S.sel.has(n.dataset.key)))); }
+  function markSel() {
+    $$('[data-key]', $('#v-browse')).forEach((n) => n.setAttribute('aria-selected', String(S.sel.has(n.dataset.key))));
+    if (CS && CS.selection) { const one = S.sel.size === 1 ? get([...S.sel][0]) : null; CS.selection(one ? one.name : S.sel.size ? `${S.sel.size} files` : ''); }
+  }
   function selectKeys(keys, view = 'browse') {
     S.sel = new Set(keys.filter((k) => get(k))); S.anchor = keys[0] || null;
     if (keys.length && !keys.every((k) => filtered().some((a) => a.key === k))) { S.kind = ''; S.src = ''; S.status = '*'; S.tag = ''; S.q = ''; $('#q').value = ''; S.ref = null; S.refKeys = null; }
@@ -1006,6 +1009,22 @@
     },
   });
 
+  // The status bar (inside Cassetto): what the mouse and the keys do on what is under the pointer
+  function statusHints(root, kindOf, HINTS) {
+    if (!root || !CS || !CS.hint) return;
+    let last = '';
+    root.addEventListener('pointerover', (e) => {
+      const k = kindOf(e.target) || '';
+      if (k === last) return;
+      last = k; CS.hint(k ? HINTS[k].filter((h) => !h.menu || window.CassettoMenu) : null);
+    });
+    root.addEventListener('pointerleave', () => { last = ''; CS.hint(null); });
+  }
+  statusHints($('#v-browse'), (t) => (t.closest('[data-key]') ? 'file' : 'space'), {
+    file: [{ mouse: 'left', text: 'Pick · double-click: open' }, { keys: 'Ctrl', text: '+ click: one more' }, { keys: 'Shift', text: '+ click: all between' },
+      { mouse: 'right', text: 'Menu', menu: true }, { action: 'assets.rename', text: 'Rename or move' }, { action: 'assets.delete', text: 'Delete them' }],
+    space: [{ mouse: 'right', text: 'Menu', menu: true }, { action: 'assets.add', text: 'Add files' }, { action: 'assets.all', text: 'Pick all' }, { action: 'assets.find', text: 'Search' }],
+  });
   /* ------------------------------------------------------------------ wiring */
   $$('#views-seg button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   $('#btn-add').addEventListener('click', () => pickFiles());
