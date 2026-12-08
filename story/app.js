@@ -150,7 +150,7 @@ function edit(fn, opt = {}) {
   const c0 = cur(); if (!c0) return null;
   const c = clone(c0); fn(c);
   const i = S.D.conversations.findIndex((x) => x.id === c.id); S.D.conversations[i] = c;
-  remember(c0, c, opt.label);
+  remember(c0, c, opt.label, opt.follow);
   changed(c, opt.now);
   if (opt.graph !== false && S.view === 'talk') drawGraph();
   if (opt.insp) renderInspector();
@@ -167,9 +167,15 @@ function changed(c, now) {
 /* --- undo and redo: every edit() is a step, as the conversation was and became. What is typed in one field, one
    keystroke after another, is one step; so is a card dragged. An undone step can be redone until the next edit. */
 const HIST_MAX = 200;
-function remember(before, after, label) {
+// `follow`: a change that only follows another (the cards laid out again after it): it joins that step, and when
+// there is none just before it (after an undo, say) it is no step at all, so what can be redone stays.
+function remember(before, after, label, follow) {
   const ev = window.event, key = ev && ev.type === 'input' && ev.target ? ev.target : null;
   const last = S.hist[S.hist.length - 1], now = Date.now();
+  if (follow) {
+    if (last && last.conv === after.id && !S.fwd.length && now - last.t < 3000) { last.after = clone(after); last.t = now; }
+    return;
+  }
   if (key && last && last.key === key && last.conv === after.id && now - last.t < 2000) { last.after = clone(after); last.t = now; }
   else { S.hist.push({ conv: after.id, before, after: clone(after), label: label || '', key, t: now }); if (S.hist.length > HIST_MAX) S.hist.shift(); }
   S.fwd = [];
@@ -640,7 +646,7 @@ async function runLayout() {
     edit((cc) => {
       for (const n of cc.nodes) if (res.pos[n.id]) { n.x = res.pos[n.id].x; n.y = res.pos[n.id].y; }
       if (cc.source && cc.source.laid === false) cc.source.laid = true;
-    }, { layout: true, graph: false });
+    }, { layout: true, graph: false, follow: true });
   }
   if (opt.fit) S.fitNext = true;
   S.laidShape = shapeOf(cur());

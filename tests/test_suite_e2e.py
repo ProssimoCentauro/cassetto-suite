@@ -1998,6 +1998,7 @@ def test_undo_and_redo_in_every_module_and_from_the_shell(server, browser, home)
     st.wait_for_selector(".g-card")
     keys(st, "l")                                    # the next line
     st.wait_for_function("document.querySelectorAll('.g-card').length === 2")
+    page.wait_for_timeout(700)                       # the cards laid out again after it: part of the same step (a regression)
     keys(st, "Control+z")
     st.wait_for_selector(".toast >> text=Undone: line")
     st.wait_for_function("document.querySelectorAll('.g-card').length === 1")
