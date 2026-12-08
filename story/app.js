@@ -721,8 +721,10 @@ function exprField(label, value, mode, onChange, hint) {
 function renderInspector() {
   const p = $('#insp'); if (!p) return;
   const c = cur(); p.textContent = '';
+  if (CS && CS.selection) CS.selection('');
   if (!c) return;
   const n = S.sel ? nodeOf(c, S.sel) : null;
+  if (CS && CS.selection) CS.selection(n ? `${KIND_NAME[n.kind]} ${n.id}${n.text ? `: ${n.text.slice(0, 40)}${n.text.length > 40 ? '…' : ''}` : ''}` : `Conversation: ${c.name}`);
   if (!n) { convInspector(p, c); return; }
   const set = (fn, o = {}) => edit((cc) => { const m = nodeOf(cc, n.id); if (m) fn(m, cc); }, o);
   const t = el('div'); t.append(el('h2', '', `${KIND_NAME[n.kind]} ${n.id}`));
@@ -1379,6 +1381,25 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault(); KEYS[id]();
 });
 window.addEventListener('resize', () => { if (S.g && S.view === 'talk') S.g.redraw(); });
+// The status bar (inside Cassetto): what the mouse and the keys do on what is under the pointer, on the graph
+const HINTS = {
+  card: [{ mouse: 'left', text: 'Pick · drag: move it' }, { mouse: 'left', text: 'double-click: write it' }, { mouse: 'right', text: 'Menu', menu: true },
+    { action: 'story.line', text: 'Next line' }, { action: 'story.delete', text: 'Remove' }],
+  port: [{ mouse: 'left', text: 'Drag onto a card: join them · onto the canvas: a new line' }],
+  empty: [{ mouse: 'left', text: 'Drag: pan' }, { mouse: 'wheel', text: 'Zoom' }, { keys: 'Shift', text: '+ wheel: across' }, { mouse: 'right', text: 'Menu', menu: true },
+    { action: 'story.line', text: 'Add a line' }, { action: 'story.fit', text: 'Fit' }, { action: 'story.undo', text: 'Undo' }],
+};
+let hintKey = '';
+if (CS && CS.hint) {
+  const talk = document.querySelector('#v-talk');
+  talk.addEventListener('pointerover', (e) => {
+    const t = e.target;
+    const k = !t.closest('.g-host') ? '' : t.closest('[data-port]') ? 'port' : t.closest('.g-card') ? 'card' : 'empty';
+    if (k === hintKey) return;
+    hintKey = k; CS.hint(k ? HINTS[k].filter((h) => !h.menu || window.CassettoMenu) : null);
+  });
+  talk.addEventListener('pointerleave', () => { hintKey = ''; CS.hint(null); });
+}
 
 if (CS.on) {
   CS.on('story.changed', (ev) => { if (ev && (ev.source !== 'story' || (ev.data && ev.data.reason))) { reloadSoon(); S.journeys = null; } });
