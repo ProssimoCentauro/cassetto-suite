@@ -8,7 +8,7 @@
  *                  on screen (the act, the chart, the view), then its tools: one primary action, solid ink;
  *                  toggles tinted when on, never solid, so "on" never looks like "do this"
  *   the inspector  sentence-case labels and section titles, quieter than the values they label
- *   the stage      hints are one quiet line, and the key holds the rest
+ *   the stage      no line of help: the shell's status bar has it, for what is under the pointer
  */
 
 /* ---------------------------------------------------------------- header: the same in every module */
@@ -84,12 +84,10 @@
 .in-cassetto .stat b{flex:none;min-width:2.2ch;font:600 13px/1.2 var(--f-ui);text-align:right;font-variant-numeric:tabular-nums}
 .in-cassetto .stat span{font-size:13px;color:var(--ink-2)}
 
-/* ---------------------------------------------------------------- stage: one quiet line of help */
-.in-cassetto .hint{max-width:calc(100% - 290px);font-size:12px;line-height:1.4;color:var(--muted)}
-/* the stage measures itself: the hint goes when the stage is too narrow for it beside the zoom */
-.in-cassetto .stage{container-type:inline-size}
-@container (max-width:640px){.in-cassetto .hint{display:none}}
-.in-cassetto .hint.gone{display:none}
+/* ---------------------------------------------------------------- stage: the help is in the status bar
+   Inside Cassetto the shell's status bar says what the mouse and the keys do on what is under the pointer, so the
+   stages' own lines of help (Plastico's and Puzzle Charts' .hint, Story's .stage-hint) don't show. */
+.in-cassetto .hint,.in-cassetto .stage-hint{display:none!important}
 .in-cassetto .keycard h3{font:600 13px/1.3 var(--f-ui);letter-spacing:0;text-transform:none;color:var(--ink)}
 .in-cassetto .keycard .how-h{margin-top:12px;padding-top:11px;border-top:1px solid var(--line-2)}
 .in-cassetto .keycard .how{margin:0;padding:0 0 0 14px;display:flex;flex-direction:column;gap:5px;font-size:12px;line-height:1.4;color:var(--ink-2)}

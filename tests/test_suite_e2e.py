@@ -2091,3 +2091,53 @@ def test_right_click_menus_in_every_module(server, browser, home):
     page.keyboard.press("Escape")
     a.wait_for_selector(".cs-menu", state="detached")
     assert not errors, errors
+
+
+def test_the_status_bar_says_what_the_mouse_and_keys_do_and_what_is_picked(server, browser, home):
+    """The status bar at the bottom of the shell: whether everything is saved (no longer in the top bar), what is
+    picked, what the agent does, and what the mouse and the keys do on what is under the pointer, with each action's
+    keys as keys.js has them now. Inside Cassetto the stages' own lines of help and Plastico's Keys card are gone."""
+    core, srv = server()
+    page, errors = open_shell(browser, srv.url)
+    page.wait_for_selector("#welcome:not([hidden])")
+    assert page.eval_on_selector("#statusbar", "e => getComputedStyle(e).height") == "22px"
+    assert page.locator(".bar #status, .bar #btn-godot, .bar #btn-links").count() == 0
+    page.click("text=New project")
+    page.fill(".modal-box input >> nth=0", "Status Island")
+    page.click(".modal-box >> text=Create")
+    page.wait_for_selector("#welcome", state="hidden")
+    page.wait_for_selector("#statusbar #status-text >> text=Saved")
+    pl = frame(page, "plastico")
+    pl.wait_for_selector("#empty:not([hidden])")
+    assert "Change the keys" not in pl.text_content("#insp") and not pl.is_visible("#hint")
+    add_scene(pl, "Harbour")
+    page.wait_for_selector("#sb-sel >> text=Scene: Harbour")
+    hints = lambda: page.eval_on_selector_all("#sb-hints .sb-h", "hs => hs.map(h => h.textContent)")
+
+    pl.hover(".lab[data-id='harbour']")
+    page.wait_for_function("document.querySelector('#sb-hints').textContent.includes('drag: move it')")
+    assert "DeleteRemove" in hints() and page.locator("#sb-hints svg[aria-label='Left button']").count() >= 1, hints()
+    box = pl.eval_on_selector("#stage", "e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }")
+    pl.hover("#stage", position={"x": 80, "y": box[1] - 140})
+    page.wait_for_function("document.querySelector('#sb-hints').textContent.includes('Add a scene')")
+    assert "NAdd a scene" in hints() and "FFit" in hints(), hints()
+
+    page.hover(".tn:has-text('Harbour')")            # the project tree has its own
+    page.wait_for_function("document.querySelector('#sb-hints').textContent.startsWith('Open')")
+    assert "Ctrl+KFind" in hints(), hints()
+    page.mouse.move(700, 450)
+
+    page.click("#tabs >> text=Puzzle Charts")
+    pz = frame(page, "puzzles")
+    pz.click("#btn-new")
+    pz.wait_for_selector(".node")
+    assert not pz.is_visible("#hint")
+    pz.hover(".node")
+    page.wait_for_function("document.querySelector('#sb-hints').textContent.includes('double-click: write what happens')")
+
+    page.evaluate("window.cassetto.agentState('busy', 'Working…')")
+    page.wait_for_selector("#sb-agent:not([hidden]) >> text=Agent: Working…")
+    page.evaluate("window.cassetto.agentState('ready', 'Ready')")
+    assert page.is_hidden("#sb-agent")
+    shot(page, "71-status-bar")
+    assert not errors, errors

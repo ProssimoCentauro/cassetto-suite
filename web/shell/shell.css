@@ -6,8 +6,24 @@ button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 [hidden]{display:none!important}
 
-.suite{height:100%;display:grid;grid-template-rows:var(--h-bar) auto minmax(0,1fr)}
-.suite>.bar{grid-row:1}.suite>.stage{grid-row:3}
+.suite{height:100%;display:grid;grid-template-rows:var(--h-bar) auto minmax(0,1fr) var(--h-status)}
+.suite>.bar{grid-row:1}.suite>.stage{grid-row:3}.suite>.statusbar{grid-row:4}
+/* the status bar: one quiet line at the bottom, as in an editor */
+.statusbar{display:flex;align-items:center;gap:12px;min-width:0;padding:0 6px 0 10px;border-top:1px solid var(--line);background:var(--surface);
+  font:400 11px/1 var(--f-ui);color:var(--muted);white-space:nowrap}
+.sb-hints{flex:1;min-width:0;display:flex;align-items:center;gap:14px;overflow:hidden}
+.sb-h{display:inline-flex;align-items:center;gap:5px;flex:none}
+.sb-h svg{width:11px;height:14px;flex:none}
+.sb-h kbd{font:500 11px/1 var(--f-mono);color:var(--ink-2);border:1px solid var(--line);border-radius:3px;padding:1px 4px}
+.sb-sel{flex:none;max-width:30%;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}
+.sb-sel:empty{display:none}
+.sb-agent{flex:none;display:inline-flex;align-items:center;gap:5px;color:var(--ink-2)}
+.sb-agent::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.sb-agent[data-s="error"],.sb-agent[data-s="auth"]{color:var(--danger)}
+.sb-agent[data-s="error"]::before,.sb-agent[data-s="auth"]::before{background:var(--danger)}
+.statusbar .chip{height:calc(var(--h-status) - 6px);padding:0 6px;border-radius:3px;font-size:11px;gap:5px}
+.statusbar .status{height:auto;font-size:11px}
+.statusbar .menu{top:auto;bottom:calc(100% + 6px)}
 /* a contribution's version being tried (cassetto.contrib.relaunch): the way back, always in sight */
 .trybar{grid-row:2;display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:13px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--warn,#b45309) 12%,var(--surface))}
 .trybar[hidden]{display:none}

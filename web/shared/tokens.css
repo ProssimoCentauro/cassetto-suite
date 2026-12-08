@@ -80,10 +80,10 @@
    only), and controls, rows and bands sized by the density: compact (the default) or comfortable (Settings ›
    Appearance), data-density on <html>. Font sizes come from a scale: 11, 12, 13, 15 (titles), 20 (empty states). */
 :root{--f-brand:var(--f-display);
-  --h-ctl:24px;--h-ctl-s:20px;--h-row:22px;--h-bar:36px;--h-head:38px}
+  --h-ctl:24px;--h-ctl-s:20px;--h-row:22px;--h-bar:36px;--h-head:38px;--h-status:22px}
 :root:is(:not([data-theme]),[data-theme="editor"],[data-theme="light"],[data-theme="dark"],[data-theme="oled"]){
   --f-brand:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif}
-:root[data-density="comfortable"]{--h-ctl:30px;--h-ctl-s:26px;--h-row:26px;--h-bar:44px;--h-head:50px}
+:root[data-density="comfortable"]{--h-ctl:30px;--h-ctl-s:26px;--h-row:26px;--h-bar:44px;--h-head:50px;--h-status:26px}
 
 /* the selection in every other theme: a tint of the ink, firmer while focused */
 :root{--sel:color-mix(in srgb,var(--ink) 13%,var(--surface));--sel-ink:var(--ink);--sel-quiet:color-mix(in srgb,var(--ink) 7%,var(--surface))}

@@ -314,6 +314,7 @@
   function pick(id, focus) {
     const a = document.activeElement; if (a && $('#insp').contains(a)) a.blur();      // what was being written is saved first
     S.sel = id;
+    if (CS && CS.selection) { const d = id && card(id); CS.selection(d ? `Card: ${d.title}` : ''); }
     $$('.bcard').forEach((n) => n.setAttribute('aria-pressed', String(n.dataset.card === id)));
     renderInspector(true);
     if (focus) { const t = $('#insp textarea'); if (t) t.focus(); }
@@ -596,6 +597,22 @@
     },
   });
 
+  // The status bar (inside Cassetto): what the mouse and the keys do on what is under the pointer
+  function statusHints(root, kindOf, HINTS) {
+    if (!root || !CS || !CS.hint) return;
+    let last = '';
+    root.addEventListener('pointerover', (e) => {
+      const k = kindOf(e.target) || '';
+      if (k === last) return;
+      last = k; CS.hint(k ? HINTS[k].filter((h) => !h.menu || window.CassettoMenu) : null);
+    });
+    root.addEventListener('pointerleave', () => { last = ''; CS.hint(null); });
+  }
+  statusHints($('#app'), (t) => (t.closest('.bcard') ? 'card' : t.closest('.col-cards, .col') ? 'column' : ''), {
+    card: [{ mouse: 'left', text: 'Pick · drag: to another place' }, { mouse: 'right', text: 'Menu', menu: true },
+      { action: 'production.left', text: 'Column before' }, { action: 'production.right', text: 'Next column' }, { action: 'production.archive', text: 'Archive' }],
+    column: [{ mouse: 'right', text: 'Menu', menu: true }, { action: 'production.add', text: 'Add a card' }, { action: 'production.find', text: 'Search' }, { action: 'production.undo', text: 'Undo' }],
+  });
   /* ------------------------------------------------------------------ wiring */
   $$('#views-seg button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   $('#btn-add').addEventListener('click', () => startAdding());
